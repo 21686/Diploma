@@ -1,41 +1,294 @@
-cmake_minimum_required(VERSION 3.27)
-project(diploma_db_gen LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.21)
+project(diploma_project)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-if(MSVC)
-    add_compile_options(/W4 /WX)
-else()
-    add_compile_options(-Wall -Wextra -Werror -pedantic)
-endif()
-
 
 find_package(gRPC CONFIG REQUIRED)
 find_package(Protobuf CONFIG REQUIRED)
 find_package(Threads REQUIRED)
+find_package(clipp CONFIG REQUIRED)
+find_package(yaml-cpp CONFIG REQUIRED)
 find_package(GTest REQUIRED)
 find_package(errors CONFIG REQUIRED)
-find_package(jsoncpp REQUIRED)
+find_package(kvalog CONFIG REQUIRED)
+find_package(JSONCpp CONFIG REQUIRED)
 
-set(SOURCES
-    main.cpp
-    sql_generator.cpp
+# Get protoc and grpc_cpp_plugin
+get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_RELEASE)
+if(NOT PROTOC_EXECUTABLE)
+    get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_DEBUG)
+endif()
+
+get_target_property(GRPC_CPP_PLUGIN_EXECUTABLE gRPC::grpc_cpp_plugin IMPORTED_LOCATION_RELEASE)
+if(NOT GRPC_CPP_PLUGIN_EXECUTABLE)
+    get_target_property(GRPC_CPP_PLUGIN_EXECUTABLE gRPC::grpc_cpp_plugin IMPORTED_LOCATION_DEBUG)
+endif()
+
+# Protobuf files paths
+set(PROTO_BASE_DIR "${CMAKE_SOURCE_DIR}/proto")
+
+# Discover all proto files in the project
+file(GLOB_RECURSE ALL_PROTO_FILES "${PROTO_BASE_DIR}/*.proto")
+
+# Generated code directory
+set(GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated")
+
+# Adds custom command to generate sources from proto files
+function(add_grpc_proto PROTO_FILE OUTPUT_SUBDIR OUTPUT_FILENAME)
+    get_filename_component(PROTO_PATH ${PROTO_FILE} ABSOLUTE)
+    get_filename_component(PROTO_NAME ${PROTO_FILE} NAME_WE)
+
+    message(STATUS "Proto path: ${PROTO_PATH}")
+
+    set(GEN_SUBDIR "${GENERATED_DIR}/${OUTPUT_SUBDIR}")
+
+    set(PROTO_SOURCES "${GEN_SUBDIR}/${OUTPUT_FILENAME}.pb.cc")
+    set(PROTO_HEADERS  "${GEN_SUBDIR}/${OUTPUT_FILENAME}.pb.h")
+    set(GRPC_SOURCES "${GEN_SUBDIR}/${OUTPUT_FILENAME}.grpc.pb.cc")
+    set(GRPC_HEADERS  "${GEN_SUBDIR}/${OUTPUT_FILENAME}.grpc.pb.h")
+
+    add_custom_command(
+        OUTPUT
+            ${PROTO_SOURCES}
+            ${PROTO_HEADERS}
+            ${GRPC_SOURCES}
+            ${GRPC_HEADERS}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${GEN_SUBDIR}
+        COMMAND ${PROTOC_EXECUTABLE}
+        ARGS
+            --cpp_out=${GENERATED_DIR}
+            --grpc_out=${GENERATED_DIR}
+            --plugin=protoc-gen-grpc=${GRPC_CPP_PLUGIN_EXECUTABLE}
+            --proto_path=${PROTO_BASE_DIR}
+            ${PROTO_PATH}
+        DEPENDS ${PROTO_PATH}
+        COMMENT "Generating gRPC C++ code from ${PROTO_FILE}"
+        VERBATIM
+    )
+
+    add_custom_target(generate_${OUTPUT_FILENAME} ALL
+        DEPENDS
+            ${PROTO_SOURCES}
+            ${PROTO_HEADERS}
+            ${GRPC_SOURCES}
+            ${GRPC_HEADERS}
+    )
+
+    set(${OUTPUT_FILENAME}_SOURCES
+        ${PROTO_SOURCES}
+        ${GRPC_SOURCES}
+        PARENT_SCOPE
+    )
+    
+    set(${OUTPUT_FILENAME}_HEADERS
+        ${PROTO_HEADERS}
+        ${GRPC_HEADERS}
+        PARENT_SCOPE
+    )
+
+endfunction()
+
+# Process all discovered proto files
+set(GENERATED_SOURCES "")
+set(PROTO_GENERATION_TARGETS "")
+
+foreach(PROTO_FILE ${ALL_PROTO_FILES})
+    # Extract the relative path from PROTO_BASE_DIR
+    file(RELATIVE_PATH REL_PROTO_PATH "${PROTO_BASE_DIR}" "${PROTO_FILE}")
+    
+    # Get the directory part and file name without extension
+    get_filename_component(PROTO_DIR "${REL_PROTO_PATH}" DIRECTORY)
+    get_filename_component(PROTO_FILENAME "${REL_PROTO_PATH}" NAME_WE)
+    
+    # Create output subdirectory and filename
+    set(OUTPUT_SUBDIR "${PROTO_DIR}")
+    set(OUTPUT_FILENAME "${PROTO_FILENAME}")
+    
+    # Generate proto targets
+    add_grpc_proto("${PROTO_FILE}" "${OUTPUT_SUBDIR}" "${OUTPUT_FILENAME}")
+    
+    # Collect generated sources and targets
+    list(APPEND GENERATED_SOURCES ${${OUTPUT_FILENAME}_SOURCES})
+    list(APPEND PROTO_GENERATION_TARGETS "generate_${OUTPUT_FILENAME}")
+    
+    message(STATUS "Added proto target: generate_${OUTPUT_FILENAME} from ${REL_PROTO_PATH}")
+endforeach()
+
+
+# =======================================================
+# Server Target
+# =======================================================
+
+add_executable(server
+    ${CMAKE_SOURCE_DIR}/server/server.cpp
+    ${CMAKE_SOURCE_DIR}/server/command_handler.cpp
+    ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
+    ${CMAKE_SOURCE_DIR}/server/heater_controller.cpp
+    ${CMAKE_SOURCE_DIR}/server/communication_monitor.cpp
+    ${CMAKE_SOURCE_DIR}/server/ui_interface.cpp
+    ${CMAKE_SOURCE_DIR}/server/config_loader.cpp
+    ${CMAKE_SOURCE_DIR}/server/log_processor.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_interface.cpp
+    ${GENERATED_SOURCES}
 )
 
-# Заголовки (для IDE)
-set(HEADERS
-    sql_generator.hpp
-    errors.hpp  # если лежит рядом; иначе укажи include path
+add_dependencies(server ${PROTO_GENERATION_TARGETS})
+
+target_include_directories(server PRIVATE
+    ${CMAKE_SOURCE_DIR}/server
+    ${CMAKE_SOURCE_DIR}/common
+    ${GENERATED_DIR}
 )
 
-# Исполняемый файл
-add_executable(db_gen ${SOURCES} ${HEADERS})
+target_link_libraries(server PRIVATE
+    gRPC::grpc++
+    protobuf::libprotobuf
+    Threads::Threads
+    errors::errors
+    kvalog::kvalog
+    yaml-cpp::yaml-cpp
+    JSONCpp::jsoncpp
+)
 
-# Линковка
-target_link_libraries(db_gen PRIVATE jsoncpp_lib)
+# Copy server config file to build directory
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/configs/server-config.yaml
+        $<TARGET_FILE_DIR:server>/server-config.yaml
+    COMMENT "Copying server config file to build directory"
+)
 
-target_include_directories(db_gen PRIVATE .)
+# =======================================================
+# Client Target
+# =======================================================
 
-set(CMAKE_GENERATOR "Ninja")
+add_executable(client 
+    ${CMAKE_SOURCE_DIR}/client/src/client.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/cli_parser.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/command_executor.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/ui_handler.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/data_visualizer.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/config_parser.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/web_client.cpp
+    ${CMAKE_SOURCE_DIR}/client/src/log_viewer.cpp
+    ${GENERATED_SOURCES}
+)
+
+target_include_directories(client PRIVATE
+    ${GENERATED_DIR}
+    ${CMAKE_SOURCE_DIR}/client/include 
+    ${CMAKE_SOURCE_DIR}/common
+)
+
+target_link_libraries(client PRIVATE
+    gRPC::grpc++
+    protobuf::libprotobuf
+    Threads::Threads
+    clipp::clipp
+    errors::errors
+    kvalog::kvalog
+    yaml-cpp::yaml-cpp
+    JSONCpp::jsoncpp
+)
+
+add_dependencies(client ${PROTO_GENERATION_TARGETS})
+
+# Copy client config file to build directory
+add_custom_command(TARGET client POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/configs/client-config.yaml
+        $<TARGET_FILE_DIR:client>/client-config.yaml
+    COMMENT "Copying client config file to build directory"
+)
+
+# Place binaries in bin directory
+set_target_properties(server client PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# =======================================================
+# Tests Target
+# =======================================================
+
+# add_executable(tests
+#     ${CMAKE_SOURCE_DIR}/tests/client_server_test.cpp
+#     ${CMAKE_SOURCE_DIR}/tests/heater_control_test.cpp
+#     ${CMAKE_SOURCE_DIR}/tests/database_test.cpp
+#     ${CMAKE_SOURCE_DIR}/tests/command_parser_test.cpp
+#     ${CMAKE_SOURCE_DIR}/client/src/cli_parser.cpp
+#     ${CMAKE_SOURCE_DIR}/client/src/command_executor.cpp
+#     ${CMAKE_SOURCE_DIR}/client/src/config_parser.cpp
+#     ${CMAKE_SOURCE_DIR}/server/command_handler.cpp
+#     ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
+#     ${CMAKE_SOURCE_DIR}/server/heater_controller.cpp
+#     ${GENERATED_SOURCES}  
+# )
+
+# target_include_directories(tests PRIVATE
+#     ${GENERATED_DIR}
+#     ${CMAKE_SOURCE_DIR}/client/src
+#     ${CMAKE_SOURCE_DIR}/client/include
+#     ${CMAKE_SOURCE_DIR}/server
+#     ${CMAKE_SOURCE_DIR}/tests 
+#     ${CMAKE_SOURCE_DIR}/common
+# )
+
+# target_link_libraries(tests PRIVATE
+#     GTest::gtest
+#     GTest::gtest_main
+#     gRPC::grpc++
+#     protobuf::libprotobuf
+#     Threads::Threads
+#     clipp::clipp
+#     errors::errors
+#     kvalog::kvalog
+#     yaml-cpp::yaml-cpp
+#     JSONCpp::jsoncpp
+# )
+
+# add_test(NAME client_tests COMMAND tests)
+
+# # Copy config files to test directory
+# add_custom_command(TARGET tests POST_BUILD
+#     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+#         ${CMAKE_SOURCE_DIR}/configs/client-config.yaml
+#         $<TARGET_FILE_DIR:tests>/client-config.yaml
+#     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+#         ${CMAKE_SOURCE_DIR}/configs/server-config.yaml
+#         $<TARGET_FILE_DIR:tests>/server-config.yaml
+#     COMMENT "Copying config files to test directory"
+# )
+
+# =======================================================
+# Database Schema Generator Target
+# =======================================================
+
+add_executable(db_generator
+    ${CMAKE_SOURCE_DIR}/tools/db_generator.cpp
+    ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
+    ${CMAKE_SOURCE_DIR}/server/config_loader.cpp
+)
+
+target_include_directories(db_generator PRIVATE
+    ${CMAKE_SOURCE_DIR}/server
+    ${CMAKE_SOURCE_DIR}/common
+)
+
+target_link_libraries(db_generator PRIVATE
+    errors::errors
+    kvalog::kvalog
+    yaml-cpp::yaml-cpp
+)
+
+set_target_properties(db_generator PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# Copy database config file to build directory
+add_custom_command(TARGET db_generator POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/configs/database-config.yaml
+        $<TARGET_FILE_DIR:db_generator>/database-config.yaml
+    COMMENT "Copying database config file to build directory"
+)

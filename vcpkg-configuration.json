@@ -1,0 +1,17 @@
+{
+    "registries": [
+        {
+            "kind": "filesystem",
+            "path": "ports",
+            "packages": [
+                "errors",
+                "kvalog"
+            ]
+        }
+    ],
+    "default-registry": {
+        "kind": "git",
+        "repository": "https://github.com/microsoft/vcpkg",
+        "baseline": "195276f71622bc41392db5c5c5c5141c95ff9a36"
+    }
+}
