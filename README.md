@@ -145,8 +145,12 @@ mkdir build && cd build
 cmake .. -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -G Ninja
 cmake --build .
 Лицензия
-© 2026 Kirill Mal'tsev
+© 2026 Kirill Maltsev
 Дипломный проект по теме «Клиент-серверное приложение по реализации деловых коммуникаций внутри компании».
+
+sudo docker compose up --build
+
+
 
 
 sudo docker build -t pulse .

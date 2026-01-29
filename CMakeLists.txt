@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(diploma_project)
+project(pulse)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ find_package(yaml-cpp CONFIG REQUIRED)
 find_package(GTest REQUIRED)
 find_package(errors CONFIG REQUIRED)
 find_package(kvalog CONFIG REQUIRED)
-find_package(JSONCpp CONFIG REQUIRED)
+find_package(jsoncpp CONFIG REQUIRED)
 
 # Get protoc and grpc_cpp_plugin
 get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_RELEASE)
@@ -120,92 +120,96 @@ endforeach()
 # Server Target
 # =======================================================
 
-add_executable(server
-    ${CMAKE_SOURCE_DIR}/server/server.cpp
-    ${CMAKE_SOURCE_DIR}/server/command_handler.cpp
-    ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
-    ${CMAKE_SOURCE_DIR}/server/heater_controller.cpp
-    ${CMAKE_SOURCE_DIR}/server/communication_monitor.cpp
-    ${CMAKE_SOURCE_DIR}/server/ui_interface.cpp
-    ${CMAKE_SOURCE_DIR}/server/config_loader.cpp
-    ${CMAKE_SOURCE_DIR}/server/log_processor.cpp
-    ${CMAKE_SOURCE_DIR}/server/web_interface.cpp
-    ${GENERATED_SOURCES}
-)
+# add_executable(server
+#     ${CMAKE_SOURCE_DIR}/server/server.cpp
+#     ${CMAKE_SOURCE_DIR}/server/command_handler.cpp
+#     ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
+#     ${CMAKE_SOURCE_DIR}/server/heater_controller.cpp
+#     ${CMAKE_SOURCE_DIR}/server/communication_monitor.cpp
+#     ${CMAKE_SOURCE_DIR}/server/ui_interface.cpp
+#     ${CMAKE_SOURCE_DIR}/server/config_loader.cpp
+#     ${CMAKE_SOURCE_DIR}/server/log_processor.cpp
+#     ${CMAKE_SOURCE_DIR}/server/web_interface.cpp
+#     ${GENERATED_SOURCES}
+# )
 
-add_dependencies(server ${PROTO_GENERATION_TARGETS})
+# if(PROTO_GENERATION_TARGETS)
+#     add_dependencies(server ${PROTO_GENERATION_TARGETS})
+# endif()
 
-target_include_directories(server PRIVATE
-    ${CMAKE_SOURCE_DIR}/server
-    ${CMAKE_SOURCE_DIR}/common
-    ${GENERATED_DIR}
-)
+# target_include_directories(server PRIVATE
+#     ${CMAKE_SOURCE_DIR}/server
+#     ${CMAKE_SOURCE_DIR}/common
+#     ${GENERATED_DIR}
+# )
 
-target_link_libraries(server PRIVATE
-    gRPC::grpc++
-    protobuf::libprotobuf
-    Threads::Threads
-    errors::errors
-    kvalog::kvalog
-    yaml-cpp::yaml-cpp
-    JSONCpp::jsoncpp
-)
+# target_link_libraries(server PRIVATE
+#     gRPC::grpc++
+#     protobuf::libprotobuf
+#     Threads::Threads
+#     errors::errors
+#     kvalog::kvalog
+#     yaml-cpp::yaml-cpp
+#     JSONCpp::jsoncpp
+# )
 
-# Copy server config file to build directory
-add_custom_command(TARGET server POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/configs/server-config.yaml
-        $<TARGET_FILE_DIR:server>/server-config.yaml
-    COMMENT "Copying server config file to build directory"
-)
+# # Copy server config file to build directory
+# add_custom_command(TARGET server POST_BUILD
+#     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+#         ${CMAKE_SOURCE_DIR}/configs/server-config.yaml
+#         $<TARGET_FILE_DIR:server>/server-config.yaml
+#     COMMENT "Copying server config file to build directory"
+# )
 
 # =======================================================
 # Client Target
 # =======================================================
 
-add_executable(client 
-    ${CMAKE_SOURCE_DIR}/client/src/client.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/cli_parser.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/command_executor.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/ui_handler.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/data_visualizer.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/config_parser.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/web_client.cpp
-    ${CMAKE_SOURCE_DIR}/client/src/log_viewer.cpp
-    ${GENERATED_SOURCES}
-)
+# add_executable(client 
+#     ${CMAKE_SOURCE_DIR}/client/src/client.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/cli_parser.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/command_executor.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/ui_handler.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/data_visualizer.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/config_parser.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/web_client.cpp
+#     #${CMAKE_SOURCE_DIR}/client/src/log_viewer.cpp
+#     ${GENERATED_SOURCES}
+# )
 
-target_include_directories(client PRIVATE
-    ${GENERATED_DIR}
-    ${CMAKE_SOURCE_DIR}/client/include 
-    ${CMAKE_SOURCE_DIR}/common
-)
+# target_include_directories(client PRIVATE
+#     ${GENERATED_DIR}
+#     ${CMAKE_SOURCE_DIR}/client/include 
+#     ${CMAKE_SOURCE_DIR}/common
+# )
 
-target_link_libraries(client PRIVATE
-    gRPC::grpc++
-    protobuf::libprotobuf
-    Threads::Threads
-    clipp::clipp
-    errors::errors
-    kvalog::kvalog
-    yaml-cpp::yaml-cpp
-    JSONCpp::jsoncpp
-)
+# target_link_libraries(client PRIVATE
+#     gRPC::grpc++
+#     protobuf::libprotobuf
+#     Threads::Threads
+#     clipp::clipp
+#     errors::errors
+#     kvalog::kvalog
+#     yaml-cpp::yaml-cpp
+#     JSONCpp::jsoncpp
+# )
 
-add_dependencies(client ${PROTO_GENERATION_TARGETS})
+# if(PROTO_GENERATION_TARGETS)
+#     add_dependencies(client ${PROTO_GENERATION_TARGETS})
+# endif()
 
-# Copy client config file to build directory
-add_custom_command(TARGET client POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/configs/client-config.yaml
-        $<TARGET_FILE_DIR:client>/client-config.yaml
-    COMMENT "Copying client config file to build directory"
-)
+# # Copy client config file to build directory
+# add_custom_command(TARGET client POST_BUILD
+#     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+#         ${CMAKE_SOURCE_DIR}/configs/client-config.yaml
+#         $<TARGET_FILE_DIR:client>/client-config.yaml
+#     COMMENT "Copying client config file to build directory"
+# )
 
-# Place binaries in bin directory
-set_target_properties(server client PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-)
+# # Place binaries in bin directory
+# set_target_properties(server client PROPERTIES
+#     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+# )
 
 # =======================================================
 # Tests Target
@@ -265,20 +269,20 @@ set_target_properties(server client PROPERTIES
 # =======================================================
 
 add_executable(db_generator
-    ${CMAKE_SOURCE_DIR}/tools/db_generator.cpp
-    ${CMAKE_SOURCE_DIR}/server/database_manager.cpp
-    ${CMAKE_SOURCE_DIR}/server/config_loader.cpp
+    ${CMAKE_SOURCE_DIR}/core/main.cpp
+    ${CMAKE_SOURCE_DIR}/core/installation/sql_generator.cpp
 )
 
 target_include_directories(db_generator PRIVATE
-    ${CMAKE_SOURCE_DIR}/server
-    ${CMAKE_SOURCE_DIR}/common
+    {CMAKE_SOURCE_DIR}/core
+    ${CMAKE_SOURCE_DIR}/core/installation
 )
 
 target_link_libraries(db_generator PRIVATE
     errors::errors
     kvalog::kvalog
     yaml-cpp::yaml-cpp
+    JsonCpp::JsonCpp
 )
 
 set_target_properties(db_generator PROPERTIES
@@ -288,7 +292,7 @@ set_target_properties(db_generator PROPERTIES
 # Copy database config file to build directory
 add_custom_command(TARGET db_generator POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/configs/database-config.yaml
-        $<TARGET_FILE_DIR:db_generator>/database-config.yaml
+        ${CMAKE_SOURCE_DIR}/core/configs/db_config.json
+        $<TARGET_FILE_DIR:db_generator>/db_config.json
     COMMENT "Copying database config file to build directory"
 )

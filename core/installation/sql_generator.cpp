@@ -1,12 +1,6 @@
 #include "sql_generator.hpp"
 
-#include <json/json.h>
-
-#include <fstream>
-#include <sstream>
-#include <vector>
-
-#include "errors.hpp"
+#include <unordered_map>  // Добавлен заголовок
 
 namespace sqlgen {
 
@@ -21,9 +15,9 @@ error SqlGenerator::Generate() {
     return errors::Wrap(err, "failed to parse config");
   }
 
-  std::string schema = generateSchema();
-  std::string data = generateInitialData(root);
-  std::string fullSql = schema + "\n\n" + data;
+  const std::string schema = generateSchema();
+  const std::string data = generateInitialData(root);
+  const std::string fullSql = schema + "\n\n" + data;
 
   err = writeSqlToFile(fullSql);
   if (err) {
@@ -41,7 +35,7 @@ error SqlGenerator::parseConfig(Json::Value& root) const {
 
   Json::CharReaderBuilder builder;
   std::string parseErrors;
-  bool parsingSuccessful =
+  const bool parsingSuccessful =
       Json::parseFromStream(builder, configFile, &root, &parseErrors);
   if (!parsingSuccessful) {
     return errors::New("JSON parse error: " + parseErrors);
@@ -143,15 +137,15 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
 
   // Вставка сотрудников
   for (const auto& emp : employees) {
-    std::string fullName = emp["fullName"].asString();
-    std::string email = emp["email"].asString();
-    std::string position = emp["position"].asString();
-    std::string status = emp["status"].asString();
+    const std::string fullName = emp["fullName"].asString();
+    const std::string email = emp["email"].asString();
+    const std::string position = emp["position"].asString();
+    const std::string status = emp["status"].asString();
 
     // Сериализуем папки как JSON-строку
     Json::StreamWriterBuilder wbuilder;
     wbuilder["indentation"] = "";
-    std::string foldersJson =
+    const std::string foldersJson =
         Json::writeString(wbuilder, emp["accessibleFolders"]);
 
     sql << "INSERT INTO Employees (employee_id, full_name, email, position, "
@@ -168,9 +162,9 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
   int deptId = 1;
   // Вставка отделов и связей
   for (const auto& dept : departments) {
-    std::string name = dept["name"].asString();
-    std::string desc = dept["description"].asString();
-    std::string head = dept["head"].asString();
+    const std::string name = dept["name"].asString();
+    const std::string desc = dept["description"].asString();
+    const std::string head = dept["head"].asString();
 
     sql << "INSERT INTO Departments (department_id, name, description) "
         << "VALUES (" << deptId << ", '" << escapeSqlString(name) << "', '"
@@ -190,10 +184,10 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
 }
 
 // Простая экранировка одинарных кавычек для SQL
-std::string escapeSqlString(const std::string& input) {
+std::string SqlGenerator::escapeSqlString(const std::string& input) {
   std::string result;
   result.reserve(input.size() * 2);
-  for (char c : input) {
+  for (const char c : input) {
     if (c == '\'') {
       result += "''";
     } else {
