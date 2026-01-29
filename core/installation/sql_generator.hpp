@@ -2,10 +2,14 @@
 #ifndef SQL_GENERATOR_HPP
 #define SQL_GENERATOR_HPP
 
-#include <memory>
-#include <string>
+#include <json/json.h>
 
-#include "errors.hpp"
+#include <errors/errors.hpp>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
 
 namespace Json {
 class Value;
@@ -21,7 +25,8 @@ class SqlGenerator {
   /**
    * @brief Constructs generator with path to config and output file.
    */
-  SqlGenerator(const std::string& configPath, const std::string& outputPath);
+  explicit SqlGenerator(const std::string& configPath,
+                        const std::string& outputPath);
 
   /**
    * @brief Parses config and writes SQL to output file.
@@ -37,6 +42,7 @@ class SqlGenerator {
   error writeSqlToFile(const std::string& sql) const;
   std::string generateSchema() const;
   std::string generateInitialData(const Json::Value& root) const;
+  static std::string escapeSqlString(const std::string& input);
 };
 
 }  // namespace sqlgen

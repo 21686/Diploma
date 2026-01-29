@@ -4,7 +4,7 @@
 
 namespace server {
 
-extern std::atomic<bool> g_shutdown_requested;
+extern std::atomic<bool> shutdownRequested;
 
 /**
  * @brief Runs the gRPC server in blocking mode.
