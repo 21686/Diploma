@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(pulse)
+project(Pulse)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -268,31 +268,46 @@ endforeach()
 # Database Schema Generator Target
 # =======================================================
 
-add_executable(db_generator
-    ${CMAKE_SOURCE_DIR}/core/main.cpp
-    ${CMAKE_SOURCE_DIR}/core/installation/sql_generator.cpp
+add_executable(server
+    ${CMAKE_SOURCE_DIR}/server/core/main.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service/web_initialize.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
+    ${CMAKE_SOURCE_DIR}/server/core/installation/sql_generator.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
+    # Add auth_service.cpp when implemented
+    # ${CMAKE_SOURCE_DIR}/server/services/auth_service.cpp
 )
 
-target_include_directories(db_generator PRIVATE
-    {CMAKE_SOURCE_DIR}/core
-    ${CMAKE_SOURCE_DIR}/core/installation
+target_include_directories(server PRIVATE
+    ${CMAKE_SOURCE_DIR}/server/core
+    ${CMAKE_SOURCE_DIR}/server/core/installation
+    ${CMAKE_SOURCE_DIR}/server/web_core
+    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/web_server
+    ${CMAKE_SOURCE_DIR}/server/web_core/request_router
+    ${CMAKE_SOURCE_DIR}/server/server_manager 
+    ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
+    ${CMAKE_SOURCE_DIR}/common
+    # Crow headers must be available
+    ${CMAKE_SOURCE_DIR}/extern/crow/include  # ← adjust if Crow is installed differently
 )
 
-target_link_libraries(db_generator PRIVATE
+target_link_libraries(server PRIVATE
     errors::errors
     kvalog::kvalog
     yaml-cpp::yaml-cpp
     JsonCpp::JsonCpp
+    Threads::Threads     # ← Crow may require threading
 )
 
-set_target_properties(db_generator PROPERTIES
+set_target_properties(server PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
 # Copy database config file to build directory
-add_custom_command(TARGET db_generator POST_BUILD
+add_custom_command(TARGET server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/core/configs/db_config.json
-        $<TARGET_FILE_DIR:db_generator>/db_config.json
+        ${CMAKE_SOURCE_DIR}/server/core/configs/db_config.json
+        $<TARGET_FILE_DIR:server>/db_config.json
     COMMENT "Copying database config file to build directory"
 )
