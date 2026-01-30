@@ -13,7 +13,10 @@
         {
             "kind": "filesystem",
             "path": "/home/kirill/vcpkg-ports",
-            "name": "local-ports"
+            "packages": [
+                "errors",
+                "kvalog"
+            ]
         }
     ]
 }

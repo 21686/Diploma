@@ -10,8 +10,8 @@
 
 // #include "desktop_api_server.hpp"  // Порт 50502 — API для desktop-клиента
 #include "installation/sql_generator.hpp"
-#include "web_server.hpp"
 #include "web_initialize.hpp"  // Порт 50501 — включение веб-сервера
+#include "web_server.hpp"
 
 /**
  * @brief Global flag for graceful shutdown.
@@ -69,8 +69,6 @@ error ServerRun() {
  * @return error
  */
 error WebMain() {
-  // This function would typically delegate to the implementation in
-  // web_main.cpp For now, we'll outline the expected behavior here
   auto authServer = webCore::WebServer::Create(50501);
   auto authErr = authServer->Start();
   if (authErr) {
@@ -79,10 +77,15 @@ error WebMain() {
   }
 
   std::println("[INFO] Auth server started on port 50501");
+  std::println(
+      "[INFO] Press Ctrl+C or select 'Shutdown' in another terminal to stop.");
 
-  // In the actual web_main.cpp, there would be a blocking loop or server run
-  // call server_run_loop_with_shutdown_handling(authServer);
+  // БЛОКИРУЕМ ВЫПОЛНЕНИЕ, пока сервер работает
+  while (!shutdownRequested.load()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
 
+  authServer->Stop();
   return nullptr;
 }
 
