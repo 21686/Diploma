@@ -9,6 +9,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Json {
@@ -18,7 +19,8 @@ class Value;
 namespace sqlgen {
 
 /**
- * @brief Generates SQL schema and initial data based on company config.
+ * @brief Generates MySQL-compatible schema and initial data based on company
+ * config.
  */
 class SqlGenerator {
  public:
@@ -29,7 +31,7 @@ class SqlGenerator {
                         const std::string& outputPath);
 
   /**
-   * @brief Parses config and writes SQL to output file.
+   * @brief Parses config and writes MySQL SQL to output file.
    * @return error if any step fails.
    */
   error Generate();

@@ -1,6 +1,6 @@
 #include "sql_generator.hpp"
 
-#include <unordered_map>  // Добавлен заголовок
+#include <unordered_map>
 
 namespace sqlgen {
 
@@ -56,78 +56,108 @@ error SqlGenerator::writeSqlToFile(const std::string& sql) const {
 
 std::string SqlGenerator::generateSchema() const {
   return R"sql(
+-- MySQL database schema for corporate system
+-- Requires MySQL 8.0+ for full JSON and CHECK constraints support
+
+SET NAMES utf8mb4;
+SET TIME_ZONE = '+00:00';
+
+CREATE DATABASE IF NOT EXISTS corporate_system
+  DEFAULT CHARACTER SET utf8mb4
+  DEFAULT COLLATE utf8mb4_unicode_ci;
+
+USE corporate_system;
+
 -- Таблица отделов
 CREATE TABLE IF NOT EXISTS Departments (
-    department_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL
-);
+    department_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    description TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Таблица сотрудников
 CREATE TABLE IF NOT EXISTS Employees (
-    employee_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    full_name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE,
-    position TEXT NOT NULL,
-    accessible_folders TEXT,  -- хранится как JSON-строка или CSV
-    status TEXT CHECK(status IN ('работает', 'уволен')) NOT NULL
-);
+    employee_id INT AUTO_INCREMENT PRIMARY KEY,
+    full_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    position VARCHAR(255) NOT NULL,
+    accessible_folders JSON,  -- Native JSON type for validation and indexing
+    status ENUM('работает', 'уволен') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_email (email),
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Связь многие-ко-многим: сотрудник — отдел
 CREATE TABLE IF NOT EXISTS EmployeeDepartments (
-    employee_id INTEGER NOT NULL,
-    department_id INTEGER NOT NULL,
+    employee_id INT NOT NULL,
+    department_id INT NOT NULL,
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (employee_id, department_id),
     FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE,
-    FOREIGN KEY (department_id) REFERENCES Departments(department_id) ON DELETE CASCADE
-);
+    FOREIGN KEY (department_id) REFERENCES Departments(department_id) ON DELETE CASCADE,
+    INDEX idx_department (department_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Таблица чатов
 CREATE TABLE IF NOT EXISTS Chats (
-    chat_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT
-);
+    chat_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Связь многие-ко-многим: участник — чат
 CREATE TABLE IF NOT EXISTS ChatParticipants (
-    chat_id INTEGER NOT NULL,
-    employee_id INTEGER NOT NULL,
+    chat_id INT NOT NULL,
+    employee_id INT NOT NULL,
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (chat_id, employee_id),
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE
-);
+    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    INDEX idx_employee (employee_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Таблица сообщений
 CREATE TABLE IF NOT EXISTS Messages (
-    message_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    chat_id INTEGER NOT NULL,
-    sender_id INTEGER NOT NULL,
-    sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    message_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    chat_id INT NOT NULL,
+    sender_id INT NOT NULL,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     text_content TEXT,
-    attached_file_path TEXT,  -- путь к файлу или NULL
+    attached_file_path VARCHAR(1024),
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
-);
+    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    INDEX idx_chat_sent (chat_id, sent_at),
+    INDEX idx_sender (sender_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Таблица почты
 CREATE TABLE IF NOT EXISTS Mail (
-    mail_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    subject TEXT,
+    mail_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    subject VARCHAR(500),
     body TEXT,
-    attached_files TEXT,  -- JSON-список путей
-    sender_id INTEGER NOT NULL,
-    receiver_id INTEGER NOT NULL,
-    cc_employee_ids TEXT,  -- JSON-список ID в копии
-    sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    attached_files JSON,  -- Native JSON for file lists
+    sender_id INT NOT NULL,
+    receiver_id INT NOT NULL,
+    cc_employee_ids JSON,  -- Native JSON array of IDs
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
-    FOREIGN KEY (receiver_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
-);
+    FOREIGN KEY (receiver_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    INDEX idx_sender_sent (sender_id, sent_at),
+    INDEX idx_receiver (receiver_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 )sql";
 }
 
 std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
   std::ostringstream sql;
   sql << "\n-- Initial data from config\n";
+  sql << "START TRANSACTION;\n\n";
 
   const auto& departments = root["departments"];
   const auto& employees = root["employees"];
@@ -142,7 +172,7 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
     const std::string position = emp["position"].asString();
     const std::string status = emp["status"].asString();
 
-    // Сериализуем папки как JSON-строку
+    // Сериализуем папки как валидный JSON (без лишних пробелов)
     Json::StreamWriterBuilder wbuilder;
     wbuilder["indentation"] = "";
     const std::string foldersJson =
@@ -152,12 +182,15 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
            "accessible_folders, status) "
         << "VALUES (" << empId << ", '" << escapeSqlString(fullName) << "', '"
         << escapeSqlString(email) << "', '" << escapeSqlString(position)
-        << "', '" << escapeSqlString(foldersJson) << "', '"
+        << "', "
+        << "'" << escapeSqlString(foldersJson) << "', '"
         << escapeSqlString(status) << "');\n";
 
     employeeNameToId[fullName] = empId;
     ++empId;
   }
+
+  sql << "\n";
 
   int deptId = 1;
   // Вставка отделов и связей
@@ -173,23 +206,26 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
     // Назначаем руководителя отдела
     if (employeeNameToId.count(head)) {
       sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
-             "VALUES ("
-          << employeeNameToId[head] << ", " << deptId << ");\n";
+          << "VALUES (" << employeeNameToId[head] << ", " << deptId << ");\n";
     }
 
     ++deptId;
   }
 
+  sql << "\nCOMMIT;\n";
   return sql.str();
 }
 
-// Простая экранировка одинарных кавычек для SQL
+// Экранирование для MySQL: одинарные кавычки и обратные слеши
 std::string SqlGenerator::escapeSqlString(const std::string& input) {
   std::string result;
   result.reserve(input.size() * 2);
   for (const char c : input) {
     if (c == '\'') {
-      result += "''";
+      result +=
+          "\\'";  // В MySQL допустимо \' внутри строк в одинарных кавычках
+    } else if (c == '\\') {
+      result += "\\\\";
     } else {
       result += c;
     }
