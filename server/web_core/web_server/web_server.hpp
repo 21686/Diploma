@@ -1,19 +1,22 @@
 #pragma once
 
 #include <crow.h>
+#include <crow/middlewares/cors.h>
 
-#include <errors/errors.hpp>
+#include <cstdint>
 #include <memory>
-#include <string>
 #include <thread>
 
-#include "request_router.hpp"
+#include "errors/errors.hpp"  // Проверьте путь к вашему классу error
 
 namespace webCore {
 
+// Опережающее объявление, чтобы избежать циклической зависимости
+class RequestRouter;
+
 class WebServer {
  public:
-  static std::unique_ptr<WebServer> Create(uint16_t port = 50501);
+  static std::unique_ptr<WebServer> Create(uint16_t port);
   ~WebServer();
 
   error Start();
@@ -21,14 +24,15 @@ class WebServer {
 
  private:
   explicit WebServer(uint16_t port);
-
   void setupRoutes();
 
   uint16_t port_;
-  std::unique_ptr<crow::App<>> app_;
-  std::unique_ptr<webCore::RequestRouter> router_;
-  std::atomic<bool> isRunning_{false};
+  bool isRunning_{false};
   std::thread serverThread_;
+
+  // Указываем CORSHandler как middleware
+  std::unique_ptr<crow::App<crow::CORSHandler>> app_;
+  std::unique_ptr<RequestRouter> router_;
 };
 
 }  // namespace webCore
