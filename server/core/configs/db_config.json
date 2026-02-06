@@ -1,57 +1,83 @@
 {
-  "companyName": "ООО «ТехноСфера»",
-  "departments": [
-    {
-      "name": "Отдел разработки",
-      "head": "Иванов Иван Иванович",
-      "description": "Занимается разработкой клиент-серверных приложений и внутренних инструментов."
+    "companyName": "ООО «ТехноСфера»",
+    "databaseAdmin": {
+        "username": "admin",
+        "password_hash": "admin"
     },
-    {
-      "name": "Отдел маркетинга",
-      "head": "Петрова Анна Сергеевна",
-      "description": "Отвечает за продвижение продуктов и внутренние коммуникации."
-    },
-    {
-      "name": "Бухгалтерия",
-      "head": "Сидорова Елена Владимировна",
-      "description": "Ведение финансовой отчётности и расчёты с персоналом."
-    }
-  ],
-  "employees": [
-    {
-      "fullName": "Иванов Иван Иванович",
-      "email": "i.ivanov@tehnosfera.ru",
-      "position": "Руководитель отдела разработки",
-      "accessibleFolders": ["/shared/dev", "/shared/docs", "/shared/common"],
-      "status": "работает"
-    },
-    {
-      "fullName": "Петрова Анна Сергеевна",
-      "email": "a.petrova@tehnosfera.ru",
-      "position": "Руководитель отдела маркетинга",
-      "accessibleFolders": ["/shared/marketing", "/shared/docs", "/shared/common"],
-      "status": "работает"
-    },
-    {
-      "fullName": "Сидорова Елена Владимировна",
-      "email": "e.sidorova@tehnosfera.ru",
-      "position": "Главный бухгалтер",
-      "accessibleFolders": ["/shared/finance", "/shared/docs", "/shared/common"],
-      "status": "работает"
-    },
-    {
-      "fullName": "Козлов Дмитрий Алексеевич",
-      "email": "d.kozlov@tehnosfera.ru",
-      "position": "Младший разработчик",
-      "accessibleFolders": ["/shared/dev"],
-      "status": "работает"
-    },
-    {
-      "fullName": "Морозова Ольга Николаевна",
-      "email": "o.morozova@tehnosfera.ru",
-      "position": "Дизайнер",
-      "accessibleFolders": ["/shared/marketing", "/shared/design"],
-      "status": "уволен"
-    }
-  ]
+    "departments": [
+        {
+            "name": "Отдел разработки",
+            "head": "Иванов Иван Иванович",
+            "description": "Занимается разработкой клиент-серверных приложений и внутренних инструментов."
+        },
+        {
+            "name": "Отдел маркетинга",
+            "head": "Петрова Анна Сергеевна",
+            "description": "Отвечает за продвижение продуктов и внутренние коммуникации."
+        },
+        {
+            "name": "Бухгалтерия",
+            "head": "Сидорова Елена Владимировна",
+            "description": "Ведение финансовой отчётности и расчёты с персоналом."
+        }
+    ],
+    "employees": [
+        {
+            "fullName": "Иванов Иван Иванович",
+            "email": "i.ivanov@tehnosfera.ru",
+            "position": "Руководитель отдела разработки",
+            "accessibleFolders": [
+                "/shared/dev",
+                "/shared/docs",
+                "/shared/common"
+            ],
+            "status": "работает",
+            "password_hash": "pass_Ivanov123!"
+        },
+        {
+            "fullName": "Петрова Анна Сергеевна",
+            "email": "a.petrova@tehnosfera.ru",
+            "position": "Руководитель отдела маркетинга",
+            "accessibleFolders": [
+                "/shared/marketing",
+                "/shared/docs",
+                "/shared/common"
+            ],
+            "status": "работает",
+            "password_hash": "pass_Petrova456!"
+        },
+        {
+            "fullName": "Сидорова Елена Владимировна",
+            "email": "e.sidorova@tehnosfera.ru",
+            "position": "Главный бухгалтер",
+            "accessibleFolders": [
+                "/shared/finance",
+                "/shared/docs",
+                "/shared/common"
+            ],
+            "status": "работает",
+            "password_hash": "pass_Sidorova789!"
+        },
+        {
+            "fullName": "Козлов Дмитрий Алексеевич",
+            "email": "d.kozlov@tehnosfera.ru",
+            "position": "Младший разработчик",
+            "accessibleFolders": [
+                "/shared/dev"
+            ],
+            "status": "работает",
+            "password_hash": "pass_Kozlov000!"
+        },
+        {
+            "fullName": "Морозова Ольга Николаевна",
+            "email": "o.morozova@tehnosfera.ru",
+            "position": "Дизайнер",
+            "accessibleFolders": [
+                "/shared/marketing",
+                "/shared/design"
+            ],
+            "status": "уволен",
+            "password_hash": "pass_Morozova111!"
+        }
+    ]
 }

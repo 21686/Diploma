@@ -1,12 +1,17 @@
 #include "sql_generator.hpp"
 
+#include <filesystem>
+#include <sstream>  // добавлено для std::ostringstream
 #include <unordered_map>
 
 namespace sqlgen {
 
 SqlGenerator::SqlGenerator(const std::string& configPath,
                            const std::string& outputPath)
-    : configPath_(configPath), outputPath_(outputPath) {}
+    : configPath_(configPath),
+      outputPath_(std::filesystem::path(outputPath)
+                      .replace_extension(".sql")
+                      .string()) {}
 
 error SqlGenerator::Generate() {
   Json::Value root;
@@ -16,7 +21,11 @@ error SqlGenerator::Generate() {
   }
 
   const std::string schema = generateSchema();
-  const std::string data = generateInitialData(root);
+  auto [data, dataErr] = generateInitialData(root);
+  if (dataErr) {
+    return errors::Wrap(dataErr, "failed to generate initial data");
+  }
+
   const std::string fullSql = schema + "\n\n" + data;
 
   err = writeSqlToFile(fullSql);
@@ -56,105 +65,126 @@ error SqlGenerator::writeSqlToFile(const std::string& sql) const {
 
 std::string SqlGenerator::generateSchema() const {
   return R"sql(
--- MySQL database schema for corporate system
--- Requires MySQL 8.0+ for full JSON and CHECK constraints support
+-- PostgreSQL database schema for corporate system
+-- Generated for ООО «ТехноСфера»
+-- Requires PostgreSQL 12+
 
-SET NAMES utf8mb4;
-SET TIME_ZONE = '+00:00';
+-- Create admin user (must be executed by a superuser, e.g., 'postgres')
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'admin') THEN
+    CREATE USER admin WITH PASSWORD 'admin';
+  END IF;
+END
+$$;
 
-CREATE DATABASE IF NOT EXISTS corporate_system
-  DEFAULT CHARACTER SET utf8mb4
-  DEFAULT COLLATE utf8mb4_unicode_ci;
+-- Note: CREATE DATABASE must be run separately (not in transaction).
+-- Example: createdb -U postgres -E UTF8 -T template0 corporate_system
 
-USE corporate_system;
+-- Connect to the target database before running the rest:
+-- \c corporate_system
 
--- Таблица отделов
+-- Table: Departments
 CREATE TABLE IF NOT EXISTS Departments (
-    department_id INT AUTO_INCREMENT PRIMARY KEY,
+    department_id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- Таблица сотрудников
+CREATE INDEX IF NOT EXISTS idx_departments_name ON Departments(name);
+
+-- Table: Employees
 CREATE TABLE IF NOT EXISTS Employees (
-    employee_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id SERIAL PRIMARY KEY,
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     position VARCHAR(255) NOT NULL,
-    accessible_folders JSON,  -- Native JSON type for validation and indexing
-    status ENUM('работает', 'уволен') NOT NULL,
+    password_hash TEXT NOT NULL, 
+    accessible_folders JSONB,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('работает', 'уволен')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_email (email),
-    INDEX idx_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- Связь многие-ко-многим: сотрудник — отдел
+CREATE INDEX IF NOT EXISTS idx_employees_email ON Employees(email);
+CREATE INDEX IF NOT EXISTS idx_employees_status ON Employees(status);
+CREATE INDEX IF NOT EXISTS idx_employees_folders ON Employees USING GIN (accessible_folders);
+
+-- Junction table: EmployeeDepartments (many-to-many)
 CREATE TABLE IF NOT EXISTS EmployeeDepartments (
     employee_id INT NOT NULL,
     department_id INT NOT NULL,
     assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (employee_id, department_id),
     FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE,
-    FOREIGN KEY (department_id) REFERENCES Departments(department_id) ON DELETE CASCADE,
-    INDEX idx_department (department_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    FOREIGN KEY (department_id) REFERENCES Departments(department_id) ON DELETE CASCADE
+);
 
--- Таблица чатов
+CREATE INDEX IF NOT EXISTS idx_empdept_department ON EmployeeDepartments(department_id);
+
+-- Table: Chats
 CREATE TABLE IF NOT EXISTS Chats (
-    chat_id INT AUTO_INCREMENT PRIMARY KEY,
+    chat_id SERIAL PRIMARY KEY,
     name VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- Связь многие-ко-многим: участник — чат
+CREATE INDEX IF NOT EXISTS idx_chats_name ON Chats(name);
+
+-- Junction table: ChatParticipants
 CREATE TABLE IF NOT EXISTS ChatParticipants (
     chat_id INT NOT NULL,
     employee_id INT NOT NULL,
     joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (chat_id, employee_id),
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE,
-    INDEX idx_employee (employee_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE
+);
 
--- Таблица сообщений
+CREATE INDEX IF NOT EXISTS idx_chatparticipants_employee ON ChatParticipants(employee_id);
+
+-- Table: Messages
 CREATE TABLE IF NOT EXISTS Messages (
-    message_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    message_id BIGSERIAL PRIMARY KEY,
     chat_id INT NOT NULL,
     sender_id INT NOT NULL,
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     text_content TEXT,
     attached_file_path VARCHAR(1024),
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
-    INDEX idx_chat_sent (chat_id, sent_at),
-    INDEX idx_sender (sender_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
+);
 
--- Таблица почты
+CREATE INDEX IF NOT EXISTS idx_messages_chat_sent ON Messages(chat_id, sent_at);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON Messages(sender_id);
+
+-- Table: Mail
 CREATE TABLE IF NOT EXISTS Mail (
-    mail_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    mail_id BIGSERIAL PRIMARY KEY,
     subject VARCHAR(500),
     body TEXT,
-    attached_files JSON,  -- Native JSON for file lists
+    attached_files JSONB,
     sender_id INT NOT NULL,
     receiver_id INT NOT NULL,
-    cc_employee_ids JSON,  -- Native JSON array of IDs
+    cc_employee_ids JSONB,
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
-    FOREIGN KEY (receiver_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
-    INDEX idx_sender_sent (sender_id, sent_at),
-    INDEX idx_receiver (receiver_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    FOREIGN KEY (receiver_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_mail_sender_sent ON Mail(sender_id, sent_at);
+CREATE INDEX IF NOT EXISTS idx_mail_receiver ON Mail(receiver_id);
+
+-- Grant privileges to 'admin' user on schema objects
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO admin;
 )sql";
 }
-
-std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
+std::tuple<std::string, error> SqlGenerator::generateInitialData(const Json::Value& root) const {
   std::ostringstream sql;
   sql << "\n-- Initial data from config\n";
   sql << "START TRANSACTION;\n\n";
@@ -162,28 +192,40 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
   const auto& departments = root["departments"];
   const auto& employees = root["employees"];
 
+  if (!employees.isArray() || !departments.isArray()) {
+    return {"", errors::New(
+        "invalid config structure: 'employees' or 'departments' is not an array"
+    )};
+  }
+
   std::unordered_map<std::string, int> employeeNameToId;
   int empId = 1;
 
-  // Вставка сотрудников
   for (const auto& emp : employees) {
-    const std::string fullName = emp["fullName"].asString();
-    const std::string email = emp["email"].asString();
-    const std::string position = emp["position"].asString();
-    const std::string status = emp["status"].asString();
+    if (!emp.isObject()) continue;
 
-    // Сериализуем папки как валидный JSON (без лишних пробелов)
+    const std::string fullName = emp.get("fullName", "").asString();
+    const std::string email = emp.get("email", "").asString();
+    const std::string position = emp.get("position", "").asString();
+    const std::string status = emp.get("status", "").asString();
+
+    if (!emp.isMember("password_hash")) {
+      return {"", errors::New("missing 'password_hash' for employee: " + fullName)};
+    }
+    const std::string passwordHash = emp["password_hash"].asString();
+
     Json::StreamWriterBuilder wbuilder;
     wbuilder["indentation"] = "";
-    const std::string foldersJson =
-        Json::writeString(wbuilder, emp["accessibleFolders"]);
+    const std::string foldersJson = emp.isMember("accessibleFolders")
+        ? Json::writeString(wbuilder, emp["accessibleFolders"])
+        : "[]";
 
     sql << "INSERT INTO Employees (employee_id, full_name, email, position, "
-           "accessible_folders, status) "
+           "password_hash, accessible_folders, status) "
         << "VALUES (" << empId << ", '" << escapeSqlString(fullName) << "', '"
         << escapeSqlString(email) << "', '" << escapeSqlString(position)
-        << "', "
-        << "'" << escapeSqlString(foldersJson) << "', '"
+        << "', '" << escapeSqlString(passwordHash) << "', '"
+        << escapeSqlString(foldersJson) << "', '"
         << escapeSqlString(status) << "');\n";
 
     employeeNameToId[fullName] = empId;
@@ -193,39 +235,35 @@ std::string SqlGenerator::generateInitialData(const Json::Value& root) const {
   sql << "\n";
 
   int deptId = 1;
-  // Вставка отделов и связей
   for (const auto& dept : departments) {
-    const std::string name = dept["name"].asString();
-    const std::string desc = dept["description"].asString();
-    const std::string head = dept["head"].asString();
+    if (!dept.isObject()) continue;
+
+    const std::string name = dept.get("name", "").asString();
+    const std::string desc = dept.get("description", "").asString();
+    const std::string head = dept.get("head", "").asString();
 
     sql << "INSERT INTO Departments (department_id, name, description) "
         << "VALUES (" << deptId << ", '" << escapeSqlString(name) << "', '"
         << escapeSqlString(desc) << "');\n";
 
-    // Назначаем руководителя отдела
-    if (employeeNameToId.count(head)) {
+    if (!head.empty() && employeeNameToId.count(head)) {
       sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
-          << "VALUES (" << employeeNameToId[head] << ", " << deptId << ");\n";
+          << "VALUES (" << employeeNameToId.at(head) << ", " << deptId << ");\n";
     }
-
     ++deptId;
   }
 
   sql << "\nCOMMIT;\n";
-  return sql.str();
+  return {sql.str(), nullptr};
 }
 
-// Экранирование для MySQL: одинарные кавычки и обратные слеши
+// Escapes string for PostgreSQL: double single quotes
 std::string SqlGenerator::escapeSqlString(const std::string& input) {
   std::string result;
   result.reserve(input.size() * 2);
-  for (const char c : input) {
+  for (char c : input) {
     if (c == '\'') {
-      result +=
-          "\\'";  // В MySQL допустимо \' внутри строк в одинарных кавычках
-    } else if (c == '\\') {
-      result += "\\\\";
+      result += "''";
     } else {
       result += c;
     }

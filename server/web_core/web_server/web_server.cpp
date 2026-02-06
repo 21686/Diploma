@@ -1,7 +1,7 @@
 #include "web_server.hpp"
 
 #include "kvalog/kvalog.hpp"
-#include "request_router.hpp"  // ОБЯЗАТЕЛЬНО: здесь должен быть RequestRouter
+#include "request_router.hpp"
 
 namespace webCore {
 
@@ -17,24 +17,24 @@ std::unique_ptr<WebServer> WebServer::Create(uint16_t port) {
 }
 
 void WebServer::setupRoutes() {
-  // 1. Настройка CORS через Middleware (автоматически отвечает на OPTIONS)
   auto& cors = app_->get_middleware<crow::CORSHandler>();
   cors.global()
       .origin("*")
-      .methods("POST"_method, "OPTIONS"_method)
+      .methods("GET"_method, "POST"_method, "OPTIONS"_method)
       .headers("Content-Type", "Accept", "Authorization");
 
-  // 2. Определение POST маршрута
+  // Эндпоинт 1: Авторизация
   CROW_ROUTE((*app_), "/api/v1/auth/login")
       .methods("POST"_method)(
           [this](const crow::request& req, crow::response& res) {
-            // Передаем запрос в роутер
-            this->router_->HandleRequest(req, res, "auth/login");
+            this->router_->HandleAuthRequest(req, res);
+          });
 
-            // ГАРАНТИЯ: если роутер не вызвал res.end(), делаем это здесь
-            if (!res.is_completed()) {
-              res.end();
-            }
+  // Эндпоинт 2: Профиль (GET — идемпотентный, безопасный)
+  CROW_ROUTE((*app_), "/api/v1/profile")
+      .methods("GET"_method)(
+          [this](const crow::request& req, crow::response& res) {
+            this->router_->HandleProfileRequest(req, res);
           });
 }
 
@@ -44,7 +44,6 @@ error WebServer::Start() {
   }
 
   setupRoutes();
-
   app_->port(port_).multithreaded();
   isRunning_ = true;
 

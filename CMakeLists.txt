@@ -13,6 +13,7 @@ find_package(GTest REQUIRED)
 find_package(errors CONFIG REQUIRED)
 find_package(kvalog CONFIG REQUIRED)
 find_package(jsoncpp CONFIG REQUIRED)
+find_package(libpqxx REQUIRED CONFIG)
 
 # Get protoc and grpc_cpp_plugin
 get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_RELEASE)
@@ -274,8 +275,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
     ${CMAKE_SOURCE_DIR}/server/core/installation/sql_generator.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
-    # Add auth_service.cpp when implemented
-    # ${CMAKE_SOURCE_DIR}/server/services/auth_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
 )
 
 target_include_directories(server PRIVATE
@@ -297,7 +297,8 @@ target_link_libraries(server PRIVATE
     kvalog::kvalog
     yaml-cpp::yaml-cpp
     JsonCpp::JsonCpp
-    Threads::Threads     # ← Crow may require threading
+    Threads::Threads
+    libpqxx::pqxx
 )
 
 set_target_properties(server PROPERTIES
