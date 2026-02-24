@@ -1,20 +1,35 @@
 #include "request_router.hpp"
 
-#include <crow.h>
-#include <errors/errors.hpp>
-#include <kvalog/kvalog.hpp>
-#include <nlohmann/json.hpp>
-
 namespace webCore {
 
-RequestRouter::RequestRouter()
-    : authService_(std::make_unique<AuthService>()) {}
+namespace config {
+inline constexpr auto MessengerGrpcAddress = "localhost:50051";
+}  // namespace config
 
-std::unique_ptr<RequestRouter> RequestRouter::Create() {
-    return std::unique_ptr<RequestRouter>(new RequestRouter());
+// ── Constructor
+// ────────────────────────────────────────────────────────────────
+
+RequestRouter::RequestRouter() {
+  this->authService = std::make_unique<AuthService>();
+
+  auto [service, err] =
+      messenger::MessengerService::Create(config::MessengerGrpcAddress);
+  if (err) {
+    auto logger = kvalog::CreateLogger("web", "RequestRouter");
+    logger.Error("Failed to create MessengerService: " + err->What());
+  } else {
+    this->messengerService = std::move(service);
+  }
 }
 
-error RequestRouter::ParseJsonBody(const std::string& body,
+RequestRouterPtr RequestRouter::Create() {
+  return std::make_shared<RequestRouter>();
+}
+
+// ── JSON Helpers
+// ───────────────────────────────────────────────────────────────
+
+error RequestRouter::parseJsonBody(const std::string& body,
                                    nlohmann::json& outJson) {
   try {
     outJson = nlohmann::json::parse(body);
@@ -24,112 +39,172 @@ error RequestRouter::ParseJsonBody(const std::string& body,
   }
 }
 
-error RequestRouter::ValidateRequestType(const nlohmann::json& json,
+error RequestRouter::validateRequestType(const nlohmann::json& json,
                                          const std::string& expectedType) {
-  if (!json.contains("requestType")) {
-    return errors::New("Missing 'requestType' field");
-  }
-
-  if (!json["requestType"].is_string()) {
-    return errors::New("'requestType' must be a string");
+  if (!json.contains("requestType") || !json["requestType"].is_string()) {
+    return errors::New("Missing or invalid 'requestType' field");
   }
 
   if (json["requestType"] != expectedType) {
-    return errors::New("Unexpected requestType");
+    return errors::Errorf("Unexpected requestType: expected '{}'",
+                          expectedType);
   }
 
   return nullptr;
 }
 
-// Вспомогательная функция для безопасного экранирования JSON-строк
-std::string escapeJsonString(const std::string& input) {
-  std::string output;
-  output.reserve(input.size() * 2);
-  for (char c : input) {
-    switch (c) {
-      case '"': output += "\\\""; break;
-      case '\\': output += "\\\\"; break;
-      case '\b': output += "\\b"; break;
-      case '\f': output += "\\f"; break;
-      case '\n': output += "\\n"; break;
-      case '\r': output += "\\r"; break;
-      case '\t': output += "\\t"; break;
-      default:
-        if (c >= 0 && c <= 0x1F) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          output += buf;
-        } else {
-          output += c;
-        }
-    }
-  }
-  return output;
+void RequestRouter::writeError(crow::response& res, int code,
+                               const std::string& message) {
+  const nlohmann::json body = {{"error", message}};
+  res.code = code;
+  res.add_header("Content-Type", "application/json");
+  res.write(body.dump());
+  res.end();
 }
+
+void RequestRouter::writeJson(crow::response& res, int code,
+                              const nlohmann::json& body) {
+  res.code = code;
+  res.add_header("Content-Type", "application/json");
+  res.write(body.dump());
+  res.end();
+}
+
+// ── Auth
+// ───────────────────────────────────────────────────────────────────────
+
 error RequestRouter::HandleAuthRequest(const crow::request& req,
                                        crow::response& res) {
   static auto logger = kvalog::CreateLogger("web", "AuthHandler");
 
   nlohmann::json jsonBody;
-  auto err = ParseJsonBody(req.body, jsonBody);
+  auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
-    res.code = 400;
-    res.add_header("Content-Type", "application/json");
-    res.write(R"({"error": "Invalid JSON"})");
     logger.Warning("Failed to parse JSON in auth request");
-    res.end(); // ← ДОБАВЛЕНО
+    this->writeError(res, 400, "Invalid JSON");
     return nullptr;
   }
 
-  err = ValidateRequestType(jsonBody, "authRequest");
+  err = this->validateRequestType(jsonBody, "authRequest");
   if (err) {
-    res.code = 400;
-    res.add_header("Content-Type", "application/json");
-    std::string safeMsg = escapeJsonString(err->What());
-    res.write(R"({"error": ")" + safeMsg + "\"}");
-    logger.Warning(std::string(err->What()));
-    res.end(); // ← ДОБАВЛЕНО
+    logger.Warning(err->What());
+    this->writeError(res, 400, err->What());
     return nullptr;
   }
 
-  auto [token, authErr] = authService_->Authenticate(jsonBody);
+  auto [token, authErr] = this->authService->Authenticate(jsonBody);
   if (authErr) {
-    res.code = 401;
-    res.add_header("Content-Type", "application/json");
-    std::string safeMsg = escapeJsonString(authErr->What());
-    res.write(R"({"error": ")" + safeMsg + "\"}");
-    logger.Error(std::string(authErr->What()));
-  } else {
-    res.code = 200;
-    res.add_header("Content-Type", "application/json");
-    std::string safeToken = escapeJsonString(token);
-    res.write(R"({"token": ")" + safeToken + "\"}");
-    logger.Info("Authentication successful");
+    logger.Error(authErr->What());
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
   }
-  res.end(); // ← ДОБАВЛЕНО (для обоих случаев: успех и ошибка)
+
+  logger.Info("Authentication successful");
+  this->writeJson(res, 200, {{"token", token}});
   return nullptr;
 }
 
-error RequestRouter::HandleProfileRequest(const crow::request& req,
+// ── Profile
+// ────────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleProfileRequest(const crow::request& /*req*/,
                                           crow::response& res) {
   static auto logger = kvalog::CreateLogger("web", "ProfileHandler");
 
-  nlohmann::json profileData = {{"avatar", "👤"},
-                                {"full_name", "Иванов Иван Иванович"},
-                                {"email", "ivanov@example.com"},
-                                {"position", "Разработчик ПО"},
-                                {"folders_list",
-                                 {"Проекты", "Документация", "Отчёты Q1–Q4",
-                                  "HR-документы", "Общие ресурсы"}}};
-
-  res.code = 200;
-  res.add_header("Content-Type", "application/json");
-  res.write(profileData.dump());
-  res.end(); // ← ДОБАВЛЕНО
+  const nlohmann::json profileData = {
+      {"avatar", "👤"},
+      {"full_name", "Иванов Иван Иванович"},
+      {"email", "ivanov@example.com"},
+      {"position", "Разработчик ПО"},
+      {"folders_list",
+       {"Проекты", "Документация", "Отчёты Q1–Q4", "HR-документы",
+        "Общие ресурсы"}},
+  };
 
   logger.Info("Profile data sent");
+  this->writeJson(res, 200, profileData);
   return nullptr;
 }
 
+// ── Messenger: Send
+// ────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMessengerSend(const crow::request& req,
+                                         crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MessengerSendHandler");
+
+  if (!this->messengerService) {
+    this->writeError(res, 503, "Messenger service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    logger.Warning("Failed to parse JSON: " + err->What());
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  err = this->validateRequestType(jsonBody, "sendMessage");
+  if (err) {
+    logger.Warning(err->What());
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  auto [messageId, sentAt, sendErr] =
+      this->messengerService->SendMessage(jsonBody);
+  if (sendErr) {
+    logger.Error("Send failed: " + sendErr->What());
+    this->writeError(res, 500, sendErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Message sent, id=" + std::to_string(messageId));
+  this->writeJson(res, 200, {{"message_id", messageId}, {"sent_at", sentAt}});
+  return nullptr;
+}
+
+// ── Messenger: History
+// ─────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMessengerHistory(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MessengerHistoryHandler");
+
+  if (!this->messengerService) {
+    this->writeError(res, 503, "Messenger service unavailable");
+    return nullptr;
+  }
+
+  const auto chatIdStr = req.url_params.get("chat_id");
+  const auto limitStr = req.url_params.get("limit");
+  const auto offsetStr = req.url_params.get("offset");
+  const auto afterMessageStr = req.url_params.get("after_message_id");
+
+  if (!chatIdStr) {
+    this->writeError(res, 400, "Missing query parameter: chat_id");
+    return nullptr;
+  }
+
+  const int32_t chatId = std::stoi(chatIdStr);
+  const int32_t limit = limitStr ? std::stoi(limitStr) : 50;
+  const int32_t offset = offsetStr ? std::stoi(offsetStr) : 0;
+  const int64_t afterMessageId =
+      afterMessageStr ? std::stoll(afterMessageStr) : 0;
+
+  auto [messages, histErr] =
+      this->messengerService->GetHistory(chatId, limit, offset, afterMessageId);
+  if (histErr) {
+    logger.Error("History load failed: " + histErr->What());
+    this->writeError(res, 500, histErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Returned " + std::to_string(messages.size()) + " messages");
+  this->writeJson(res, 200, {{"messages", messages}});
+  return nullptr;
+}
 
 }  // namespace webCore
