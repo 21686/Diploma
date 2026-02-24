@@ -10,7 +10,7 @@
 
 #include "auth_service.hpp"
 #include "kvalog/kvalog.hpp"
-#include "messanger_service.hpp"
+#include "messenger_service.hpp"
 
 namespace webCore {
 

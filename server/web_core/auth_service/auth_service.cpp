@@ -9,7 +9,7 @@
 // Constants (no magic numbers!)
 static constexpr const char* kDbConnStr =
     "host=localhost port=5432 dbname=corporate_system user=postgres "
-    "password=admin";
+    "password=password";
 static constexpr const char* kMissingField = "Missing required field: ";
 static constexpr const char* kInvalidType = "Field must be a string: ";
 static constexpr const char* kAuthSuccess = "Authentication successful";

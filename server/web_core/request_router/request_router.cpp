@@ -3,7 +3,7 @@
 namespace webCore {
 
 namespace config {
-inline constexpr auto MessengerGrpcAddress = "localhost:50051";
+inline constexpr auto MessengerGrpcAddress = "localhost:";
 }  // namespace config
 
 // ── Constructor

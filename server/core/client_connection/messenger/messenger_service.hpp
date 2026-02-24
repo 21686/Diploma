@@ -1,13 +1,13 @@
 #pragma once
-#ifndef MESSANGER_SERVICE_HPP
-#define MESSANGER_SERVICE_HPP
+#ifndef messenger_SERVICE_HPP
+#define messenger_SERVICE_HPP
 
 #include <grpcpp/grpcpp.h>
 
 #include <memory>
 
 #include "errors.hpp"
-#include "messanger.grpc.pb.h"  // сгенерирован protobuf
+#include "messenger.grpc.pb.h"  // сгенерирован protobuf
 
 // Forward declarations
 namespace grpc {
@@ -15,9 +15,9 @@ class ServerContext;
 class ServerWriter;
 }  // namespace grpc
 
-using namespace messanger;
+using namespace messenger;
 
-class MessangerServiceImpl final : public MessangerService::Service {
+class messengerServiceImpl final : public messengerService::Service {
  public:
   /**
    * @brief Отправка нового сообщения в чат.
@@ -54,8 +54,8 @@ class MessangerServiceImpl final : public MessangerService::Service {
 
 /**
  * @brief Запускает gRPC-сервер мессенджера.
- * @param serverAddress адрес вида "0.0.0.0:50051"
+ * @param serverAddress адрес вида "0.0.0.0:50501"
  */
-error RunMessangerServer(const std::string& serverAddress);
+error RunMessengerServer(const std::string& serverAddress);
 
-#endif  // MESSANGER_SERVICE_HPP
+#endif  // messenger_SERVICE_HPP
