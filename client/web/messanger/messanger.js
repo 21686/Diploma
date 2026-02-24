@@ -1,27 +1,27 @@
-// messanger.js
+// messenger.js
 'use strict';
 
-const API_BASE       = 'http://localhost:50501/api/v1';
-const POLL_INTERVAL  = 3000;
-const CHAT_ID        = 1;   // General chat — chat_id FK on Chats table
+const API_BASE = 'http://localhost:50501/api/v1';
+const POLL_INTERVAL = 3000;
+const CHAT_ID = 1;   // General chat — chat_id FK on Chats table
 
 // ── State ──────────────────────────────────────────────────────────────────────
-let selectedFile      = null;   // одиночный файл (attached_file_path VARCHAR 1024)
-let lastMessageId     = 0;      // для polling: after_message_id
-let currentSenderId   = null;   // employee_id из Employees (int)
+let selectedFile = null;   // одиночный файл (attached_file_path VARCHAR 1024)
+let lastMessageId = 0;      // для polling: after_message_id
+let currentSenderId = null;   // employee_id из Employees (int)
 let currentSenderName = '';     // full_name из Employees (для отображения)
 
 // ── DOM refs ───────────────────────────────────────────────────────────────────
-const chatBody     = document.getElementById('chatBody');
-const emptyState   = document.getElementById('emptyState');
-const senderId     = document.getElementById('senderId');
-const msgText      = document.getElementById('msgText');
-const sendBtn      = document.getElementById('sendBtn');
-const attachBtn    = document.getElementById('attachBtn');
-const fileInput    = document.getElementById('fileInput');
-const filePreview  = document.getElementById('filePreview');
-const toast        = document.getElementById('toast');
-const senderInfo   = document.getElementById('senderInfo');
+const chatBody = document.getElementById('chatBody');
+const emptyState = document.getElementById('emptyState');
+const senderId = document.getElementById('senderId');
+const msgText = document.getElementById('msgText');
+const sendBtn = document.getElementById('sendBtn');
+const attachBtn = document.getElementById('attachBtn');
+const fileInput = document.getElementById('fileInput');
+const filePreview = document.getElementById('filePreview');
+const toast = document.getElementById('toast');
+const senderInfo = document.getElementById('senderInfo');
 
 // ── Toast ──────────────────────────────────────────────────────────────────────
 function showToast(message, isError = true) {
@@ -87,7 +87,7 @@ sendBtn.addEventListener('click', sendMessage);
 senderId.addEventListener('change', async () => {
     const value = parseInt(senderId.value.trim(), 10);
     if (!value || value <= 0) {
-        currentSenderId   = null;
+        currentSenderId = null;
         currentSenderName = '';
         senderInfo.textContent = '';
         return;
@@ -98,19 +98,19 @@ senderId.addEventListener('change', async () => {
         const response = await fetch(`${API_BASE}/employee/${value}`);
         if (response.ok) {
             const data = await response.json();
-            currentSenderId   = value;
+            currentSenderId = value;
             currentSenderName = data.full_name || `Сотрудник #${value}`;
             senderInfo.textContent = `✓ ${currentSenderName}`;
             senderInfo.style.color = '#3ecf8e';
         } else {
-            currentSenderId   = null;
+            currentSenderId = null;
             currentSenderName = '';
             senderInfo.textContent = '✗ Сотрудник не найден';
             senderInfo.style.color = '#e74c3c';
         }
     } catch {
         // Сервер недоступен — используем ID как есть, имя подтянется из БД при отправке
-        currentSenderId   = value;
+        currentSenderId = value;
         currentSenderName = `Сотрудник #${value}`;
         senderInfo.textContent = `ID ${value}`;
         senderInfo.style.color = '#6b7394';
@@ -137,7 +137,7 @@ function formatTime(unixSec) {
 
 function formatDateLabel(unixSec) {
     if (!unixSec) return 'Сегодня';
-    const d     = new Date(unixSec * 1000);
+    const d = new Date(unixSec * 1000);
     const today = new Date();
     if (d.toDateString() === today.toDateString()) return 'Сегодня';
     const yesterday = new Date(today);
@@ -156,7 +156,7 @@ function renderMessage(msg, isOwn = false, isSending = false) {
     const dateLabel = formatDateLabel(msg.sent_at);
     if (dateLabel !== lastRenderedDate) {
         const sep = document.createElement('div');
-        sep.className   = 'date-sep';
+        sep.className = 'date-sep';
         sep.textContent = dateLabel;
         chatBody.appendChild(sep);
         lastRenderedDate = dateLabel;
@@ -203,8 +203,8 @@ async function sendMessage() {
         return;
     }
 
-    const textContent       = msgText.value.trim();
-    const attachedFilePath  = selectedFile ? selectedFile.name : '';
+    const textContent = msgText.value.trim();
+    const attachedFilePath = selectedFile ? selectedFile.name : '';
 
     if (!textContent && !attachedFilePath) {
         showToast('Введите сообщение или прикрепите файл');
@@ -214,20 +214,20 @@ async function sendMessage() {
     sendBtn.disabled = true;
 
     const payload = {
-        requestType:         'sendMessage',
-        sender_id:           currentSenderId,      // INT FK → Employees(employee_id)
-        chat_id:             CHAT_ID,              // INT FK → Chats(chat_id)
-        text_content:        textContent,          // TEXT
-        attached_file_path:  attachedFilePath,     // VARCHAR(1024)
+        requestType: 'sendMessage',
+        sender_id: currentSenderId,      // INT FK → Employees(employee_id)
+        chat_id: CHAT_ID,              // INT FK → Chats(chat_id)
+        text_content: textContent,          // TEXT
+        attached_file_path: attachedFilePath,     // VARCHAR(1024)
     };
 
     // Оптимистичный рендер
     const tempDiv = renderMessage({
-        sender_name:        currentSenderName,
-        department:         '',
-        text_content:       textContent,
+        sender_name: currentSenderName,
+        department: '',
+        text_content: textContent,
         attached_file_path: attachedFilePath,
-        sent_at:            null,
+        sent_at: null,
     }, true, true);
 
     // Очищаем поля ввода
@@ -238,9 +238,9 @@ async function sendMessage() {
 
     try {
         const response = await fetch(`${API_BASE}/messenger/send`, {
-            method:  'POST',
+            method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify(payload),
+            body: JSON.stringify(payload),
         });
 
         const data = await response.json();

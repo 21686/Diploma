@@ -278,7 +278,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
 
     # Messenger HTTP→gRPC bridge
-    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
     # Protobuf / gRPC generated sources
     ${GENERATED_SOURCES}
@@ -308,7 +308,6 @@ target_include_directories(server PRIVATE
 
     # Crow (header-only, adjust path if installed via vcpkg)
     ${CMAKE_SOURCE_DIR}/extern/crow/include
-
     # Generated protobuf / gRPC headers
     ${GENERATED_DIR}
 )
@@ -346,11 +345,11 @@ add_custom_command(TARGET server POST_BUILD
 # =======================================================
 # gRPC messenger server target  (standalone process)
 # =======================================================
-# Runs on localhost:50051 and is called by the HTTP server via gRPC.
+# Runs on localhost:50501 and is called by the HTTP server via gRPC.
 # Start it independently before (or alongside) the HTTP server.
 
 add_executable(messenger_server
-    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
     ${GENERATED_SOURCES}
 )
 
@@ -387,7 +386,7 @@ set_target_properties(messenger_server PROPERTIES
 # add_executable(tests
 #     ${CMAKE_SOURCE_DIR}/tests/client_server_test.cpp
 #     ${CMAKE_SOURCE_DIR}/tests/messenger_test.cpp
-#     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+#     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 #     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
 #     ${GENERATED_SOURCES}
 # )

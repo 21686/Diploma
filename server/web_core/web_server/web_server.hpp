@@ -7,7 +7,7 @@
 #include <memory>
 #include <thread>
 
-#include "errors/errors.hpp"  // Проверьте путь к вашему классу error
+#include "errors/errors.hpp"
 
 namespace webCore {
 

@@ -1,10 +1,10 @@
-#include "messanger_service.hpp"
-
 #include <grpcpp/server.h>
 #include <grpcpp/server_builder.h>
 
 #include <string>
 #include <vector>
+
+#include "messenger_service.hpp"
 
 // --- Constants ---
 const int maxMessageTextLength = 10000;
@@ -14,7 +14,7 @@ const int defaultMessageIdForStub =
 
 // --- Implementation of service methods ---
 
-grpc::Status MessangerServiceImpl::SendMessage(grpc::ServerContext* /*context*/,
+grpc::Status messengerServiceImpl::SendMessage(grpc::ServerContext* /*context*/,
                                                const ChatMessage* request,
                                                SendMessageResponse* response) {
   if (request == nullptr || response == nullptr) {
@@ -38,7 +38,7 @@ grpc::Status MessangerServiceImpl::SendMessage(grpc::ServerContext* /*context*/,
   return grpc::Status::OK;
 }
 
-grpc::Status MessangerServiceImpl::GetChatHistory(
+grpc::Status messengerServiceImpl::GetChatHistory(
     grpc::ServerContext* /*context*/, const GetChatHistoryRequest* request,
     GetChatHistoryResponse* response) {
   if (request == nullptr || response == nullptr) {
@@ -69,7 +69,7 @@ grpc::Status MessangerServiceImpl::GetChatHistory(
 
 // --- Private helpers ---
 
-error MessangerServiceImpl::validateMessage(const ChatMessage* msg) const {
+error messengerServiceImpl::validateMessage(const ChatMessage* msg) const {
   if (msg->sender_id() <= 0) {
     return errors::New("sender_id must be positive");
   }
@@ -89,7 +89,7 @@ error MessangerServiceImpl::validateMessage(const ChatMessage* msg) const {
   return nullptr;
 }
 
-error MessangerServiceImpl::saveMessageToDb(const ChatMessage* /*msg*/,
+error messengerServiceImpl::saveMessageToDb(const ChatMessage* /*msg*/,
                                             int32_t* outMessageId) const {
   // TODO: Реализовать запись в SQLite/PostgreSQL
   // Пример: INSERT INTO Messages (...) VALUES (...); SELECT
@@ -101,7 +101,7 @@ error MessangerServiceImpl::saveMessageToDb(const ChatMessage* /*msg*/,
   return nullptr;
 }
 
-error MessangerServiceImpl::loadChatHistoryFromDb(
+error messengerServiceImpl::loadChatHistoryFromDb(
     int32_t /*chatId*/, int32_t /*limit*/, int32_t /*offset*/,
     std::vector<ChatMessage>* messages) const {
   if (messages == nullptr) {
@@ -116,12 +116,12 @@ error MessangerServiceImpl::loadChatHistoryFromDb(
 
 // --- Public runner ---
 
-error RunMessangerServer(const std::string& serverAddress) {
+error RunmessengerServer(const std::string& serverAddress) {
   if (serverAddress.empty()) {
     return errors::New("server address is empty");
   }
 
-  MessangerServiceImpl service;
+  messengerServiceImpl service;
   grpc::ServerBuilder builder;
   builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
   builder.RegisterService(&service);
@@ -131,7 +131,7 @@ error RunMessangerServer(const std::string& serverAddress) {
     return errors::New("failed to start gRPC server");
   }
 
-  std::println("✅ Messanger gRPC server listening on {}", serverAddress);
+  std::println("✅ messenger gRPC server listening on {}", serverAddress);
   server->Wait();  // блокирующий вызов
   return nullptr;
 }

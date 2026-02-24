@@ -16,7 +16,7 @@ cd pulse
 docker compose up --build
 После сборки:
 
-    Сервер запустится на порту 50051
+    Сервер запустится на порту 50501
     SQL-схема будет сгенерирована в ./output/schema.sql
 
 Подробная инструкция по настройке
@@ -82,7 +82,7 @@ docker compose down
 Сборка образа
 docker build -t pulse .
 Запуск контейнера
-docker run --rm -p 50051:50051 -v $(pwd)/output:/app/output pulse
+docker run --rm -p 50501:50501 -v $(pwd)/output:/app/output pulse
 
     Файлы конфигурации vcpkg
 
