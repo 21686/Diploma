@@ -4,18 +4,26 @@ project(Pulse)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(gRPC CONFIG REQUIRED)
-find_package(Protobuf CONFIG REQUIRED)
-find_package(Threads REQUIRED)
-find_package(clipp CONFIG REQUIRED)
-find_package(yaml-cpp CONFIG REQUIRED)
-find_package(GTest REQUIRED)
-find_package(errors CONFIG REQUIRED)
-find_package(kvalog CONFIG REQUIRED)
-find_package(jsoncpp CONFIG REQUIRED)
-find_package(libpqxx REQUIRED CONFIG)
+# =======================================================
+# Dependencies
+# =======================================================
 
-# Get protoc and grpc_cpp_plugin
+find_package(gRPC      CONFIG REQUIRED)
+find_package(Protobuf  CONFIG REQUIRED)
+find_package(Threads   REQUIRED)
+find_package(clipp     CONFIG REQUIRED)
+find_package(yaml-cpp  CONFIG REQUIRED)
+find_package(GTest     REQUIRED)
+find_package(errors    CONFIG REQUIRED)
+find_package(kvalog    CONFIG REQUIRED)
+find_package(jsoncpp   CONFIG REQUIRED)
+find_package(libpqxx   REQUIRED CONFIG)
+
+# =======================================================
+# Protobuf / gRPC code generation
+# =======================================================
+
+# Locate protoc and grpc_cpp_plugin executables
 get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_RELEASE)
 if(NOT PROTOC_EXECUTABLE)
     get_target_property(PROTOC_EXECUTABLE protobuf::protoc IMPORTED_LOCATION_DEBUG)
@@ -26,27 +34,29 @@ if(NOT GRPC_CPP_PLUGIN_EXECUTABLE)
     get_target_property(GRPC_CPP_PLUGIN_EXECUTABLE gRPC::grpc_cpp_plugin IMPORTED_LOCATION_DEBUG)
 endif()
 
-# Protobuf files paths
-set(PROTO_BASE_DIR "${CMAKE_SOURCE_DIR}/proto")
+set(PROTO_BASE_DIR  "${CMAKE_SOURCE_DIR}/proto")
+set(GENERATED_DIR   "${CMAKE_SOURCE_DIR}/generated")
 
-# Discover all proto files in the project
+# Discover all .proto files under proto/
 file(GLOB_RECURSE ALL_PROTO_FILES "${PROTO_BASE_DIR}/*.proto")
 
-# Generated code directory
-set(GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated")
-
-# Adds custom command to generate sources from proto files
+# -------------------------------------------------------
+# Helper: generate .pb.cc / .grpc.pb.cc from a .proto file
+# Usage: add_grpc_proto(<abs-proto-path> <output-subdir> <base-filename>)
+# After the call the following variables are set in PARENT_SCOPE:
+#   <base-filename>_SOURCES  — .pb.cc + .grpc.pb.cc
+#   <base-filename>_HEADERS  — .pb.h  + .grpc.pb.h
+# -------------------------------------------------------
 function(add_grpc_proto PROTO_FILE OUTPUT_SUBDIR OUTPUT_FILENAME)
     get_filename_component(PROTO_PATH ${PROTO_FILE} ABSOLUTE)
-    get_filename_component(PROTO_NAME ${PROTO_FILE} NAME_WE)
 
     message(STATUS "Proto path: ${PROTO_PATH}")
 
     set(GEN_SUBDIR "${GENERATED_DIR}/${OUTPUT_SUBDIR}")
 
     set(PROTO_SOURCES "${GEN_SUBDIR}/${OUTPUT_FILENAME}.pb.cc")
-    set(PROTO_HEADERS  "${GEN_SUBDIR}/${OUTPUT_FILENAME}.pb.h")
-    set(GRPC_SOURCES "${GEN_SUBDIR}/${OUTPUT_FILENAME}.grpc.pb.cc")
+    set(PROTO_HEADERS "${GEN_SUBDIR}/${OUTPUT_FILENAME}.pb.h")
+    set(GRPC_SOURCES  "${GEN_SUBDIR}/${OUTPUT_FILENAME}.grpc.pb.cc")
     set(GRPC_HEADERS  "${GEN_SUBDIR}/${OUTPUT_FILENAME}.grpc.pb.h")
 
     add_custom_command(
@@ -76,46 +86,29 @@ function(add_grpc_proto PROTO_FILE OUTPUT_SUBDIR OUTPUT_FILENAME)
             ${GRPC_HEADERS}
     )
 
-    set(${OUTPUT_FILENAME}_SOURCES
-        ${PROTO_SOURCES}
-        ${GRPC_SOURCES}
-        PARENT_SCOPE
-    )
-    
-    set(${OUTPUT_FILENAME}_HEADERS
-        ${PROTO_HEADERS}
-        ${GRPC_HEADERS}
-        PARENT_SCOPE
-    )
-
+    set(${OUTPUT_FILENAME}_SOURCES ${PROTO_SOURCES} ${GRPC_SOURCES} PARENT_SCOPE)
+    set(${OUTPUT_FILENAME}_HEADERS ${PROTO_HEADERS} ${GRPC_HEADERS} PARENT_SCOPE)
 endfunction()
 
-# Process all discovered proto files
-set(GENERATED_SOURCES "")
+# -------------------------------------------------------
+# Run the generator for every discovered .proto
+# -------------------------------------------------------
+set(GENERATED_SOURCES        "")
 set(PROTO_GENERATION_TARGETS "")
 
 foreach(PROTO_FILE ${ALL_PROTO_FILES})
-    # Extract the relative path from PROTO_BASE_DIR
     file(RELATIVE_PATH REL_PROTO_PATH "${PROTO_BASE_DIR}" "${PROTO_FILE}")
-    
-    # Get the directory part and file name without extension
-    get_filename_component(PROTO_DIR "${REL_PROTO_PATH}" DIRECTORY)
-    get_filename_component(PROTO_FILENAME "${REL_PROTO_PATH}" NAME_WE)
-    
-    # Create output subdirectory and filename
-    set(OUTPUT_SUBDIR "${PROTO_DIR}")
-    set(OUTPUT_FILENAME "${PROTO_FILENAME}")
-    
-    # Generate proto targets
-    add_grpc_proto("${PROTO_FILE}" "${OUTPUT_SUBDIR}" "${OUTPUT_FILENAME}")
-    
-    # Collect generated sources and targets
-    list(APPEND GENERATED_SOURCES ${${OUTPUT_FILENAME}_SOURCES})
-    list(APPEND PROTO_GENERATION_TARGETS "generate_${OUTPUT_FILENAME}")
-    
-    message(STATUS "Added proto target: generate_${OUTPUT_FILENAME} from ${REL_PROTO_PATH}")
-endforeach()
 
+    get_filename_component(PROTO_DIR      "${REL_PROTO_PATH}" DIRECTORY)
+    get_filename_component(PROTO_FILENAME "${REL_PROTO_PATH}" NAME_WE)
+
+    add_grpc_proto("${PROTO_FILE}" "${PROTO_DIR}" "${PROTO_FILENAME}")
+
+    list(APPEND GENERATED_SOURCES        ${${PROTO_FILENAME}_SOURCES})
+    list(APPEND PROTO_GENERATION_TARGETS "generate_${PROTO_FILENAME}")
+
+    message(STATUS "Added proto target: generate_${PROTO_FILENAME} from ${REL_PROTO_PATH}")
+endforeach()
 
 # =======================================================
 # Server Target
@@ -268,47 +261,157 @@ endforeach()
 # =======================================================
 # Database Schema Generator Target
 # =======================================================
+# HTTP server target  (Crow + auth + messenger + SQL gen)
+# =======================================================
 
 add_executable(server
+    # Entry point
     ${CMAKE_SOURCE_DIR}/server/core/main.cpp
-    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service/web_initialize.cpp
-    ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
+
+    # Installation / first-run SQL generator
     ${CMAKE_SOURCE_DIR}/server/core/installation/sql_generator.cpp
+
+    # Web layer
+    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service/web_initialize.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
+
+    # Messenger HTTP→gRPC bridge
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+
+    # Protobuf / gRPC generated sources
+    ${GENERATED_SOURCES}
 )
 
+# server depends on all proto generation targets
+if(PROTO_GENERATION_TARGETS)
+    add_dependencies(server ${PROTO_GENERATION_TARGETS})
+endif()
+
 target_include_directories(server PRIVATE
+    # Core
     ${CMAKE_SOURCE_DIR}/server/core
     ${CMAKE_SOURCE_DIR}/server/core/installation
+
+    # Web layer
     ${CMAKE_SOURCE_DIR}/server/web_core
     ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router
-    ${CMAKE_SOURCE_DIR}/server/server_manager 
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
+
+    # Common / shared headers
+    ${CMAKE_SOURCE_DIR}/server/server_manager
     ${CMAKE_SOURCE_DIR}/common
-    # Crow headers must be available
-    ${CMAKE_SOURCE_DIR}/extern/crow/include  # ← adjust if Crow is installed differently
+
+    # Crow (header-only, adjust path if installed via vcpkg)
+    ${CMAKE_SOURCE_DIR}/extern/crow/include
+
+    # Generated protobuf / gRPC headers
+    ${GENERATED_DIR}
 )
 
 target_link_libraries(server PRIVATE
+    # gRPC + Protobuf
+    gRPC::grpc++
+    protobuf::libprotobuf
+
+    # Project libraries
     errors::errors
     kvalog::kvalog
+
+    # Storage
+    libpqxx::pqxx
+
+    # Misc
     yaml-cpp::yaml-cpp
     JsonCpp::JsonCpp
     Threads::Threads
-    libpqxx::pqxx
 )
 
 set_target_properties(server PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
-# Copy database config file to build directory
+# Copy DB config to build dir
 add_custom_command(TARGET server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/server/core/configs/db_config.json
         $<TARGET_FILE_DIR:server>/db_config.json
-    COMMENT "Copying database config file to build directory"
+    COMMENT "Copying database config to build directory"
 )
+
+# =======================================================
+# gRPC messenger server target  (standalone process)
+# =======================================================
+# Runs on localhost:50051 and is called by the HTTP server via gRPC.
+# Start it independently before (or alongside) the HTTP server.
+
+add_executable(messenger_server
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+    ${GENERATED_SOURCES}
+)
+
+if(PROTO_GENERATION_TARGETS)
+    add_dependencies(messenger_server ${PROTO_GENERATION_TARGETS})
+endif()
+
+# Provide a minimal main() that calls RunMessengerServer()
+target_compile_definitions(messenger_server PRIVATE MESSENGER_SERVER_MAIN)
+
+target_include_directories(messenger_server PRIVATE
+    ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
+    ${CMAKE_SOURCE_DIR}/common
+    ${GENERATED_DIR}
+)
+
+target_link_libraries(messenger_server PRIVATE
+    gRPC::grpc++
+    protobuf::libprotobuf
+    errors::errors
+    kvalog::kvalog
+    libpqxx::pqxx
+    Threads::Threads
+)
+
+set_target_properties(messenger_server PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+# =======================================================
+# Tests target
+# =======================================================
+
+# add_executable(tests
+#     ${CMAKE_SOURCE_DIR}/tests/client_server_test.cpp
+#     ${CMAKE_SOURCE_DIR}/tests/messenger_test.cpp
+#     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messanger_service.cpp
+#     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
+#     ${GENERATED_SOURCES}
+# )
+#
+# if(PROTO_GENERATION_TARGETS)
+#     add_dependencies(tests ${PROTO_GENERATION_TARGETS})
+# endif()
+#
+# target_include_directories(tests PRIVATE
+#     ${GENERATED_DIR}
+#     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
+#     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
+#     ${CMAKE_SOURCE_DIR}/common
+# )
+#
+# target_link_libraries(tests PRIVATE
+#     GTest::gtest
+#     GTest::gtest_main
+#     gRPC::grpc++
+#     protobuf::libprotobuf
+#     errors::errors
+#     kvalog::kvalog
+#     libpqxx::pqxx
+#     Threads::Threads
+# )
+#
+# add_test(NAME pulse_tests COMMAND tests)
