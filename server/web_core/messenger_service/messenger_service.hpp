@@ -3,17 +3,18 @@
 #include <grpcpp/grpcpp.h>
 
 #include <cstdint>
-#include <errors/errors.hpp>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include "messenger.grpc.pb.h"
+#include "errors/errors.hpp"
+#include "messenger/messenger.grpc.pb.h"
+#include "messenger/messenger.pb.h"
 
 // ── Namespace: messenger (HTTP → gRPC bridge)
-// ──────────────────────────────────
+// ─────────────────────────────────────────────
 
 namespace messenger {
 
@@ -68,8 +69,6 @@ class MessengerService {
 
   /// [Construction & Destruction]
 
-#pragma region MessengerService::Construct
-
   /// @brief Copy constructor is deleted
   MessengerService(const MessengerService&) = delete;
   /// @brief Copy operator is deleted
@@ -86,11 +85,7 @@ class MessengerService {
   /// @brief Destructor
   ~MessengerService();
 
-#pragma endregion
-
  private:
-#pragma region MessengerService::PrivateMethods
-
   /// [Validation]
 
   /// @brief Validates JSON payload for SendMessage
@@ -99,27 +94,21 @@ class MessengerService {
   /// [gRPC Helpers]
 
   /// @brief Builds ChatMessage proto from validated JSON
-  error buildProtoMessage(const nlohmann::json& body, ChatMessage& outMsg);
+  error buildProtoMessage(const nlohmann::json& body,
+                          messenger::ChatMessage& outMsg);
 
   /// @brief Converts ChatMessage proto to JSON object for HTTP response
-  static nlohmann::json protoToJson(const ChatMessage& msg);
-
-#pragma endregion
+  static nlohmann::json protoToJson(const messenger::ChatMessage& msg);
 
   /// [Properties]
 
   /// @brief gRPC channel to messengerServiceImpl
-  std::shared_ptr<grpc::Channel> channel = nullptr;
+  std::shared_ptr<grpc::Channel> channel;
   /// @brief gRPC stub
-  std::unique_ptr<messenger::messengerService::Stub> stub = nullptr;
+  std::unique_ptr<messenger::messengerService::Stub> stub;
   /// @brief Resolved gRPC address (e.g. "localhost:50501")
   std::string grpcAddress;
 };
-
-}  // namespace messenger
-
-// ── gRPC server-side implementation
-// ───────────────────────────────────────────
 
 ///
 /// @brief
@@ -138,28 +127,31 @@ class messengerServiceImpl final : public messenger::messengerService::Service {
  public:
   /// @brief Handles RPC: insert one row into Messages
   grpc::Status SendMessage(grpc::ServerContext* context,
-                           const ChatMessage* request,
-                           SendMessageResponse* response) override;
+                           const messenger::ChatMessage* request,
+                           messenger::SendMessageResponse* response) override;
 
   /// @brief Handles RPC: SELECT from Messages JOIN Employees JOIN Departments
-  grpc::Status GetChatHistory(grpc::ServerContext* context,
-                              const GetChatHistoryRequest* request,
-                              GetChatHistoryResponse* response) override;
+  grpc::Status GetChatHistory(
+      grpc::ServerContext* context,
+      const messenger::GetChatHistoryRequest* request,
+      messenger::GetChatHistoryResponse* response) override;
 
  private:
   /// @brief Validates ChatMessage fields before INSERT
-  error validateMessage(const ChatMessage* msg) const;
+  error validateMessage(const messenger::ChatMessage* msg) const;
 
   /// @brief INSERT into Messages, returns assigned message_id and sent_at
-  error saveMessageToDb(const ChatMessage* msg, int64_t* outMessageId,
-                        int64_t* outSentAt) const;
+  error saveMessageToDb(const messenger::ChatMessage* msg,
+                        int64_t* outMessageId, int64_t* outSentAt) const;
 
   /// @brief SELECT history with JOIN on Employees + EmployeeDepartments +
   /// Departments
   error loadHistoryFromDb(int32_t chatId, int32_t limit, int32_t offset,
                           int64_t afterMessageId,
-                          std::vector<ChatMessage>* messages) const;
+                          std::vector<messenger::ChatMessage>* messages) const;
 };
 
 /// @brief Starts the gRPC messenger server (blocking call)
 error RunMessengerServer(const std::string& serverAddress);
+
+}  // namespace messenger
