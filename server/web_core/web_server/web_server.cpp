@@ -5,9 +5,16 @@
 
 namespace webCore {
 
+void WebServer::addCorsHeaders(crow::response& res) {
+  res.add_header("Access-Control-Allow-Origin", "*");
+  res.add_header("Access-Control-Allow-Methods",
+                 "GET, POST, PUT, DELETE, OPTIONS");
+  res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+}
+
 WebServer::WebServer(uint16_t port)
     : port_(port),
-      app_(std::make_unique<crow::App<crow::CORSHandler>>()),
+      app_(std::make_unique<crow::App<>>()),
       router_(RequestRouter::Create()) {}
 
 WebServer::~WebServer() { Stop(); }
@@ -17,23 +24,37 @@ std::unique_ptr<WebServer> WebServer::Create(uint16_t port) {
 }
 
 void WebServer::setupRoutes() {
-  auto& cors = app_->get_middleware<crow::CORSHandler>();
-  cors.global()
-      .origin("*")
-      .methods("GET"_method, "POST"_method, "OPTIONS"_method)
-      .headers("Content-Type", "Accept", "Authorization");
+  // OPTIONS preflight handler for auth endpoint
+  CROW_ROUTE((*app_), "/api/v1/auth/login")
+      .methods("OPTIONS"_method)(
+          [](const crow::request& req, crow::response& res) {
+            addCorsHeaders(res);
+            res.code = 204;  // No Content
+            res.end();
+          });
 
-  // Эндпоинт 1: Авторизация
+  // POST auth endpoint
   CROW_ROUTE((*app_), "/api/v1/auth/login")
       .methods("POST"_method)(
           [this](const crow::request& req, crow::response& res) {
+            addCorsHeaders(res);
             this->router_->HandleAuthRequest(req, res);
           });
 
-  // Эндпоинт 2: Профиль (GET — идемпотентный, безопасный)
+  // OPTIONS preflight handler for profile endpoint
+  CROW_ROUTE((*app_), "/api/v1/profile")
+      .methods("OPTIONS"_method)(
+          [](const crow::request& req, crow::response& res) {
+            addCorsHeaders(res);
+            res.code = 204;  // No Content
+            res.end();
+          });
+
+  // GET profile endpoint
   CROW_ROUTE((*app_), "/api/v1/profile")
       .methods("GET"_method)(
           [this](const crow::request& req, crow::response& res) {
+            addCorsHeaders(res);
             this->router_->HandleProfileRequest(req, res);
           });
 }
@@ -61,7 +82,9 @@ error WebServer::Start() {
 }
 
 error WebServer::Stop() {
-  if (!isRunning_) return nullptr;
+  if (!isRunning_) {
+    return nullptr;
+  }
 
   isRunning_ = false;
   app_->stop();

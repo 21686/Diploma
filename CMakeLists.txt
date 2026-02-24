@@ -34,7 +34,7 @@ if(NOT GRPC_CPP_PLUGIN_EXECUTABLE)
     get_target_property(GRPC_CPP_PLUGIN_EXECUTABLE gRPC::grpc_cpp_plugin IMPORTED_LOCATION_DEBUG)
 endif()
 
-set(PROTO_BASE_DIR  "${CMAKE_SOURCE_DIR}/proto")
+set(PROTO_BASE_DIR  "${CMAKE_SOURCE_DIR}/server/core/proto")
 set(GENERATED_DIR   "${CMAKE_SOURCE_DIR}/generated")
 
 # Discover all .proto files under proto/
