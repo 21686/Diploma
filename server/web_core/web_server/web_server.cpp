@@ -5,17 +5,13 @@
 
 namespace webCore {
 
-void WebServer::addCorsHeaders(crow::response& res) {
-  res.add_header("Access-Control-Allow-Origin", "*");
-  res.add_header("Access-Control-Allow-Methods",
-                 "GET, POST, PUT, DELETE, OPTIONS");
-  res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-}
+// ── Constructor / Destructor
+// ─────────────────────────────────────────────────────
 
 WebServer::WebServer(uint16_t port, const std::string& configDir)
     : port_(port),
       configDir_(configDir),
-      app_(std::make_unique<crow::App<>>()),
+      app_(std::make_unique<crow::App<crow::CORSHandler>>()),
       router_(RequestRouter::Create(configDir)) {}
 
 WebServer::~WebServer() { this->Stop(); }
@@ -25,75 +21,50 @@ std::unique_ptr<WebServer> WebServer::Create(uint16_t port,
   return std::unique_ptr<WebServer>(new WebServer(port, configDir));
 }
 
+// ── Routes
+// ───────────────────────────────────────────────────────────────────────
+
 void WebServer::setupRoutes() {
-  // Combined handler for /api/v1/auth/login (OPTIONS preflight + POST).
-  //
-  // IMPORTANT: Do NOT split OPTIONS and POST into separate CROW_ROUTE calls
-  // on the same path. Crow matches by path first — a separate OPTIONS route
-  // would intercept every request to that path regardless of method, returning
-  // 204 for POST requests and preventing auth logic from ever running.
+  // Configure CORS middleware — must be done before routes are added
+  auto& cors = this->app_->get_middleware<crow::CORSHandler>();
+  cors.global()
+      .origin("*")
+      .methods("GET"_method, "POST"_method, "OPTIONS"_method)
+      .headers("Content-Type", "Accept", "Authorization");
+
+  // POST /api/v1/auth/login
   CROW_ROUTE((*this->app_), "/api/v1/auth/login")
-      .methods("OPTIONS"_method, "POST"_method)(
+      .methods("POST"_method)(
           [this](const crow::request& req, crow::response& res) {
-            this->addCorsHeaders(res);
-
-            if (req.method == crow::HTTPMethod::Options) {
-              res.code = 204;
-              res.end();
-              return;
-            }
-
             static auto logger = kvalog::CreateLogger("web", "AuthHandler");
             logger.Info("HandleAuthRequest invoked");
             this->router_->HandleAuthRequest(req, res);
           });
 
-  // Combined handler for /api/v1/profile (OPTIONS preflight + GET).
-  // Same reasoning as above — one route per path.
+  // GET /api/v1/profile
   CROW_ROUTE((*this->app_), "/api/v1/profile")
-      .methods("OPTIONS"_method, "GET"_method)(
+      .methods("GET"_method)(
           [this](const crow::request& req, crow::response& res) {
-            this->addCorsHeaders(res);
-
-            if (req.method == crow::HTTPMethod::Options) {
-              res.code = 204;
-              res.end();
-              return;
-            }
-
             this->router_->HandleProfileRequest(req, res);
           });
 
-  // Combined handler for /api/v1/messenger/send (OPTIONS + POST)
+  // POST /api/v1/messenger/send
   CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
-      .methods("OPTIONS"_method, "POST"_method)(
+      .methods("POST"_method)(
           [this](const crow::request& req, crow::response& res) {
-            this->addCorsHeaders(res);
-
-            if (req.method == crow::HTTPMethod::Options) {
-              res.code = 204;
-              res.end();
-              return;
-            }
-
             this->router_->HandleMessengerSend(req, res);
           });
 
-  // Combined handler for /api/v1/messenger/history (OPTIONS + GET)
+  // GET /api/v1/messenger/history
   CROW_ROUTE((*this->app_), "/api/v1/messenger/history")
-      .methods("OPTIONS"_method, "GET"_method)(
+      .methods("GET"_method)(
           [this](const crow::request& req, crow::response& res) {
-            this->addCorsHeaders(res);
-
-            if (req.method == crow::HTTPMethod::Options) {
-              res.code = 204;
-              res.end();
-              return;
-            }
-
             this->router_->HandleMessengerHistory(req, res);
           });
 }
+
+// ── Start / Stop
+// ─────────────────────────────────────────────────────────────────
 
 error WebServer::Start() {
   if (this->isRunning_) {

@@ -6,15 +6,24 @@
 #include "installation/sql_generator.hpp"
 #include "messenger_service.hpp"
 #include "server_on_off/on_off.hpp"
-#include "web_initialize.hpp"
 #include "web_server.hpp"
 
 // ── Constants
 // ─────────────────────────────────────────────────────────────────
+//
+// Runtime values (ports, addresses) are intentionally kept here so they are
+// visible in one place, but all persistence config (DB credentials, gRPC
+// addresses) is read from the ./configs/ directory at startup.
 
 namespace policy {
 
-inline constexpr auto webServerPort = 50501;
+// Directory where db_config.json / web_config.json / grpc_config.json live.
+// The CMakeLists POST_BUILD step copies them next to the executable, so "."
+// (current working directory) resolves correctly when the binary is run from
+// the build/bin/ directory.
+inline constexpr auto configDir = ".";
+
+inline constexpr auto webServerPort = uint16_t{50501};
 inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
 inline constexpr auto messengerWorkerThreads = 2;
 
@@ -25,30 +34,34 @@ inline constexpr auto messengerWorkerThreads = 2;
 
 ///
 /// @brief
-/// Запускает два рабочих потока и управляющий поток.
+/// Launches two worker threads and a control thread.
 ///
-/// Схема:
-///   main thread → управляющий поток (server::Run) — владеет shutdown-флагом,
-///                                                    ловит SIGINT/SIGTERM
-///   worker thread 1 → webCore::WebServer              (HTTP  :50501)
-///   worker thread 2 → messenger::AsyncMessengerServer  (gRPC :50502, async CQ)
+/// Thread layout:
+///   main thread  → server::Run()                (control: owns shutdown flag,
+///                                                          catches
+///                                                          SIGINT/SIGTERM)
+///   worker 1     → webCore::WebServer            (HTTP  :50501)
+///   worker 2     → messenger::AsyncMessengerServer (gRPC :50502, async CQ)
+///
+/// messenger_server_main.cpp is NOT involved — the gRPC server logic is part
+/// of messenger_service.cpp and is started inline here.
 ///
 error StartServers() {
-  // ── Worker thread 1: HTTP web server ──────────────────────────────────────
+  // ── Worker 1: HTTP web server ──────────────────────────────────────────
 
   auto webThread = std::thread([]() {
-    const auto webServer = webCore::WebServer::Create(policy::webServerPort);
+    // Config files are read from policy::configDir at construction time.
+    const auto webServer =
+        webCore::WebServer::Create(policy::webServerPort, policy::configDir);
 
     const auto err = webServer->Start();
     if (err) {
-      std::println("[ERROR] Web server failed: {}", err->What());
+      std::println("[ERROR] Web server failed to start: {}", err->What());
       server::RequestShutdown();
       return;
     }
 
-    std::println("[INFO] Web server started on port {}", policy::webServerPort);
-
-    // Ждём сигнала завершения от управляющего потока
+    // Spin until the control thread requests shutdown
     while (!server::IsShutdownRequested()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
@@ -57,7 +70,12 @@ error StartServers() {
     std::println("[INFO] Web server stopped.");
   });
 
-  // ── Worker thread 2: async gRPC messenger server ──────────────────────────
+  // ── Worker 2: async gRPC messenger server ─────────────────────────────
+  //
+  // RunAsyncMessengerServer is defined in messenger_service.cpp.
+  // messenger_server_main.cpp is a standalone entrypoint that is NOT compiled
+  // into this binary — see CMakeLists.txt (messenger_server target is
+  // commented out).
 
   auto messengerThread = std::thread([]() {
     const auto err = messenger::RunAsyncMessengerServer(
@@ -73,16 +91,13 @@ error StartServers() {
   std::println("[INFO] Messenger gRPC server starting on {}",
                policy::messengerGrpcAddress);
 
-  // ── Control thread (this thread): owns shutdown flag ─────────────────────
-
-  // server::Run() blocks until SIGINT/SIGTERM or RequestShutdown()
+  // ── Control thread ────────────────────────────────────────────────────
+  // Blocks until SIGINT / SIGTERM / RequestShutdown()
   const auto err = server::Run();
 
-  // Shutdown flag is now set — wait for worker threads to finish
   if (webThread.joinable()) {
     webThread.join();
   }
-
   if (messengerThread.joinable()) {
     messengerThread.join();
   }
@@ -97,10 +112,11 @@ void Menu() {
   while (true) {
     std::println("\n=== Corporate Messenger - Control Panel ===");
     std::println("1. Install  (generate database schema)");
-    std::println("2. Start    (web :50501 + messenger gRPC :50502)");
+    std::println("2. Start    (web :{} + messenger gRPC :50502)",
+                 policy::webServerPort);
     std::println("3. Shutdown (stop all services)");
     std::println("4. Exit");
-    std::println("=============================================");
+    std::println("===========================================");
     std::print("Choose an option (1-4): ");
 
     int choice = 0;
