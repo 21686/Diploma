@@ -1,30 +1,25 @@
 #pragma once
+
 #include <atomic>
 #include <errors/errors.hpp>
 
 namespace server {
 
-extern std::atomic<bool> shutdownRequested;
+/// @brief Глобальный флаг завершения — определён в on_off.cpp
+extern std::atomic<bool> shutdownFlag;
 
-/**
- * @brief Runs the gRPC server in blocking mode.
- * @return error::ErrorPtr on failure, nullptr on graceful shutdown.
- */
+/// @brief Запрашивает остановку всех серверов (thread-safe)
+inline void RequestShutdown() { shutdownFlag.store(true); }
 
-// Объявление функции из core
-error resendAuthRequest(const std::string& localEmail,
-                        const std::string& password);
+/// @brief Возвращает true, если был запрошен shutdown
+inline bool IsShutdownRequested() { return shutdownFlag.load(); }
 
-// Класс для проверки авторизации через БД
-class CheckAuthorisation {
- public:
-  static std::unique_ptr<CheckAuthorisation> Create();
-
-  error VerifyCredentials(const std::string& email,
-                          const std::string& password);
-
- private:
-  CheckAuthorisation() = default;
-};
+///
+/// @brief
+/// Блокирует вызывающий поток до получения SIGINT/SIGTERM или
+/// до вызова RequestShutdown() из любого другого потока.
+/// @return nullptr при штатном завершении, error при проблемах с сигналами
+///
+error Run();
 
 }  // namespace server

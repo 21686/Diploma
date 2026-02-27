@@ -10,6 +10,7 @@
 
 #include "auth_service.hpp"
 #include "messenger_service.hpp"
+#include "services/profile_service/profile_service.hpp"
 
 namespace webCore {
 
@@ -21,9 +22,8 @@ using RequestRouterPtr = std::shared_ptr<RequestRouter>;
 
 ///
 /// @brief
-/// RequestRouter dispatches incoming HTTP requests to the appropriate service.
-/// Owns AuthService and MessengerService instances.
-/// Reads service addresses from config files on construction.
+/// Dispatches incoming HTTP requests to the appropriate service.
+/// Owns AuthService, ProfileService, and MessengerService instances.
 ///
 class RequestRouter {
  public:
@@ -37,7 +37,7 @@ class RequestRouter {
   /// @brief POST /api/v1/auth/login
   error HandleAuthRequest(const crow::request& req, crow::response& res);
 
-  /// @brief GET /api/v1/profile
+  /// @brief GET /api/v1/profile?user_id=N
   error HandleProfileRequest(const crow::request& req, crow::response& res);
 
   /// @brief POST /api/v1/messenger/send
@@ -93,6 +93,8 @@ class RequestRouter {
 
   /// @brief Authentication service
   AuthServicePtr authService = nullptr;
+  /// @brief Profile data service
+  ProfileServicePtr profileService = nullptr;
   /// @brief Messenger HTTP→gRPC bridge
   messenger::MessengerServicePtr messengerService = nullptr;
 };

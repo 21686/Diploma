@@ -2,55 +2,80 @@
 #include <string>
 #include <thread>
 
+#include "config_loader.hpp"
 #include "errors/errors.hpp"
 #include "installation/sql_generator.hpp"
 #include "messenger_service.hpp"
-#include "server_on_off/on_off.hpp"
+#include "server_manager/server_manager.hpp"
 #include "web_server.hpp"
 
-// ── Constants
+// ── Константы
 // ─────────────────────────────────────────────────────────────────
-//
-// Runtime values (ports, addresses) are intentionally kept here so they are
-// visible in one place, but all persistence config (DB credentials, gRPC
-// addresses) is read from the ./configs/ directory at startup.
 
 namespace policy {
 
-// Directory where db_config.json / web_config.json / grpc_config.json live.
-// The CMakeLists POST_BUILD step copies them next to the executable, so "."
-// (current working directory) resolves correctly when the binary is run from
-// the build/bin/ directory.
+// Директория с конфигами (db_config.json, web_config.json, grpc_config.json).
+// CMakeLists POST_BUILD копирует их рядом с исполняемым файлом.
 inline constexpr auto configDir = ".";
-
 inline constexpr auto webServerPort = uint16_t{50501};
 inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
 inline constexpr auto messengerWorkerThreads = 2;
 
 }  // namespace policy
 
+// ── Чтение строки подключения к БД из конфига
+// ─────────────────────────────────────────────
+
+std::tuple<std::string, error> readDbConnectionString(
+    const std::string& configDir) {
+  auto [loader, loadErr] =
+      config::ConfigLoader::Load(std::string(configDir) + "/db_config.json");
+  if (loadErr) {
+    return {"", errors::Wrap(loadErr, "Failed to load db_config.json")};
+  }
+
+  auto [host, hostErr] = loader.GetString("host");
+  auto [dbname, dbErr] = loader.GetString("dbname");
+  auto [user, userErr] = loader.GetString("user");
+  auto [password, passErr] = loader.GetString("password");
+  auto [port, portErr] = loader.GetInt("port");
+
+  const auto fieldErr = errors::Join(hostErr, dbErr, userErr, passErr, portErr);
+  if (fieldErr) {
+    return {"", errors::Wrap(fieldErr, "DB config missing required fields")};
+  }
+
+  const auto connectionString =
+      "host=" + host + " port=" + std::to_string(port) + " dbname=" + dbname +
+      " user=" + user + " password=" + password;
+
+  return {connectionString, nullptr};
+}
+
 // ── StartServers
-// ──────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────
 
 ///
 /// @brief
-/// Launches two worker threads and a control thread.
+/// Запускает два рабочих потока и управляющий поток.
 ///
-/// Thread layout:
-///   main thread  → server::Run()                (control: owns shutdown flag,
-///                                                          catches
-///                                                          SIGINT/SIGTERM)
-///   worker 1     → webCore::WebServer            (HTTP  :50501)
-///   worker 2     → messenger::AsyncMessengerServer (gRPC :50502, async CQ)
-///
-/// messenger_server_main.cpp is NOT involved — the gRPC server logic is part
-/// of messenger_service.cpp and is started inline here.
+///   Основной поток  → server::Run()                     (ожидает
+///   SIGINT/SIGTERM) Рабочий 1       → webCore::WebServer                (HTTP
+///   :50501) Рабочий 2       → messenger::AsyncMessengerServer   (gRPC  :50502,
+///   async CQ)
 ///
 error StartServers() {
-  // ── Worker 1: HTTP web server ──────────────────────────────────────────
+  // Читаем строку подключения к БД один раз
+  auto [dbConnectionString, dbErr] = readDbConnectionString(policy::configDir);
+  if (dbErr) {
+    std::println("[WARN] {}", dbErr->What());
+    std::println("[WARN] Messenger gRPC server will not have DB access.");
+    // Не прерываем запуск — веб-сервер может работать без gRPC
+  }
+
+  // ── Рабочий 1: HTTP веб-сервер ─────────────────────────────────────────
 
   auto webThread = std::thread([]() {
-    // Config files are read from policy::configDir at construction time.
     const auto webServer =
         webCore::WebServer::Create(policy::webServerPort, policy::configDir);
 
@@ -61,7 +86,7 @@ error StartServers() {
       return;
     }
 
-    // Spin until the control thread requests shutdown
+    // Ждём сигнала завершения
     while (!server::IsShutdownRequested()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
@@ -70,17 +95,12 @@ error StartServers() {
     std::println("[INFO] Web server stopped.");
   });
 
-  // ── Worker 2: async gRPC messenger server ─────────────────────────────
-  //
-  // RunAsyncMessengerServer is defined in messenger_service.cpp.
-  // messenger_server_main.cpp is a standalone entrypoint that is NOT compiled
-  // into this binary — see CMakeLists.txt (messenger_server target is
-  // commented out).
+  // ── Рабочий 2: async gRPC-сервер мессенджера ──────────────────────────
 
-  auto messengerThread = std::thread([]() {
+  auto messengerThread = std::thread([dbConnectionString]() {
     const auto err = messenger::RunAsyncMessengerServer(
         policy::messengerGrpcAddress, policy::messengerWorkerThreads,
-        server::shutdownFlag);
+        dbConnectionString, server::shutdownFlag);
 
     if (err) {
       std::println("[ERROR] Messenger gRPC server failed: {}", err->What());
@@ -91,8 +111,8 @@ error StartServers() {
   std::println("[INFO] Messenger gRPC server starting on {}",
                policy::messengerGrpcAddress);
 
-  // ── Control thread ────────────────────────────────────────────────────
-  // Blocks until SIGINT / SIGTERM / RequestShutdown()
+  // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
+
   const auto err = server::Run();
 
   if (webThread.joinable()) {
@@ -106,11 +126,11 @@ error StartServers() {
 }
 
 // ── Menu
-// ──────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────
 
 void Menu() {
   while (true) {
-    std::println("\n=== Corporate Messenger - Control Panel ===");
+    std::println("\n=== Corporate Messenger — Control Panel ===");
     std::println("1. Install  (generate database schema)");
     std::println("2. Start    (web :{} + messenger gRPC :50502)",
                  policy::webServerPort);
@@ -174,7 +194,7 @@ void Menu() {
 }
 
 // ── Entry point
-// ───────────────────────────────────────────────────────────────
+// ──────────────────────────────────────────────────────────────────
 
 int main() {
   Menu();

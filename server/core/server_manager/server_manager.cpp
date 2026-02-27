@@ -1,26 +1,36 @@
 #include "server_manager.hpp"
 
-#include <database/db_client.hpp>  // предполагаемый интерфейс к БД
+#include <chrono>
+#include <csignal>
+#include <print>
+#include <thread>
 
 namespace server {
 
-error resendAuthRequest(const std::string& localEmail,
-                        const std::string& password) {
-  auto checker = CheckAuthorisation::Create();
-  return checker->VerifyCredentials(localEmail, password);
+namespace {
+
+// Обработчик POSIX-сигналов — устанавливает shutdownFlag из signal handler
+void signalHandler(int signal) {
+  std::println("\n[INFO] Signal {} received, initiating shutdown...", signal);
+  server::RequestShutdown();
 }
 
-std::unique_ptr<CheckAuthorisation> CheckAuthorisation::Create() {
-  return std::make_unique<CheckAuthorisation>();
-}
+}  // namespace
 
-error CheckAuthorisation::VerifyCredentials(const std::string& email,
-                                            const std::string& password) {
-  // Пример: вызов к БД (реализация зависит от вашего db_client)
-  // Предположим, что dbClient->authenticate(email, password) возвращает error
-  auto dbClient = db::Client::Create();  // фабрика
-  return dbClient->Authenticate(email,
-                                password);  // возвращает error при неудаче
+error Run() {
+  // Регистрируем обработчики завершения
+  std::signal(SIGINT, signalHandler);
+  std::signal(SIGTERM, signalHandler);
+
+  std::println("[INFO] Server is running. Press Ctrl+C to stop.");
+
+  // Ждём сигнала завершения
+  while (!server::IsShutdownRequested()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+
+  std::println("[INFO] Shutdown initiated.");
+  return nullptr;
 }
 
 }  // namespace server

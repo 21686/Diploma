@@ -101,7 +101,7 @@ add_executable(server
     # Entry point
     ${CMAKE_SOURCE_DIR}/server/core/main.cpp
 
-    # Server lifecycle (signal handlers, shutdown flag)
+    # Server lifecycle (signal handlers, shutdown flag definition)
     ${CMAKE_SOURCE_DIR}/server/core/server_on_off/on_off.cpp
 
     # Installation / first-run SQL generator
@@ -115,8 +115,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
-
-    # Messenger HTTP→gRPC bridge (client only — no server entrypoint)
+    ${CMAKE_SOURCE_DIR}/server/web_core/services/profile_service/profile_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
     # Protobuf / gRPC generated sources
@@ -142,6 +141,7 @@ target_include_directories(server PRIVATE
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/profile_service
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
 
     # Crow (header-only)
@@ -168,7 +168,6 @@ set_target_properties(server PROPERTIES
 )
 
 # ── Copy all config files to the build directory ───────────────────────────
-# Configs are read at runtime from the directory next to the executable.
 
 set(CONFIG_SRC_DIR "${CMAKE_SOURCE_DIR}/server/core/configs")
 
@@ -182,14 +181,7 @@ foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
 endforeach()
 
 # =======================================================
-# Standalone gRPC messenger server
-#
-# This is a separate process that runs the async gRPC service.
-# It does NOT include messenger_server_main.cpp anymore —
-# the entry point is server/core/main.cpp with a --messenger flag,
-# OR you can re-add it here if you need a truly standalone binary.
-#
-# To re-enable a standalone messenger binary uncomment the block below.
+# Standalone gRPC messenger server (отключён — запускается из main.cpp)
 # =======================================================
 
 # add_executable(messenger_server

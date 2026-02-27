@@ -27,7 +27,7 @@ class AsyncMessengerServer;
 using MessengerServicePtr = std::shared_ptr<MessengerService>;
 using AsyncMessengerServerPtr = std::shared_ptr<AsyncMessengerServer>;
 
-/// @brief Errors specific to the messenger service
+/// @brief Ошибки сервиса мессенджера
 namespace ErrorTypes {
 inline const auto InvalidSender = errors::New("sender_id must be positive");
 inline const auto InvalidChat = errors::New("chat_id must be positive");
@@ -38,38 +38,38 @@ inline const auto NullPointer = errors::New("Null pointer argument");
 }  // namespace ErrorTypes
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MessengerService — gRPC client wrapper for messenger service
+// MessengerService — gRPC-клиент (используется веб-сервером)
 // ─────────────────────────────────────────────────────────────────────────────
 
 ///
 /// @brief
-/// Client-side wrapper for the messenger gRPC service.
-/// Opens a connection to a remote gRPC server and provides methods
-/// to send messages and retrieve chat history.
+/// Клиентская обёртка над gRPC-сервисом мессенджера.
+/// Открывает соединение с gRPC-сервером и предоставляет методы
+/// отправки сообщений и получения истории чата.
 ///
 class MessengerService {
  public:
   /// [Configuration]
 
   struct Config {
-    std::string grpcAddress;  ///< gRPC server address (e.g., "localhost:50051")
+    std::string
+        grpcAddress;  ///< Адрес gRPC-сервера (например "localhost:50051")
   };
 
   /// [Fabric Methods]
 
-  /// @brief Factory method to create and initialize a MessengerService
-  ///        Returns tuple of (service, error)
+  /// @brief Создаёт и инициализирует MessengerService
   static std::tuple<MessengerServicePtr, error> Create(
       const std::string& grpcAddress);
 
   /// [Public Methods]
 
-  /// @brief Send a message to a chat
-  ///        Returns tuple of (messageId, sentAtTimestamp, error)
+  /// @brief Отправляет сообщение в чат
+  ///        Возвращает (messageId, sentAtTimestamp, error)
   std::tuple<int64_t, int64_t, error> SendMessage(const nlohmann::json& body);
 
-  /// @brief Retrieve chat history
-  ///        Returns tuple of (messagesJsonArray, error)
+  /// @brief Получает историю чата
+  ///        Возвращает (массив сообщений JSON, error)
   std::tuple<nlohmann::json, error> GetHistory(int32_t chatId, int32_t limit,
                                                int32_t offset,
                                                int64_t afterMessageId);
@@ -89,130 +89,132 @@ class MessengerService {
  private:
 #pragma region MessengerService::PrivateMethods
 
-  /// @brief Validate send message payload from JSON
+  /// @brief Валидирует payload отправки сообщения
   error validateSendPayload(const nlohmann::json& body);
 
-  /// @brief Build protobuf ChatMessage from JSON payload
+  /// @brief Строит protobuf ChatMessage из JSON
   error buildProtoMessage(const nlohmann::json& body, ChatMessage& outMsg);
 
-  /// @brief Convert protobuf ChatMessage to JSON
+  /// @brief Конвертирует protobuf ChatMessage в JSON
   static nlohmann::json protoToJson(const ChatMessage& msg);
 
 #pragma endregion
 
   /// [Properties]
 
-  std::string grpcAddress;                 ///< Target gRPC server address
-  std::shared_ptr<grpc::Channel> channel;  ///< gRPC channel to server
-  std::unique_ptr<messengerService::Stub>
-      stub;  ///< gRPC stub for RemoteProcedureCalls
+  std::string grpcAddress;                       ///< Адрес gRPC-сервера
+  std::shared_ptr<grpc::Channel> channel;        ///< gRPC-канал
+  std::unique_ptr<messengerService::Stub> stub;  ///< gRPC-стаб
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CallState — состояние одного async RPC-вызова
-// Каждый входящий запрос от клиента — это отдельный объект CallState.
-// CompletionQueue возвращает указатель на него как тег (tag).
+// ICallState — базовый класс для состояния одного async RPC-вызова
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// @brief Base class for all async call states
+/// @brief Базовый класс для всех async call states
 class ICallState {
  public:
   virtual ~ICallState() = default;
 
-  /// @brief Called by the worker thread when CQ returns this tag.
-  ///        Returns false when the call is finished and should be deleted.
+  /// @brief Вызывается рабочим потоком при получении тега из CQ.
+  ///        Возвращает false когда вызов завершён и объект можно удалить.
   virtual bool Proceed(bool ok) = 0;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SendMessageCallState — async обработка одного SendMessage RPC
+// SendMessageCallState — async обработка SendMessage RPC
 // ─────────────────────────────────────────────────────────────────────────────
 
 ///
 /// @brief
-/// Handles one async SendMessage RPC.
-/// Lifecycle: REQUEST → PROCESSING → FINISH
+/// Обрабатывает один async SendMessage RPC.
+/// Lifecycle: REQUEST → FINISH
 ///
 class SendMessageCallState final : public ICallState {
  public:
-  /// @brief Phase of this call
+  /// @brief Фаза вызова
   enum class Phase {
-    request,  ///< Waiting for a new RPC request from client
-    finish    ///< Response sent, call is done
+    request,  ///< Ожидание запроса от клиента
+    finish    ///< Ответ отправлен, вызов завершён
   };
 
-  /// @brief Constructor — registers itself with the CQ immediately
+  /// @brief Конструктор — немедленно регистрируется в CQ
   explicit SendMessageCallState(messengerService::AsyncService* asyncService,
-                                grpc::ServerCompletionQueue* completionQueue);
+                                grpc::ServerCompletionQueue* completionQueue,
+                                std::string dbConnectionString);
 
-  /// @brief Called by worker thread on each CQ event
+  /// @brief Вызывается рабочим потоком при каждом событии CQ
   bool Proceed(bool ok) override;
 
  private:
-  /// @brief Validates incoming ChatMessage fields
+  /// @brief Валидирует поля входящего ChatMessage
   error validateRequest() const;
 
-  /// @brief Saves message to DB (stub — replace with real pqxx logic)
+  /// @brief Сохраняет сообщение в БД (PostgreSQL)
   error saveToDb(int64_t* outMessageId, int64_t* outSentAt) const;
 
   /// [Properties]
 
-  /// @brief Async service stub (not owned)
+  /// @brief Async service stub (не владеет)
   messengerService::AsyncService* asyncService = nullptr;
-  /// @brief Completion queue (not owned)
+  /// @brief Completion queue (не владеет)
   grpc::ServerCompletionQueue* completionQueue = nullptr;
-  /// @brief gRPC server context for this call
+  /// @brief Строка подключения к PostgreSQL
+  std::string dbConnectionString;
+  /// @brief gRPC server context
   grpc::ServerContext context;
-  /// @brief Incoming request
+  /// @brief Входящий запрос
   ChatMessage request;
-  /// @brief Outgoing response
+  /// @brief Исходящий ответ
   SendMessageResponse response;
   /// @brief Async responder
   grpc::ServerAsyncResponseWriter<SendMessageResponse> responder;
-  /// @brief Current phase of the call
+  /// @brief Текущая фаза
   Phase phase = Phase::request;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GetChatHistoryCallState — async обработка одного GetChatHistory RPC
+// GetChatHistoryCallState — async обработка GetChatHistory RPC
 // ─────────────────────────────────────────────────────────────────────────────
 
 ///
 /// @brief
-/// Handles one async GetChatHistory RPC.
+/// Обрабатывает один async GetChatHistory RPC.
 ///
 class GetChatHistoryCallState final : public ICallState {
  public:
-  /// @brief Phase of this call
+  /// @brief Фаза вызова
   enum class Phase { request, finish };
 
-  /// @brief Constructor — registers itself with the CQ immediately
-  explicit GetChatHistoryCallState(
-      messengerService::AsyncService* asyncService,
-      grpc::ServerCompletionQueue* completionQueue);
+  /// @brief Конструктор — немедленно регистрируется в CQ
+  explicit GetChatHistoryCallState(messengerService::AsyncService* asyncService,
+                                   grpc::ServerCompletionQueue* completionQueue,
+                                   std::string dbConnectionString);
 
-  /// @brief Called by worker thread on each CQ event
+  /// @brief Вызывается рабочим потоком при каждом событии CQ
   bool Proceed(bool ok) override;
 
  private:
-  /// @brief Loads chat history from DB (stub — replace with real pqxx logic)
+  /// @brief Загружает историю чата из БД
   error loadFromDb(std::vector<ChatMessage>* messages) const;
 
   /// [Properties]
 
-  /// @brief Async service stub (not owned)
+  /// @brief Async service stub (не владеет)
   messengerService::AsyncService* asyncService = nullptr;
-  /// @brief Completion queue (not owned)
+  /// @brief Completion queue (не владеет)
   grpc::ServerCompletionQueue* completionQueue = nullptr;
-  /// @brief gRPC server context for this call
+  /// @brief Строка подключения к PostgreSQL
+  std::string dbConnectionString;
+  /// @brief gRPC server context
   grpc::ServerContext context;
-  /// @brief Incoming request
+  /// @brief Входящий запрос
   GetChatHistoryRequest request;
-  /// @brief Outgoing response
+  /// @brief Исходящий ответ
   GetChatHistoryResponse response;
   /// @brief Async responder
   grpc::ServerAsyncResponseWriter<GetChatHistoryResponse> responder;
-  /// @brief Current phase of the call
+  /// @brief Текущая фаза
   Phase phase = Phase::request;
 };
 
@@ -222,29 +224,30 @@ class GetChatHistoryCallState final : public ICallState {
 
 ///
 /// @brief
-/// Async gRPC server for the messenger service.
+/// Async gRPC-сервер мессенджера.
 ///
-/// Architecture:
-///   - One CompletionQueue shared by all worker threads
-///   - Each incoming RPC creates a new CallState object (tag in the CQ)
-///   - Worker threads pick up tags from the CQ and call Proceed()
-///   - Immediately after picking up a call a new CallState is registered
-///     so the server can accept the next request of the same type
+/// Архитектура:
+///   - Один CompletionQueue на все рабочие потоки
+///   - Каждый входящий RPC создаёт новый объект CallState (тег в CQ)
+///   - Рабочие потоки извлекают теги из CQ и вызывают Proceed()
+///   - После взятия вызова сразу регистрируется новый CallState
+///     того же типа для принятия следующего запроса
 ///
 class AsyncMessengerServer {
  public:
   /// [Fabric Methods]
 
-  /// @brief Creates and starts the async gRPC server
+  /// @brief Создаёт и запускает async gRPC-сервер
   static std::tuple<AsyncMessengerServerPtr, error> Create(
-      const std::string& address, int workerThreadCount);
+      const std::string& address, int workerThreadCount,
+      const std::string& dbConnectionString);
 
   /// [Server Control]
 
-  /// @brief Blocks the calling thread until Shutdown() is called
+  /// @brief Блокирует вызывающий поток до вызова Shutdown()
   void Wait();
 
-  /// @brief Drains the CQ and stops worker threads
+  /// @brief Дренирует CQ и останавливает рабочие потоки
   void Shutdown();
 
   /// [Construction & Destruction]
@@ -257,6 +260,7 @@ class AsyncMessengerServer {
   struct Config {
     std::string address;
     int workerThreadCount = 2;
+    std::string dbConnectionString;
   };
 
   explicit AsyncMessengerServer(const Config& config);
@@ -267,36 +271,35 @@ class AsyncMessengerServer {
  private:
 #pragma region AsyncMessengerServer::PrivateMethods
 
-  /// [Worker]
-
-  /// @brief Thread function: pulls tags from CQ and dispatches them
+  /// @brief Функция рабочего потока: извлекает теги из CQ и диспетчеризует их
   void workerLoop();
 
-  /// [Startup]
-
-  /// @brief Builds the gRPC server and starts CQ worker threads
+  /// @brief Строит gRPC-сервер и запускает рабочие потоки
   error start();
 
 #pragma endregion
 
   /// [Properties]
 
-  /// @brief Server config
+  /// @brief Конфигурация сервера
   Config config;
-  /// @brief Async service implementation (registered with the builder)
+  /// @brief Async service (регистрируется в builder)
   messengerService::AsyncService asyncService;
-  /// @brief Completion queue — central dispatch point for async events
+  /// @brief Completion queue — центральная точка диспетчеризации async-событий
   std::unique_ptr<grpc::ServerCompletionQueue> completionQueue;
-  /// @brief The actual gRPC server
+  /// @brief Сам gRPC-сервер
   std::unique_ptr<grpc::Server> server;
-  /// @brief Worker threads pulling from the CQ
+  /// @brief Рабочие потоки, читающие из CQ
   std::vector<std::thread> workerThreads;
-  /// @brief True after Shutdown() is called
+  /// @brief true после вызова Shutdown()
   std::atomic<bool> stopped = false;
 };
 
-/// @brief Convenience wrapper: creates and blocks until shutdown flag is set
+///
+/// @brief Удобная обёртка: создаёт сервер и блокирует до установки shutdownFlag
+///
 error RunAsyncMessengerServer(const std::string& address, int workerThreadCount,
+                              const std::string& dbConnectionString,
                               const std::atomic<bool>& shutdownFlag);
 
 }  // namespace messenger
