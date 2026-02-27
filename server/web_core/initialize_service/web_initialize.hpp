@@ -3,39 +3,30 @@
 #include <atomic>
 #include <errors/errors.hpp>
 #include <memory>
-#include <print>
 #include <string>
-#include <thread>
 
 #include "web_server.hpp"
 
 namespace webCore {
 
+///
+/// @brief
+/// Lifecycle manager for the HTTP server.
+/// Reads port from web_config.json in the provided config directory.
+///
 class WebInitializer {
  public:
-  /**
-   * @brief Creates a new WebInitializer instance.
-   * @param port Port number to listen on
-   * @return std::unique_ptr<WebInitializer>
-   */
-  static std::unique_ptr<WebInitializer> Create(uint16_t port = 50501);
+  /// @brief Creates a WebInitializer loading config from configDir
+  static std::unique_ptr<WebInitializer> Create(
+      const std::string& configDir = ".");
 
-  /**
-   * @brief Starts the web server.
-   * @return error
-   */
+  /// @brief Starts the web server
   virtual error Start() = 0;
 
-  /**
-   * @brief Stops the web server gracefully.
-   * @return error
-   */
+  /// @brief Stops the web server gracefully
   virtual error Stop() = 0;
 
-  /**
-   * @brief Checks if the server is currently running.
-   * @return bool
-   */
+  /// @brief Returns true if the server is currently running
   virtual bool IsRunning() const = 0;
 
   virtual ~WebInitializer() = default;

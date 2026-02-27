@@ -1,29 +1,56 @@
 #include "request_router.hpp"
 
+#include "config_loader.hpp"
+
 namespace webCore {
 
-namespace config {
-inline constexpr auto MessengerGrpcAddress = "localhost:";
-}  // namespace config
+// ── Factory
+// ────────────────────────────────────────────────────────────────────────
+
+RequestRouterPtr RequestRouter::Create(const std::string& configDir) {
+  const auto routerConfig = Config{
+      .dbConfigPath = configDir + "/db_config.json",
+      .grpcConfigPath = configDir + "/grpc_config.json",
+  };
+  return std::make_shared<RequestRouter>(routerConfig);
+}
 
 // ── Constructor
 // ────────────────────────────────────────────────────────────────
 
-RequestRouter::RequestRouter() {
-  this->authService = std::make_unique<AuthService>();
+RequestRouter::RequestRouter(const Config& config) {
+  static auto logger = kvalog::CreateLogger("web", "RequestRouter");
 
-  auto [service, err] =
-      messenger::MessengerService::Create(config::MessengerGrpcAddress);
-  if (err) {
-    auto logger = kvalog::CreateLogger("web", "RequestRouter");
-    logger.Error("Failed to create MessengerService: " + err->What());
+  // Initialize auth service
+  auto [authSvc, authErr] = AuthService::Create(config.dbConfigPath);
+  if (authErr) {
+    logger.Error("Failed to create AuthService: " + authErr->What());
   } else {
-    this->messengerService = std::move(service);
+    this->authService = std::move(authSvc);
   }
-}
 
-RequestRouterPtr RequestRouter::Create() {
-  return std::make_shared<RequestRouter>();
+  // Load gRPC config and initialize messenger service
+  auto [grpcLoader, grpcLoadErr] =
+      config::ConfigLoader::Load(config.grpcConfigPath);
+  if (grpcLoadErr) {
+    logger.Error("Failed to load gRPC config: " + grpcLoadErr->What());
+  } else {
+    auto [grpcAddress, grpcAddrErr] =
+        grpcLoader.GetString("messenger_grpc_address");
+    if (grpcAddrErr) {
+      logger.Error("Failed to read messenger_grpc_address: " +
+                   grpcAddrErr->What());
+    } else {
+      auto [messengerSvc, messengerErr] =
+          messenger::MessengerService::Create(grpcAddress);
+      if (messengerErr) {
+        logger.Error("Failed to create MessengerService: " +
+                     messengerErr->What());
+      } else {
+        this->messengerService = std::move(messengerSvc);
+      }
+    }
+  }
 }
 
 // ── JSON Helpers
@@ -44,12 +71,10 @@ error RequestRouter::validateRequestType(const nlohmann::json& json,
   if (!json.contains("requestType") || !json["requestType"].is_string()) {
     return errors::New("Missing or invalid 'requestType' field");
   }
-
   if (json["requestType"] != expectedType) {
     return errors::Errorf("Unexpected requestType: expected '{}'",
                           expectedType);
   }
-
   return nullptr;
 }
 
@@ -77,6 +102,12 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
                                        crow::response& res) {
   static auto logger = kvalog::CreateLogger("web", "AuthHandler");
 
+  if (!this->authService) {
+    this->writeError(res, 503, "Auth service unavailable");
+    return nullptr;
+  }
+
+  // Parse request body
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -85,6 +116,7 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
+  // Validate request type
   err = this->validateRequestType(jsonBody, "authRequest");
   if (err) {
     logger.Warning(err->What());
@@ -92,6 +124,7 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
+  // Authenticate
   auto [token, authErr] = this->authService->Authenticate(jsonBody);
   if (authErr) {
     logger.Error(authErr->What());
@@ -100,7 +133,9 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
   }
 
   logger.Info("Authentication successful");
-  this->writeJson(res, 200, {{"token", token}});
+  nlohmann::json response = nlohmann::json::object();
+  response["token"] = token;
+  this->writeJson(res, 200, response);
   return nullptr;
 }
 
@@ -138,6 +173,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
+  // Parse request body
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -146,6 +182,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
+  // Validate request type
   err = this->validateRequestType(jsonBody, "sendMessage");
   if (err) {
     logger.Warning(err->What());
@@ -153,6 +190,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
+  // Send message via gRPC
   auto [messageId, sentAt, sendErr] =
       this->messengerService->SendMessage(jsonBody);
   if (sendErr) {
@@ -162,7 +200,10 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
   }
 
   logger.Info("Message sent, id=" + std::to_string(messageId));
-  this->writeJson(res, 200, {{"message_id", messageId}, {"sent_at", sentAt}});
+  nlohmann::json response = nlohmann::json::object();
+  response["message_id"] = messageId;
+  response["sent_at"] = sentAt;
+  this->writeJson(res, 200, response);
   return nullptr;
 }
 
@@ -178,6 +219,7 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
     return nullptr;
   }
 
+  // Read query parameters
   const auto chatIdStr = req.url_params.get("chat_id");
   const auto limitStr = req.url_params.get("limit");
   const auto offsetStr = req.url_params.get("offset");
@@ -188,12 +230,16 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
     return nullptr;
   }
 
-  const int32_t chatId = std::stoi(chatIdStr);
-  const int32_t limit = limitStr ? std::stoi(limitStr) : 50;
-  const int32_t offset = offsetStr ? std::stoi(offsetStr) : 0;
-  const int64_t afterMessageId =
-      afterMessageStr ? std::stoll(afterMessageStr) : 0;
+  const auto chatId = static_cast<int32_t>(std::stoi(chatIdStr));
+  const auto limit =
+      limitStr ? static_cast<int32_t>(std::stoi(limitStr)) : int32_t{50};
+  const auto offset =
+      offsetStr ? static_cast<int32_t>(std::stoi(offsetStr)) : int32_t{0};
+  const auto afterMessageId =
+      afterMessageStr ? static_cast<int64_t>(std::stoll(afterMessageStr))
+                      : int64_t{0};
 
+  // Fetch history from gRPC
   auto [messages, histErr] =
       this->messengerService->GetHistory(chatId, limit, offset, afterMessageId);
   if (histErr) {
@@ -203,7 +249,9 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
   }
 
   logger.Info("Returned " + std::to_string(messages.size()) + " messages");
-  this->writeJson(res, 200, {{"messages", messages}});
+  nlohmann::json response = nlohmann::json::object();
+  response["messages"] = messages;
+  this->writeJson(res, 200, response);
   return nullptr;
 }
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 
 #include "crow.h"
@@ -10,44 +11,75 @@
 
 namespace webCore {
 
+// Forward declarations
+class WebServer;
+
+///
+/// @brief
+/// HTTP server built on Crow.
+/// Registers all API routes and dispatches them to RequestRouter.
+///
 class WebServer {
  public:
-  /// @brief Factory method for controlled creation
-  static std::unique_ptr<WebServer> Create(uint16_t port);
+  /// [Fabric Methods]
 
-  /// @brief Constructor — use Create() instead
-  explicit WebServer(uint16_t port);
+  /// @brief Creates WebServer on the given port, loading configs from configDir
+  static std::unique_ptr<WebServer> Create(uint16_t port,
+                                           const std::string& configDir = ".");
 
-  /// @brief Destructor with graceful shutdown
-  ~WebServer();
+  /// [Server Control]
+
+  /// @brief Starts the web server in a background thread (non-blocking)
+  error Start();
+
+  /// @brief Stops the web server gracefully
+  error Stop();
+
+  /// [Construction & Destruction]
+
+#pragma region WebServer::Construct
 
   /// @brief Copy constructor is deleted
   WebServer(const WebServer&) = delete;
   /// @brief Copy operator is deleted
   WebServer& operator=(const WebServer&) = delete;
 
-  /// @brief Starts the web server (non-blocking)
-  error Start();
+  /// @brief Constructor — use Create()
+  explicit WebServer(uint16_t port, const std::string& configDir);
 
-  /// @brief Stops the web server gracefully
-  error Stop();
+  /// @brief Destructor
+  ~WebServer();
+
+#pragma endregion
 
  private:
-  /// @brief Sets up all HTTP routes with CORS headers
+#pragma region WebServer::PrivateMethods
+
+  /// [Route Setup]
+
+  /// @brief Registers all HTTP routes with combined OPTIONS+method handlers
   void setupRoutes();
 
-  /// @brief Adds CORS headers to response
+  /// [CORS]
+
+  /// @brief Adds CORS headers to a response
   static void addCorsHeaders(crow::response& res);
 
-  /// @brief TCP port for HTTP server
-  uint16_t port_;
+#pragma endregion
+
+  /// [Properties]
+
+  /// @brief TCP port the server listens on
+  uint16_t port_ = 0;
+  /// @brief Path to the directory containing JSON config files
+  std::string configDir_;
   /// @brief Crow application instance
   std::unique_ptr<crow::App<>> app_;
-  /// @brief Request router (shared ownership)
+  /// @brief Router that owns all service instances
   RequestRouterPtr router_;
-  /// @brief Thread running the HTTP server loop
+  /// @brief Background thread running the Crow event loop
   std::thread serverThread_;
-  /// @brief Flag indicating server running state
+  /// @brief True while the server is running
   bool isRunning_ = false;
 };
 

@@ -1,22 +1,26 @@
-// server.hpp
-
 #pragma once
 
 #include <atomic>
 #include <csignal>
 #include <errors/errors.hpp>
 #include <kvalog/kvalog.hpp>
+
 namespace server {
 
-/// @brief Инициализирует обработчики сигналов SIGINT и SIGTERM.
+/// @brief Глобальный флаг завершения — читается всеми потоками
+extern std::atomic<bool> shutdownFlag;
+
+/// @brief Инициализирует обработчики сигналов SIGINT и SIGTERM
 error InitializeSignalHandlers();
 
-/// @brief Запускает основной цикл сервера.
-/// @return Код завершения (0 при корректном завершении).
+/// @brief Управляющий цикл: ждёт сигнала и завершает работу
+/// @return nullptr при корректном завершении
 error Run();
 
-/// @brief Возвращает true, если запрошено завершение работы.
-/// @return Флаг завершения.
-error shutdownRequested();
+/// @brief Запрашивает завершение всех сервисов программно
+void RequestShutdown();
+
+/// @brief Возвращает true, если запрошено завершение
+bool IsShutdownRequested();
 
 }  // namespace server

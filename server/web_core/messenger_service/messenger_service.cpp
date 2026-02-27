@@ -1,39 +1,27 @@
 #include "messenger_service.hpp"
 
-#include <grpcpp/server.h>
-#include <grpcpp/server_builder.h>
+#include <chrono>
+#include <print>
+#include <thread>
 
-#include <cstdint>
-#include <ctime>
-#include <errors/errors.hpp>
-#include <kvalog/kvalog.hpp>
-#include <nlohmann/json.hpp>
-#include <pqxx/pqxx>
-#include <print>``
-#include <string>
-#include <vector>
-
-// ── Constants
-// ──────────────────────────────────────────────────────────────────
+#include "errors/errors.hpp"
+#include "kvalog/kvalog.hpp"
 
 namespace policy {
-inline constexpr int MaxTextLength = 10000;
-inline constexpr int MaxFilePathLength =
-    1024;  // matches VARCHAR(1024) in schema
-inline constexpr int DefaultHistoryLimit = 50;
+
+inline constexpr auto maxTextLength = 10'000;
+inline constexpr auto maxFilePathLength = 1'024;
+inline constexpr auto defaultHistoryLimit = 50;
+inline constexpr auto stubMessageId = int64_t{1};
+inline constexpr auto stubSentAt = int64_t{0};
+
 }  // namespace policy
 
-namespace db {
-inline constexpr auto ConnectionString =
-    "host=localhost port=5432 dbname=corporate_system user=postgres "
-    "password=admin";
-}  // namespace db
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// messenger::MessengerService  — HTTP-side gRPC bridge
-// ═══════════════════════════════════════════════════════════════════════════════
-
 namespace messenger {
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MessengerService
+// ─────────────────────────────────────────────────────────────────────────────
 
 std::tuple<MessengerServicePtr, error> MessengerService::Create(
     const std::string& grpcAddress) {
@@ -46,13 +34,10 @@ MessengerService::MessengerService(const Config& config) {
   this->grpcAddress = config.grpcAddress;
   this->channel = grpc::CreateChannel(config.grpcAddress,
                                       grpc::InsecureChannelCredentials());
-  this->stub = messenger::messengerService::NewStub(this->channel);
+  this->stub = messengerService::NewStub(this->channel);
 }
 
 MessengerService::~MessengerService() = default;
-
-// ── SendMessage
-// ────────────────────────────────────────────────────────────────
 
 std::tuple<int64_t, int64_t, error> MessengerService::SendMessage(
     const nlohmann::json& body) {
@@ -83,14 +68,11 @@ std::tuple<int64_t, int64_t, error> MessengerService::SendMessage(
   return {response.message_id(), response.sent_at(), nullptr};
 }
 
-// ── GetHistory
-// ─────────────────────────────────────────────────────────────────
-
 std::tuple<nlohmann::json, error> MessengerService::GetHistory(
     int32_t chatId, int32_t limit, int32_t offset, int64_t afterMessageId) {
   GetChatHistoryRequest request;
   request.set_chat_id(chatId);
-  request.set_limit(limit > 0 ? limit : policy::DefaultHistoryLimit);
+  request.set_limit(limit > 0 ? limit : policy::defaultHistoryLimit);
   request.set_offset(offset >= 0 ? offset : 0);
   request.set_after_message_id(afterMessageId);
 
@@ -99,9 +81,8 @@ std::tuple<nlohmann::json, error> MessengerService::GetHistory(
 
   const auto status = this->stub->GetChatHistory(&context, request, &response);
   if (!status.ok()) {
-    return {{},
-            errors::Errorf("gRPC GetChatHistory failed: {}",
-                           status.error_message())};
+    return {nlohmann::json{}, errors::Errorf("gRPC GetChatHistory failed: {}",
+                                             status.error_message())};
   }
 
   auto messages = nlohmann::json::array();
@@ -112,11 +93,7 @@ std::tuple<nlohmann::json, error> MessengerService::GetHistory(
   return {messages, nullptr};
 }
 
-// ── Private helpers
-// ────────────────────────────────────────────────────────────
-
 error MessengerService::validateSendPayload(const nlohmann::json& body) {
-  // sender_id — обязательный FK на Employees
   if (!body.contains("sender_id") || !body["sender_id"].is_number_integer()) {
     return errors::New("Field 'sender_id' is required and must be an integer");
   }
@@ -125,7 +102,6 @@ error MessengerService::validateSendPayload(const nlohmann::json& body) {
     return errors::New("Field 'sender_id' must be positive");
   }
 
-  // chat_id — обязательный FK на Chats
   if (!body.contains("chat_id") || !body["chat_id"].is_number_integer()) {
     return errors::New("Field 'chat_id' is required and must be an integer");
   }
@@ -134,7 +110,6 @@ error MessengerService::validateSendPayload(const nlohmann::json& body) {
     return errors::New("Field 'chat_id' must be positive");
   }
 
-  // Должен быть хотя бы текст или файл
   const bool hasText = body.contains("text_content") &&
                        body["text_content"].is_string() &&
                        !body["text_content"].get<std::string>().empty();
@@ -150,17 +125,17 @@ error MessengerService::validateSendPayload(const nlohmann::json& body) {
 
   if (hasText &&
       static_cast<int>(body["text_content"].get<std::string>().size()) >
-          policy::MaxTextLength) {
+          policy::maxTextLength) {
     return errors::Errorf("text_content exceeds max length of {} characters",
-                          policy::MaxTextLength);
+                          policy::maxTextLength);
   }
 
   if (hasFile &&
       static_cast<int>(body["attached_file_path"].get<std::string>().size()) >
-          policy::MaxFilePathLength) {
+          policy::maxFilePathLength) {
     return errors::Errorf(
         "attached_file_path exceeds max length of {} characters",
-        policy::MaxFilePathLength);
+        policy::maxFilePathLength);
   }
 
   return nullptr;
@@ -197,277 +172,339 @@ nlohmann::json MessengerService::protoToJson(const ChatMessage& msg) {
   };
 }
 
-}  // namespace messenger
+// ─────────────────────────────────────────────────────────────────────────────
+// SendMessageCallState
+// ─────────────────────────────────────────────────────────────────────────────
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// messengerServiceImpl — gRPC server, работает с реальной схемой PostgreSQL
-// ═══════════════════════════════════════════════════════════════════════════════
-
-grpc::Status messengerServiceImpl::SendMessage(grpc::ServerContext* /*context*/,
-                                               const ChatMessage* request,
-                                               SendMessageResponse* response) {
-  static auto logger = kvalog::CreateLogger("messenger", "gRPC::SendMessage");
-
-  if (request == nullptr || response == nullptr) {
-    return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
-                        "Null request or response");
-  }
-
-  // Validate fields
-  auto err = this->validateMessage(request);
-  if (err) {
-    logger.Warning("Validation failed: " + err->What());
-    return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, err->What());
-  }
-
-  // Persist to DB
-  int64_t messageId = 0;
-  int64_t sentAt = 0;
-  err = this->saveMessageToDb(request, &messageId, &sentAt);
-  if (err) {
-    logger.Error("DB save failed: " + err->What());
-    return grpc::Status(grpc::StatusCode::INTERNAL, err->What());
-  }
-
-  response->set_message_id(messageId);
-  response->set_sent_at(sentAt);
-
-  logger.Info("Saved message_id=" + std::to_string(messageId));
-  return grpc::Status::OK;
+SendMessageCallState::SendMessageCallState(
+    messengerService::AsyncService* asyncService,
+    grpc::ServerCompletionQueue* completionQueue)
+    : asyncService(asyncService),
+      completionQueue(completionQueue),
+      responder(&this->context) {
+  // Register: tell gRPC we are ready to receive a SendMessage RPC.
+  // When a client calls SendMessage, CQ will return THIS pointer as the tag.
+  this->asyncService->RequestSendMessage(
+      &this->context, &this->request, &this->responder, this->completionQueue,
+      this->completionQueue, this);
 }
 
-grpc::Status messengerServiceImpl::GetChatHistory(
-    grpc::ServerContext* /*context*/, const GetChatHistoryRequest* request,
-    GetChatHistoryResponse* response) {
-  static auto logger = kvalog::CreateLogger("messenger", "gRPC::GetHistory");
+bool SendMessageCallState::Proceed(bool ok) {
+  static auto logger = kvalog::CreateLogger("messenger", "Async::SendMessage");
 
-  if (request == nullptr || response == nullptr) {
-    return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
-                        "Null request or response");
+  if (this->phase == Phase::request) {
+    // Immediately spawn a new CallState so the server can accept
+    // the next SendMessage RPC while we process this one
+    new SendMessageCallState(this->asyncService, this->completionQueue);
+
+    if (!ok) {
+      // CQ shutdown or client cancelled — clean up
+      return false;
+    }
+
+    // Validate and save
+    int64_t messageId = 0;
+    int64_t sentAt = 0;
+
+    auto err = this->validateRequest();
+    if (err) {
+      logger.Warning("Validation failed: " + err->What());
+      this->responder.FinishWithError(
+          grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, err->What()), this);
+      this->phase = Phase::finish;
+      return true;
+    }
+
+    err = this->saveToDb(&messageId, &sentAt);
+    if (err) {
+      logger.Error("DB save failed: " + err->What());
+      this->responder.FinishWithError(
+          grpc::Status(grpc::StatusCode::INTERNAL, err->What()), this);
+      this->phase = Phase::finish;
+      return true;
+    }
+
+    // Build response and send asynchronously
+    this->response.set_message_id(messageId);
+    this->response.set_sent_at(sentAt);
+
+    this->responder.Finish(this->response, grpc::Status::OK, this);
+    this->phase = Phase::finish;
+
+    logger.Info("Message saved, id=" + std::to_string(messageId));
+    return true;
   }
 
-  if (request->chat_id() <= 0) {
-    return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
-                        "chat_id must be positive");
-  }
-
-  const int32_t limit =
-      request->limit() > 0 ? request->limit() : policy::DefaultHistoryLimit;
-  const int32_t offset = request->offset() >= 0 ? request->offset() : 0;
-  const int64_t afterMessageId = request->after_message_id();
-
-  std::vector<ChatMessage> messages;
-  auto err = this->loadHistoryFromDb(request->chat_id(), limit, offset,
-                                     afterMessageId, &messages);
-  if (err) {
-    logger.Error("DB load failed: " + err->What());
-    return grpc::Status(grpc::StatusCode::INTERNAL, err->What());
-  }
-
-  for (const auto& msg : messages) {
-    *response->add_messages() = msg;
-  }
-
-  return grpc::Status::OK;
+  // Phase::finish — response was sent, call is complete
+  return false;
 }
 
-// ── validateMessage
-// ────────────────────────────────────────────────────────────
-
-error messengerServiceImpl::validateMessage(const ChatMessage* msg) const {
-  // sender_id — FK на Employees, должен быть положительным
-  if (msg->sender_id() <= 0) {
-    return errors::New("sender_id must be positive");
+error SendMessageCallState::validateRequest() const {
+  if (this->request.sender_id() <= 0) {
+    return ErrorTypes::InvalidSender;
   }
 
-  // chat_id — FK на Chats
-  if (msg->chat_id() <= 0) {
-    return errors::New("chat_id must be positive");
+  if (this->request.chat_id() <= 0) {
+    return ErrorTypes::InvalidChat;
   }
 
-  // Нужно хотя бы одно из двух
-  const bool hasText = !msg->text_content().empty();
-  const bool hasFile = !msg->attached_file_path().empty();
+  const auto hasText = !this->request.text_content().empty();
+  const auto hasFile = !this->request.attached_file_path().empty();
 
   if (!hasText && !hasFile) {
-    return errors::New("Message must have text_content or attached_file_path");
+    return ErrorTypes::EmptyMessage;
   }
 
-  if (static_cast<int>(msg->text_content().size()) > policy::MaxTextLength) {
-    return errors::Errorf("text_content too long (max {} chars)",
-                          policy::MaxTextLength);
+  if (static_cast<int>(this->request.text_content().size()) >
+      policy::maxTextLength) {
+    return errors::Errorf("text_content exceeds {} characters",
+                          policy::maxTextLength);
   }
 
-  // VARCHAR(1024) constraint
-  if (static_cast<int>(msg->attached_file_path().size()) >
-      policy::MaxFilePathLength) {
-    return errors::Errorf("attached_file_path too long (max {} chars)",
-                          policy::MaxFilePathLength);
+  if (static_cast<int>(this->request.attached_file_path().size()) >
+      policy::maxFilePathLength) {
+    return errors::Errorf("attached_file_path exceeds {} characters",
+                          policy::maxFilePathLength);
   }
 
   return nullptr;
 }
 
-// ── saveMessageToDb
-// ────────────────────────────────────────────────────────────
-
-error messengerServiceImpl::saveMessageToDb(const ChatMessage* msg,
-                                            int64_t* outMessageId,
-                                            int64_t* outSentAt) const {
-  static auto logger = kvalog::CreateLogger("messenger", "DB::Save");
-
+error SendMessageCallState::saveToDb(int64_t* outMessageId,
+                                     int64_t* outSentAt) const {
   if (outMessageId == nullptr || outSentAt == nullptr) {
-    return errors::New("Output pointer is null");
+    return ErrorTypes::NullPointer;
   }
 
-  try {
-    pqxx::connection connection(db::ConnectionString);
-    pqxx::work transaction(connection);
+  // TODO: replace with real pqxx INSERT
+  // pqxx::connection conn(db::ConnectionString);
+  // pqxx::work tx(conn);
+  // const auto result = tx.exec_params("INSERT INTO Messages ...", ...);
+  // *outMessageId = result[0]["message_id"].as<int64_t>();
+  // *outSentAt    = result[0]["sent_at_epoch"].as<int64_t>();
+  // tx.commit();
 
-    // Проверяем, что sender_id существует в Employees и статус 'работает'
-    const auto employeeCheck = transaction.exec_params(
-        "SELECT employee_id FROM Employees WHERE employee_id = $1 AND status = "
-        "'работает'",
-        msg->sender_id());
-
-    if (employeeCheck.empty()) {
-      return errors::Errorf(
-          "Sender with employee_id={} not found or not active",
-          msg->sender_id());
-    }
-
-    // Проверяем, что chat_id существует в Chats
-    const auto chatCheck = transaction.exec_params(
-        "SELECT chat_id FROM Chats WHERE chat_id = $1", msg->chat_id());
-
-    if (chatCheck.empty()) {
-      return errors::Errorf("Chat with chat_id={} not found", msg->chat_id());
-    }
-
-    // INSERT — attached_file_path может быть NULL
-    const auto result = transaction.exec_params(
-        "INSERT INTO Messages (chat_id, sender_id, text_content, "
-        "attached_file_path) "
-        "VALUES ($1, $2, $3, $4) "
-        "RETURNING message_id, EXTRACT(EPOCH FROM sent_at)::BIGINT",
-        msg->chat_id(), msg->sender_id(),
-        msg->text_content().empty() ? pqxx::zview{}
-                                    : pqxx::zview{msg->text_content()},
-        msg->attached_file_path().empty()
-            ? pqxx::zview{}
-            : pqxx::zview{msg->attached_file_path()});
-
-    if (result.empty()) {
-      return errors::New("INSERT returned no rows");
-    }
-
-    *outMessageId = result[0]["message_id"].as<int64_t>();
-    *outSentAt = result[0]["extract"].as<int64_t>();
-
-    transaction.commit();
-
-    logger.Info("Saved message_id=" + std::to_string(*outMessageId));
-    return nullptr;
-
-  } catch (const std::exception& exception) {
-    logger.Error("saveMessageToDb exception: " + std::string(exception.what()));
-    return errors::Wrap(errors::New(exception.what()),
-                        "Failed to save message");
-  }
-}
-
-// ── loadHistoryFromDb
-// ──────────────────────────────────────────────────────────
-
-error messengerServiceImpl::loadHistoryFromDb(
-    int32_t chatId, int32_t limit, int32_t offset, int64_t afterMessageId,
-    std::vector<ChatMessage>* messages) const {
-  static auto logger = kvalog::CreateLogger("messenger", "DB::Load");
-
-  if (messages == nullptr) {
-    return errors::New("Output messages vector is null");
-  }
-
-  try {
-    pqxx::connection connection(db::ConnectionString);
-    pqxx::work transaction(connection);
-
-    // JOIN Messages → Employees → EmployeeDepartments → Departments
-    // Получаем имя отправителя и название отдела без дополнительных запросов
-    const auto result = transaction.exec_params(
-        "SELECT "
-        "  m.message_id, "
-        "  m.sender_id, "
-        "  e.full_name        AS sender_name, "
-        "  COALESCE(d.name, '') AS department, "
-        "  m.text_content, "
-        "  COALESCE(m.attached_file_path, '') AS attached_file_path, "
-        "  m.chat_id, "
-        "  EXTRACT(EPOCH FROM m.sent_at)::BIGINT AS sent_at "
-        "FROM Messages m "
-        "  JOIN Employees e ON e.employee_id = m.sender_id "
-        "  LEFT JOIN EmployeeDepartments ed ON ed.employee_id = m.sender_id "
-        "  LEFT JOIN Departments d ON d.department_id = ed.department_id "
-        "WHERE m.chat_id = $1 "
-        "  AND m.message_id > $2 "
-        "ORDER BY m.message_id ASC "
-        "LIMIT $3 OFFSET $4",
-        chatId, afterMessageId, limit, offset);
-
-    messages->clear();
-    messages->reserve(result.size());
-
-    for (const auto& row : result) {
-      ChatMessage msg;
-      msg.set_message_id(row["message_id"].as<int64_t>());
-      msg.set_sender_id(row["sender_id"].as<int32_t>());
-      msg.set_sender_name(row["sender_name"].c_str());
-      msg.set_department(row["department"].c_str());
-      msg.set_chat_id(chatId);
-      msg.set_sent_at(row["sent_at"].as<int64_t>());
-
-      if (!row["text_content"].is_null()) {
-        msg.set_text_content(row["text_content"].c_str());
-      }
-
-      if (!row["attached_file_path"].is_null()) {
-        msg.set_attached_file_path(row["attached_file_path"].c_str());
-      }
-
-      messages->push_back(std::move(msg));
-    }
-
-    transaction.commit();
-    return nullptr;
-
-  } catch (const std::exception& exception) {
-    logger.Error("loadHistoryFromDb exception: " +
-                 std::string(exception.what()));
-    return errors::Wrap(errors::New(exception.what()),
-                        "Failed to load chat history");
-  }
-}
-
-// ── RunMessengerServer
-// ─────────────────────────────────────────────────────────
-
-error RunMessengerServer(const std::string& serverAddress) {
-  if (serverAddress.empty()) {
-    return errors::New("Server address is empty");
-  }
-
-  messengerServiceImpl service;
-  grpc::ServerBuilder builder;
-  builder.AddListeningPort(serverAddress, grpc::InsecureServerCredentials());
-  builder.RegisterService(&service);
-
-  const auto server = builder.BuildAndStart();
-  if (!server) {
-    return errors::Errorf("Failed to start gRPC messenger server on {}",
-                          serverAddress);
-  }
-
-  std::println("Messenger gRPC server listening on {}", serverAddress);
-  server->Wait();
+  *outMessageId = policy::stubMessageId;
+  *outSentAt = policy::stubSentAt;
   return nullptr;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GetChatHistoryCallState
+// ─────────────────────────────────────────────────────────────────────────────
+
+GetChatHistoryCallState::GetChatHistoryCallState(
+    messengerService::AsyncService* asyncService,
+    grpc::ServerCompletionQueue* completionQueue)
+    : asyncService(asyncService),
+      completionQueue(completionQueue),
+      responder(&this->context) {
+  this->asyncService->RequestGetChatHistory(
+      &this->context, &this->request, &this->responder, this->completionQueue,
+      this->completionQueue, this);
+}
+
+bool GetChatHistoryCallState::Proceed(bool ok) {
+  static auto logger = kvalog::CreateLogger("messenger", "Async::GetHistory");
+
+  if (this->phase == Phase::request) {
+    // Spawn next handler immediately
+    new GetChatHistoryCallState(this->asyncService, this->completionQueue);
+
+    if (!ok) {
+      return false;
+    }
+
+    if (this->request.chat_id() <= 0) {
+      this->responder.FinishWithError(
+          grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
+                       ErrorTypes::InvalidChat->What()),
+          this);
+      this->phase = Phase::finish;
+      return true;
+    }
+
+    std::vector<ChatMessage> messages;
+
+    const auto err = this->loadFromDb(&messages);
+    if (err) {
+      logger.Error("DB load failed: " + err->What());
+      this->responder.FinishWithError(
+          grpc::Status(grpc::StatusCode::INTERNAL, err->What()), this);
+      this->phase = Phase::finish;
+      return true;
+    }
+
+    for (const auto& msg : messages) {
+      *this->response.add_messages() = msg;
+    }
+
+    this->responder.Finish(this->response, grpc::Status::OK, this);
+    this->phase = Phase::finish;
+
+    logger.Info("Returned " + std::to_string(messages.size()) + " messages");
+    return true;
+  }
+
+  return false;
+}
+
+error GetChatHistoryCallState::loadFromDb(
+    std::vector<ChatMessage>* messages) const {
+  if (messages == nullptr) {
+    return ErrorTypes::NullPointer;
+  }
+
+  // TODO: replace with real pqxx SELECT + JOIN
+  // pqxx::connection conn(db::ConnectionString);
+  // pqxx::work tx(conn);
+  // const auto result = tx.exec_params("SELECT ... FROM Messages WHERE ...",
+  // ...); for (const auto& row : result) { ... } tx.commit();
+
+  messages->clear();
+  return nullptr;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AsyncMessengerServer
+// ─────────────────────────────────────────────────────────────────────────────
+
+AsyncMessengerServer::AsyncMessengerServer(const Config& config)
+    : config(config) {}
+
+AsyncMessengerServer::~AsyncMessengerServer() { this->Shutdown(); }
+
+std::tuple<AsyncMessengerServerPtr, error> AsyncMessengerServer::Create(
+    const std::string& address, int workerThreadCount) {
+  const auto serverConfig = Config{
+      .address = address,
+      .workerThreadCount = workerThreadCount,
+  };
+
+  const auto server = std::make_shared<AsyncMessengerServer>(serverConfig);
+
+  // Start the server
+  const auto err = server->start();
+  if (err) {
+    return {nullptr,
+            errors::Wrap(err, "Failed to create AsyncMessengerServer")};
+  }
+
+  return {server, nullptr};
+}
+
+error AsyncMessengerServer::start() {
+  static auto logger = kvalog::CreateLogger("messenger", "Server");
+
+  // Build gRPC server
+  grpc::ServerBuilder builder;
+  builder.AddListeningPort(this->config.address,
+                           grpc::InsecureServerCredentials());
+  builder.RegisterService(&this->asyncService);
+
+  // CompletionQueue — the heart of async gRPC
+  // All RPC events (new request, response sent, cancelled) arrive here
+  this->completionQueue = builder.AddCompletionQueue();
+  this->server = builder.BuildAndStart();
+
+  if (!this->server) {
+    return ErrorTypes::ServerNotBuilt;
+  }
+
+  logger.Info("Async gRPC server listening on " + this->config.address);
+
+  // Seed the CQ with one CallState per RPC type.
+  // Each CallState will spawn the next one when it picks up a request,
+  // so the server can always accept new incoming calls.
+  new SendMessageCallState(&this->asyncService, this->completionQueue.get());
+  new GetChatHistoryCallState(&this->asyncService, this->completionQueue.get());
+
+  // Start worker threads — they pull events from the single CQ
+  this->workerThreads.reserve(this->config.workerThreadCount);
+
+  for (int i = 0; i < this->config.workerThreadCount; ++i) {
+    this->workerThreads.emplace_back([this]() { this->workerLoop(); });
+  }
+
+  return nullptr;
+}
+
+void AsyncMessengerServer::workerLoop() {
+  static auto logger = kvalog::CreateLogger("messenger", "WorkerThread");
+
+  void* tag = nullptr;
+  bool ok = false;
+
+  // Pull events from the CompletionQueue indefinitely.
+  // Next() blocks until an event is available — no busy-waiting, no CPU waste.
+  while (this->completionQueue->Next(&tag, &ok)) {
+    auto* callState = static_cast<ICallState*>(tag);
+
+    // Proceed() returns false when the call is fully done
+    const auto callFinished = !callState->Proceed(ok);
+    if (callFinished) {
+      delete callState;
+    }
+  }
+
+  logger.Info("Worker thread exiting.");
+}
+
+void AsyncMessengerServer::Wait() {
+  if (this->server) {
+    this->server->Wait();
+  }
+}
+
+void AsyncMessengerServer::Shutdown() {
+  if (this->stopped.exchange(true)) {
+    return;  // Already shut down
+  }
+
+  if (this->server) {
+    // Deadline: give in-flight calls 2 seconds to finish
+    const auto deadline =
+        std::chrono::system_clock::now() + std::chrono::seconds(2);
+    this->server->Shutdown(deadline);
+  }
+
+  // Drain the CQ — unblocks worker threads stuck in Next()
+  if (this->completionQueue) {
+    this->completionQueue->Shutdown();
+  }
+
+  for (auto& thread : this->workerThreads) {
+    if (thread.joinable()) {
+      thread.join();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RunAsyncMessengerServer — удобная обёртка для запуска в std::thread
+// ─────────────────────────────────────────────────────────────────────────────
+
+error RunAsyncMessengerServer(const std::string& address, int workerThreadCount,
+                              const std::atomic<bool>& shutdownFlag) {
+  static auto logger = kvalog::CreateLogger("messenger", "Runner");
+
+  // Create and start the server
+  auto [server, err] = AsyncMessengerServer::Create(address, workerThreadCount);
+  if (err) {
+    return errors::Wrap(err, "Failed to start async messenger server");
+  }
+
+  logger.Info("Messenger server started. Waiting for shutdown signal...");
+
+  // Watch the shared shutdown flag from the control thread
+  while (!shutdownFlag.load(std::memory_order_relaxed)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+
+  logger.Info("Shutdown flag set. Stopping messenger server...");
+  server->Shutdown();
+
+  return nullptr;
+}
+
+}  // namespace messenger

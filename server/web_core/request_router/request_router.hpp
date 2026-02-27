@@ -9,7 +9,6 @@
 #include <string>
 
 #include "auth_service.hpp"
-#include "kvalog/kvalog.hpp"
 #include "messenger_service.hpp"
 
 namespace webCore {
@@ -24,13 +23,14 @@ using RequestRouterPtr = std::shared_ptr<RequestRouter>;
 /// @brief
 /// RequestRouter dispatches incoming HTTP requests to the appropriate service.
 /// Owns AuthService and MessengerService instances.
+/// Reads service addresses from config files on construction.
 ///
 class RequestRouter {
  public:
   /// [Fabric Methods]
 
-  /// @brief Creates RequestRouter with all services initialized
-  static RequestRouterPtr Create();
+  /// @brief Creates RequestRouter, loading configs from the given directory
+  static RequestRouterPtr Create(const std::string& configDir = ".");
 
   /// [Route Handlers]
 
@@ -41,12 +41,9 @@ class RequestRouter {
   error HandleProfileRequest(const crow::request& req, crow::response& res);
 
   /// @brief POST /api/v1/messenger/send
-  ///        Body: { requestType, sender_id, chat_id, text_content?,
-  ///        attached_file_path? }
   error HandleMessengerSend(const crow::request& req, crow::response& res);
 
   /// @brief GET /api/v1/messenger/history
-  ///        Params: chat_id, limit?, offset?, after_message_id?
   error HandleMessengerHistory(const crow::request& req, crow::response& res);
 
   /// [Construction & Destruction]
@@ -58,8 +55,14 @@ class RequestRouter {
   /// @brief Copy operator is deleted
   RequestRouter& operator=(const RequestRouter&) = delete;
 
+  /// @brief Config struct
+  struct Config {
+    std::string dbConfigPath;
+    std::string grpcConfigPath;
+  };
+
   /// @brief Constructor — use Create()
-  RequestRouter();
+  explicit RequestRouter(const Config& config);
 
   /// @brief Destructor
   ~RequestRouter() = default;
@@ -74,14 +77,14 @@ class RequestRouter {
   /// @brief Parses request body as JSON
   error parseJsonBody(const std::string& body, nlohmann::json& outJson);
 
-  /// @brief Checks requestType field in JSON
+  /// @brief Validates the requestType field in JSON
   error validateRequestType(const nlohmann::json& json,
                             const std::string& expectedType);
 
-  /// @brief Writes JSON error response and ends it
+  /// @brief Writes a JSON error response
   void writeError(crow::response& res, int code, const std::string& message);
 
-  /// @brief Writes JSON success response and ends it
+  /// @brief Writes a JSON success response
   void writeJson(crow::response& res, int code, const nlohmann::json& body);
 
 #pragma endregion
@@ -89,7 +92,7 @@ class RequestRouter {
   /// [Properties]
 
   /// @brief Authentication service
-  std::unique_ptr<AuthService> authService = nullptr;
+  AuthServicePtr authService = nullptr;
   /// @brief Messenger HTTP→gRPC bridge
   messenger::MessengerServicePtr messengerService = nullptr;
 };
