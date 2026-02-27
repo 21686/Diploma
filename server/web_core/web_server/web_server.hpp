@@ -1,11 +1,13 @@
 #pragma once
 
+#include <crow.h>
+#include <crow/middlewares/cors.h>  // ← обязательный include для crow::CORSHandler
+
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <thread>
 
-#include "crow.h"
 #include "errors/errors.hpp"
 #include "request_router.hpp"
 
@@ -16,8 +18,8 @@ class WebServer;
 
 ///
 /// @brief
-/// HTTP server built on Crow.
-/// Registers all API routes and dispatches them to RequestRouter.
+/// HTTP server built on Crow with CORSHandler middleware.
+/// Requires crow/middlewares/cors.h to be included explicitly.
 ///
 class WebServer {
  public:
@@ -55,15 +57,8 @@ class WebServer {
  private:
 #pragma region WebServer::PrivateMethods
 
-  /// [Route Setup]
-
-  /// @brief Registers all HTTP routes with combined OPTIONS+method handlers
+  /// @brief Configures CORSHandler and registers all routes
   void setupRoutes();
-
-  /// [CORS]
-
-  /// @brief Adds CORS headers to a response
-  static void addCorsHeaders(crow::response& res);
 
 #pragma endregion
 
@@ -71,11 +66,11 @@ class WebServer {
 
   /// @brief TCP port the server listens on
   uint16_t port_ = 0;
-  /// @brief Path to the directory containing JSON config files
+  /// @brief Directory containing db_config.json / grpc_config.json
   std::string configDir_;
-  /// @brief Crow application instance
-  std::unique_ptr<crow::App<>> app_;
-  /// @brief Router that owns all service instances
+  /// @brief Crow app with CORSHandler middleware
+  std::unique_ptr<crow::App<crow::CORSHandler>> app_;
+  /// @brief Owns AuthService and MessengerService
   RequestRouterPtr router_;
   /// @brief Background thread running the Crow event loop
   std::thread serverThread_;
