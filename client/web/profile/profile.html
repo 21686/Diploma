@@ -1,10 +1,52 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="light">
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Профиль — Pulse</title>
     <style>
+        /* ── CSS переменные тем ── */
+        :root {
+            --bg: #f0f4f8;
+            --surface: #ffffff;
+            --surface-alt: #e8f1f8;
+            --border: #c3d9ed;
+            --text: #0f1f2e;
+            --text-muted: #5a7a96;
+            --accent: #0284c7;
+            --accent-hover: #0369a1;
+            --accent-glow: rgba(2, 132, 199, 0.15);
+            --accent-fg: #ffffff;
+            --sidebar-bg: #0f172a;
+            --sidebar-act: #0284c7;
+            --shadow: 0 4px 20px rgba(2, 132, 199, 0.1);
+            --radius: 14px;
+            --radius-sm: 8px;
+            --transition: 0.2s;
+        }
+
+        [data-theme="dark"] {
+            --bg: #070d1a;
+            --surface: #0f172a;
+            --surface-alt: #1e293b;
+            --border: #1e3a5f;
+            --text: #dce8f5;
+            --text-muted: #6b8fb5;
+            --accent: #38bdf8;
+            --accent-hover: #0ea5e9;
+            --accent-glow: rgba(56, 189, 248, 0.15);
+            --accent-fg: #0f172a;
+            --shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+        }
+
+        .minimal * {
+            transition: none !important;
+            animation: none !important;
+            box-shadow: none !important;
+        }
+
+        /* ── Reset ── */
         * {
             margin: 0;
             padding: 0;
@@ -12,121 +54,469 @@
         }
 
         body {
-            font-family: Arial, sans-serif;
-            background-color: #f8f9fa;
-            color: #2c3e50;
-            line-height: 1.6;
-            padding: 40px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            height: 100vh;
+            display: flex;
+            background: var(--bg);
+            color: var(--text);
+            transition: background var(--transition), color var(--transition);
+            overflow: hidden;
         }
 
-        .profile-card {
-            max-width: 600px;
-            margin: 0 auto;
-            background: white;
+        /* ── Sidebar ── */
+        .sidebar {
+            width: 72px;
+            background: var(--sidebar-bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 16px 0;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .sidebar-logo {
+            width: 44px;
+            height: 44px;
+            background: var(--accent);
             border-radius: 12px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-            padding: 30px;
-        }
-
-        .avatar {
-            width: 100px;
-            height: 100px;
-            border-radius: 50%;
-            background-color: #bdc3c7;
-            margin: 0 auto 20px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 40px;
-            color: #7f8c8d;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);
+            flex-shrink: 0;
         }
 
-        .full-name {
-            font-size: 1.8em;
-            text-align: center;
-            margin-bottom: 8px;
-            color: #2c3e50;
+        .sidebar-logo svg {
+            width: 24px;
+            height: 24px;
+            color: white;
         }
 
-        .email,
-        .position {
-            text-align: center;
-            color: #7f8c8d;
-            margin-bottom: 20px;
-            font-size: 1em;
+        .sidebar-nav {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            width: 100%;
+            padding: 0 12px;
         }
 
-        .section-title {
-            font-size: 1.2em;
-            margin-bottom: 12px;
-            color: #2c3e50;
+        .sidebar-icon {
+            width: 100%;
+            height: 48px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            text-decoration: none;
+            transition: background var(--transition);
+            color: #94a3b8;
         }
 
+        .sidebar-icon:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: white;
+        }
+
+        .sidebar-icon.active {
+            background: var(--sidebar-act);
+            color: white;
+        }
+
+        /* ── Основной контент ── */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* ── Шапка ── */
+        .header {
+            height: 60px;
+            background: var(--surface);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 24px;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            transition: background var(--transition), border-color var(--transition);
+        }
+
+        .header-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        /* ── Прокручиваемое тело ── */
+        .profile-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 32px;
+        }
+
+        .profile-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .profile-scroll::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        /* ── Карточка профиля ── */
+        .profile-card {
+            max-width: 600px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* ── Верхний блок: аватар + инфо ── */
+        .profile-hero {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 32px;
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            box-shadow: var(--shadow);
+            transition: background var(--transition);
+        }
+
+        .avatar {
+            width: 88px;
+            height: 88px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: var(--accent-fg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 36px;
+            flex-shrink: 0;
+            box-shadow: 0 4px 16px var(--accent-glow);
+        }
+
+        .profile-info {
+            flex: 1;
+        }
+
+        .profile-name {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--text);
+            margin-bottom: 4px;
+        }
+
+        .profile-position {
+            font-size: 0.9rem;
+            color: var(--accent);
+            font-weight: 500;
+            margin-bottom: 6px;
+        }
+
+        .profile-email {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        /* ── Секция ── */
+        .section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+            box-shadow: var(--shadow);
+            transition: background var(--transition), border-color var(--transition);
+        }
+
+        .section-header {
+            padding: 16px 24px 14px;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            transition: border-color var(--transition);
+        }
+
+        .section-body {
+            padding: 16px 24px;
+        }
+
+        /* ── Папки ── */
         .folders-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
             list-style: none;
         }
 
         .folders-list li {
-            padding: 10px 15px;
-            background-color: #f1f2f6;
-            border-radius: 8px;
-            margin-bottom: 8px;
             display: flex;
             align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            background: var(--surface-alt);
+            border-radius: var(--radius-sm);
+            font-size: 0.875rem;
+            color: var(--text);
+            border: 1px solid var(--border);
+            transition: background var(--transition);
         }
 
-        .folders-list li::before {
-            content: "📁";
-            margin-right: 10px;
+        .folders-list li:hover {
+            background: var(--border);
         }
 
-        .back-button {
-            display: inline-block;
-            margin-top: 24px;
-            padding: 10px 20px;
-            background-color: #ecf0f1;
-            color: #2c3e50;
-            text-decoration: none;
+        .folder-icon {
+            width: 28px;
+            height: 28px;
+            background: var(--accent-glow);
             border-radius: 6px;
-            font-weight: bold;
-            transition: background-color 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            flex-shrink: 0;
         }
 
-        .back-button:hover {
-            background-color: #d5dbdb;
-        }
-
-        /* Индикатор загрузки */
-        .loading {
-            text-align: center;
-            color: #7f8c8d;
+        .folders-list li.loading {
+            color: var(--text-muted);
             font-style: italic;
         }
+
+        /* ── Настройки: тема ── */
+        .theme-options {
+            display: flex;
+            gap: 14px;
+        }
+
+        .theme-option {
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .theme-option input[type="radio"] {
+            display: none;
+        }
+
+        .theme-swatch {
+            width: 80px;
+            height: 56px;
+            border-radius: 10px;
+            border: 2px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            cursor: pointer;
+            transition: border-color var(--transition), transform var(--transition),
+                box-shadow var(--transition);
+        }
+
+        .theme-swatch.swatch-light {
+            background: #f0f4f8;
+        }
+
+        .theme-swatch.swatch-dark {
+            background: #0f172a;
+        }
+
+        .theme-option input:checked+.theme-swatch {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+            transform: scale(1.06);
+        }
+
+        .theme-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* ── Настройки: тоггл ── */
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+
+        .switch input {
+            display: none;
+        }
+
+        .switch-track {
+            position: absolute;
+            inset: 0;
+            background: var(--border);
+            border-radius: 24px;
+            cursor: pointer;
+            transition: background var(--transition);
+        }
+
+        .switch input:checked~.switch-track {
+            background: var(--accent);
+        }
+
+        .switch-thumb {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 18px;
+            height: 18px;
+            background: white;
+            border-radius: 50%;
+            transition: transform var(--transition);
+            pointer-events: none;
+        }
+
+        .switch input:checked~.switch-track .switch-thumb {
+            transform: translateX(20px);
+        }
+
+        .toggle-info {
+            flex: 1;
+        }
+
+        .toggle-label {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: var(--text);
+            cursor: pointer;
+        }
+
+        .toggle-desc {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* ── Разделитель внутри секции ── */
+        .section-divider {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 16px 0;
+        }
+
+        .subsection-label {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
     </style>
+    <script src="../cache/session.js"></script>
 </head>
 
 <body>
-    <div class="profile-card">
-        <!-- Аватарка -->
-        <div class="avatar" title="Аватар">👤</div>
+    <!-- ── Sidebar ── -->
+    <div class="sidebar">
+        <div class="sidebar-logo" title="Pulse">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                stroke-linejoin="round">
+                <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12" />
+            </svg>
+        </div>
+        <nav class="sidebar-nav">
+            <a href="../main_page/main.html" class="sidebar-icon" title="Главная">🏠</a>
+            <a href="#" class="sidebar-icon" title="Почта">📧</a>
+            <a href="../messenger/messenger.html" class="sidebar-icon" title="Чат">💬</a>
+            <a href="#" class="sidebar-icon" title="Файлы">📁</a>
+        </nav>
+    </div>
 
-        <!-- ФИО -->
-        <h1 class="full-name">Загрузка...</h1>
+    <!-- ── Основной контент ── -->
+    <div class="main-content">
+        <!-- Шапка -->
+        <div class="header">
+            <span class="header-title">Профиль</span>
+        </div>
 
-        <!-- Почта -->
-        <p class="email">—</p>
+        <!-- Прокручиваемое содержимое -->
+        <div class="profile-scroll">
+            <div class="profile-card">
 
-        <!-- Должность -->
-        <p class="position">—</p>
+                <!-- Аватар + инфо -->
+                <div class="profile-hero">
+                    <div class="avatar" id="avatarEl">👤</div>
+                    <div class="profile-info">
+                        <div class="profile-name" id="fullNameEl">Загрузка...</div>
+                        <div class="profile-position" id="positionEl">—</div>
+                        <div class="profile-email" id="emailEl">—</div>
+                    </div>
+                </div>
 
-        <!-- Доступные папки -->
-        <h2 class="section-title">Доступные папки:</h2>
-        <ul class="folders-list">
-            <li class="loading">Загрузка списка папок...</li>
-        </ul>
+                <!-- Доступные папки -->
+                <div class="section">
+                    <div class="section-header">Доступные папки</div>
+                    <div class="section-body">
+                        <ul class="folders-list" id="foldersList">
+                            <li class="loading">Загрузка...</li>
+                        </ul>
+                    </div>
+                </div>
 
-        <!-- Кнопка возврата -->
-        <a href="../main_page/main.html" class="back-button">← Назад на главную</a>
+                <!-- Настройки интерфейса -->
+                <div class="section">
+                    <div class="section-header">Настройки интерфейса</div>
+                    <div class="section-body">
+
+                        <!-- Тема -->
+                        <div class="subsection-label">Тема оформления</div>
+                        <div class="theme-options">
+                            <label class="theme-option">
+                                <input type="radio" name="theme" value="light" id="themeLight">
+                                <div class="theme-swatch swatch-light">☀️</div>
+                                <span class="theme-label">Светлая</span>
+                            </label>
+                            <label class="theme-option">
+                                <input type="radio" name="theme" value="dark" id="themeDark">
+                                <div class="theme-swatch swatch-dark">🌙</div>
+                                <span class="theme-label">Тёмная</span>
+                            </label>
+                        </div>
+
+                        <hr class="section-divider">
+
+                        <!-- Минималистичный режим -->
+                        <div class="subsection-label">Производительность</div>
+                        <div class="toggle-row">
+                            <label class="switch">
+                                <input type="checkbox" id="minimalToggle">
+                                <div class="switch-track">
+                                    <div class="switch-thumb"></div>
+                                </div>
+                            </label>
+                            <div class="toggle-info">
+                                <div class="toggle-label">Минималистичный режим</div>
+                                <div class="toggle-desc">Отключает анимации, тени и декоративные элементы</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
     </div>
 
     <script src="profile.js"></script>

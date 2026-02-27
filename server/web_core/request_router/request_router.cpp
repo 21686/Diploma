@@ -5,7 +5,7 @@
 namespace webCore {
 
 // ── Factory
-// ────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────
 
 RequestRouterPtr RequestRouter::Create(const std::string& configDir) {
   const auto routerConfig = Config{
@@ -27,6 +27,14 @@ RequestRouter::RequestRouter(const Config& config) {
     logger.Error("Failed to create AuthService: " + authErr->What());
   } else {
     this->authService = std::move(authSvc);
+  }
+
+  // Initialize profile service
+  auto [profileSvc, profileErr] = ProfileService::Create(config.dbConfigPath);
+  if (profileErr) {
+    logger.Error("Failed to create ProfileService: " + profileErr->What());
+  } else {
+    this->profileService = std::move(profileSvc);
   }
 
   // Load gRPC config and initialize messenger service
@@ -54,7 +62,7 @@ RequestRouter::RequestRouter(const Config& config) {
 }
 
 // ── JSON Helpers
-// ───────────────────────────────────────────────────────────────
+// ──────────────────────────────────────────────────────────────────
 
 error RequestRouter::parseJsonBody(const std::string& body,
                                    nlohmann::json& outJson) {
@@ -96,7 +104,7 @@ void RequestRouter::writeJson(crow::response& res, int code,
 }
 
 // ── Auth
-// ───────────────────────────────────────────────────────────────────────
+// ────────────────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleAuthRequest(const crow::request& req,
                                        crow::response& res) {
@@ -107,7 +115,7 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Parse request body
+  // Разбираем тело запроса
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -116,7 +124,7 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Validate request type
+  // Проверяем requestType
   err = this->validateRequestType(jsonBody, "authRequest");
   if (err) {
     logger.Warning(err->What());
@@ -124,17 +132,22 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Authenticate
-  auto [token, authErr] = this->authService->Authenticate(jsonBody);
+  // Аутентификация
+  auto [authResult, authErr] = this->authService->Authenticate(jsonBody);
   if (authErr) {
     logger.Error(authErr->What());
     this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  logger.Info("Authentication successful");
+  // Возвращаем токен, user_id и full_name — всё нужно клиенту
   nlohmann::json response = nlohmann::json::object();
-  response["token"] = token;
+  response["token"] = authResult.token;
+  response["user_id"] = authResult.userId;
+  response["full_name"] = authResult.fullName;
+
+  logger.Info("Authentication successful for user_id=" +
+              std::to_string(authResult.userId));
   this->writeJson(res, 200, response);
   return nullptr;
 }
@@ -142,27 +155,44 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
 // ── Profile
 // ────────────────────────────────────────────────────────────────────
 
-error RequestRouter::HandleProfileRequest(const crow::request& /*req*/,
+error RequestRouter::HandleProfileRequest(const crow::request& req,
                                           crow::response& res) {
   static auto logger = kvalog::CreateLogger("web", "ProfileHandler");
 
-  const nlohmann::json profileData = {
-      {"avatar", "👤"},
-      {"full_name", "Иванов Иван Иванович"},
-      {"email", "ivanov@example.com"},
-      {"position", "Разработчик ПО"},
-      {"folders_list",
-       {"Проекты", "Документация", "Отчёты Q1–Q4", "HR-документы",
-        "Общие ресурсы"}},
-  };
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
 
-  logger.Info("Profile data sent");
+  // Берём user_id из query-параметра
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id parameter");
+    return nullptr;
+  }
+
+  auto [profileData, profileErr] = this->profileService->GetProfile(userId);
+  if (profileErr) {
+    logger.Error("Profile load failed: " + profileErr->What());
+    this->writeError(res, 404, profileErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Profile returned for user_id=" + std::to_string(userId));
   this->writeJson(res, 200, profileData);
   return nullptr;
 }
 
 // ── Messenger: Send
-// ────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleMessengerSend(const crow::request& req,
                                          crow::response& res) {
@@ -173,7 +203,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Parse request body
+  // Разбираем тело запроса
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -182,7 +212,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Validate request type
+  // Проверяем requestType
   err = this->validateRequestType(jsonBody, "sendMessage");
   if (err) {
     logger.Warning(err->What());
@@ -190,7 +220,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Send message via gRPC
+  // Отправляем сообщение через gRPC
   auto [messageId, sentAt, sendErr] =
       this->messengerService->SendMessage(jsonBody);
   if (sendErr) {
@@ -208,7 +238,7 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
 }
 
 // ── Messenger: History
-// ─────────────────────────────────────────────────────────
+// ────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleMessengerHistory(const crow::request& req,
                                             crow::response& res) {
@@ -219,7 +249,7 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
     return nullptr;
   }
 
-  // Read query parameters
+  // Читаем query-параметры
   const auto chatIdStr = req.url_params.get("chat_id");
   const auto limitStr = req.url_params.get("limit");
   const auto offsetStr = req.url_params.get("offset");
@@ -235,20 +265,19 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
       limitStr ? static_cast<int32_t>(std::stoi(limitStr)) : int32_t{50};
   const auto offset =
       offsetStr ? static_cast<int32_t>(std::stoi(offsetStr)) : int32_t{0};
-  const auto afterMessageId =
+  const auto afterMessage =
       afterMessageStr ? static_cast<int64_t>(std::stoll(afterMessageStr))
                       : int64_t{0};
 
-  // Fetch history from gRPC
+  // Получаем историю через gRPC
   auto [messages, histErr] =
-      this->messengerService->GetHistory(chatId, limit, offset, afterMessageId);
+      this->messengerService->GetHistory(chatId, limit, offset, afterMessage);
   if (histErr) {
     logger.Error("History load failed: " + histErr->What());
     this->writeError(res, 500, histErr->What());
     return nullptr;
   }
 
-  logger.Info("Returned " + std::to_string(messages.size()) + " messages");
   nlohmann::json response = nlohmann::json::object();
   response["messages"] = messages;
   this->writeJson(res, 200, response);

@@ -7,7 +7,6 @@
 #include <string>
 #include <tuple>
 
-// Forward declaration to avoid heavy includes
 namespace pqxx {
 class connection;
 }
@@ -20,9 +19,19 @@ class AuthService;
 // Type aliases
 using AuthServicePtr = std::shared_ptr<AuthService>;
 
+/// @brief Result of a successful authentication
+struct AuthResult {
+  /// @brief JWT token stub
+  std::string token;
+  /// @brief employee_id from Employees table
+  int32_t userId = 0;
+  /// @brief full_name from Employees table
+  std::string fullName;
+};
+
 ///
 /// @brief
-/// Authenticates users against the database.
+/// Authenticates users against the PostgreSQL database.
 /// Reads DB connection parameters from configs/db_config.json.
 ///
 class AuthService {
@@ -35,10 +44,9 @@ class AuthService {
 
   /// [Public Methods]
 
-  /// @brief Authenticates user from JSON input { "email": ..., "password": ...
-  /// }
-  /// @return [jwt_token, error]
-  std::tuple<std::string, error> Authenticate(const nlohmann::json& input);
+  /// @brief Authenticates user from JSON { "email": ..., "password": ... }
+  /// @return [AuthResult, error]
+  std::tuple<AuthResult, error> Authenticate(const nlohmann::json& input);
 
   /// [Construction & Destruction]
 
@@ -72,8 +80,8 @@ class AuthService {
 
   /// [Database]
 
-  /// @brief Verifies credentials against DB, returns [success, fullName, error]
-  std::tuple<bool, std::string, error> verifyCredentials(
+  /// @brief Verifies credentials and returns [employeeId, fullName, error]
+  std::tuple<int32_t, std::string, error> verifyCredentials(
       const std::string& email, const std::string& password);
 
   /// [Token]

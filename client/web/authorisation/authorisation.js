@@ -1,55 +1,79 @@
+'use strict';
+
+// authorisation.js — обработка формы входа.
+// Зависит от ../cache/session.js (подключён раньше в HTML).
+// Ожидаемый ответ сервера: { token, user_id, full_name }
+
 document.getElementById('authForm').addEventListener('submit', async (e) => {
     e.preventDefault();
 
+    const resultEl = document.getElementById('result');
+    const loginBtn = document.getElementById('loginBtn');
     const formData = new FormData(e.target);
     const email = formData.get('email')?.toString().trim();
     const password = formData.get('password')?.toString();
 
-    // Валидация на клиенте
+    resultEl.className = '';
+    resultEl.textContent = '';
+
+    // ── Клиентская валидация ─────────────────────────────────────────────
     if (!email || !password) {
-        document.getElementById('result').innerText = 'Пожалуйста, заполните все поля';
+        resultEl.textContent = 'Пожалуйста, заполните все поля';
         return;
     }
 
-    // Простая валидация email
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-        document.getElementById('result').innerText = 'Некорректный формат email';
+        resultEl.textContent = 'Некорректный формат email';
         return;
     }
+
+    // ── Запрос к серверу ─────────────────────────────────────────────────
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Вход...';
 
     try {
         const response = await fetch('http://localhost:50501/api/v1/auth/login', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                requestType: "authRequest",
-                email: email,
-                password: password
-            })
+                requestType: 'authRequest',
+                email,
+                password,
+            }),
         });
 
         const result = await response.json();
 
         if (response.ok && result.token) {
-            // Успешная аутентификация
-            localStorage.setItem('authToken', result.token);
-            window.location.href = '../main_page/main.html';
-        } else {
-            // Ошибка от сервера
-            const errorMsg = result.error || 'Ошибка аутентификации';
-            document.getElementById('result').innerText = errorMsg;
-        }
+            // Сохраняем данные сессии
+            Session.setAuthToken(result.token);
 
+            if (result.user_id) {
+                Session.setUserId(result.user_id);
+            }
+            if (result.full_name) {
+                Session.setUserName(result.full_name);
+            }
+
+            resultEl.className = 'success';
+            resultEl.textContent = 'Успешный вход! Перенаправление...';
+
+            setTimeout(() => {
+                window.location.href = '../main_page/main.html';
+            }, 400);
+        } else {
+            resultEl.textContent = result.error || 'Ошибка аутентификации';
+        }
     } catch (err) {
         console.error('Authentication error:', err);
-        // Более дружелюбное сообщение для пользователя
         if (err.name === 'TypeError' && err.message.includes('fetch')) {
-            document.getElementById('result').innerText = 'Не удалось подключиться к серверу';
+            resultEl.textContent = 'Не удалось подключиться к серверу';
         } else {
-            document.getElementById('result').innerText = 'Произошла ошибка при входе';
+            resultEl.textContent = 'Произошла ошибка при входе';
         }
+    } finally {
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Войти';
     }
 });
