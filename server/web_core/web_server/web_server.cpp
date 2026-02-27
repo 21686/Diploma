@@ -12,88 +12,124 @@ void WebServer::addCorsHeaders(crow::response& res) {
   res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
 }
 
-WebServer::WebServer(uint16_t port)
+WebServer::WebServer(uint16_t port, const std::string& configDir)
     : port_(port),
+      configDir_(configDir),
       app_(std::make_unique<crow::App<>>()),
-      router_(RequestRouter::Create()) {}
+      router_(RequestRouter::Create(configDir)) {}
 
-WebServer::~WebServer() { Stop(); }
+WebServer::~WebServer() { this->Stop(); }
 
-std::unique_ptr<WebServer> WebServer::Create(uint16_t port) {
-  return std::unique_ptr<WebServer>(new WebServer(port));
+std::unique_ptr<WebServer> WebServer::Create(uint16_t port,
+                                             const std::string& configDir) {
+  return std::unique_ptr<WebServer>(new WebServer(port, configDir));
 }
 
 void WebServer::setupRoutes() {
-  // OPTIONS preflight handler for auth endpoint
-  CROW_ROUTE((*app_), "/api/v1/auth/login")
-      .methods("OPTIONS"_method)(
-          [](const crow::request& req, crow::response& res) {
-            addCorsHeaders(res);
-            res.code = 204;  // No Content
-            res.end();
-          });
-
-  // POST auth endpoint
-  CROW_ROUTE((*app_), "/api/v1/auth/login")
-      .methods("POST"_method)(
+  // Combined handler for /api/v1/auth/login (OPTIONS preflight + POST).
+  //
+  // IMPORTANT: Do NOT split OPTIONS and POST into separate CROW_ROUTE calls
+  // on the same path. Crow matches by path first — a separate OPTIONS route
+  // would intercept every request to that path regardless of method, returning
+  // 204 for POST requests and preventing auth logic from ever running.
+  CROW_ROUTE((*this->app_), "/api/v1/auth/login")
+      .methods("OPTIONS"_method, "POST"_method)(
           [this](const crow::request& req, crow::response& res) {
-            addCorsHeaders(res);
+            this->addCorsHeaders(res);
+
+            if (req.method == crow::HTTPMethod::Options) {
+              res.code = 204;
+              res.end();
+              return;
+            }
+
+            static auto logger = kvalog::CreateLogger("web", "AuthHandler");
+            logger.Info("HandleAuthRequest invoked");
             this->router_->HandleAuthRequest(req, res);
           });
 
-  // OPTIONS preflight handler for profile endpoint
-  CROW_ROUTE((*app_), "/api/v1/profile")
-      .methods("OPTIONS"_method)(
-          [](const crow::request& req, crow::response& res) {
-            addCorsHeaders(res);
-            res.code = 204;  // No Content
-            res.end();
+  // Combined handler for /api/v1/profile (OPTIONS preflight + GET).
+  // Same reasoning as above — one route per path.
+  CROW_ROUTE((*this->app_), "/api/v1/profile")
+      .methods("OPTIONS"_method, "GET"_method)(
+          [this](const crow::request& req, crow::response& res) {
+            this->addCorsHeaders(res);
+
+            if (req.method == crow::HTTPMethod::Options) {
+              res.code = 204;
+              res.end();
+              return;
+            }
+
+            this->router_->HandleProfileRequest(req, res);
           });
 
-  // GET profile endpoint
-  CROW_ROUTE((*app_), "/api/v1/profile")
-      .methods("GET"_method)(
+  // Combined handler for /api/v1/messenger/send (OPTIONS + POST)
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
+      .methods("OPTIONS"_method, "POST"_method)(
           [this](const crow::request& req, crow::response& res) {
-            addCorsHeaders(res);
-            this->router_->HandleProfileRequest(req, res);
+            this->addCorsHeaders(res);
+
+            if (req.method == crow::HTTPMethod::Options) {
+              res.code = 204;
+              res.end();
+              return;
+            }
+
+            this->router_->HandleMessengerSend(req, res);
+          });
+
+  // Combined handler for /api/v1/messenger/history (OPTIONS + GET)
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/history")
+      .methods("OPTIONS"_method, "GET"_method)(
+          [this](const crow::request& req, crow::response& res) {
+            this->addCorsHeaders(res);
+
+            if (req.method == crow::HTTPMethod::Options) {
+              res.code = 204;
+              res.end();
+              return;
+            }
+
+            this->router_->HandleMessengerHistory(req, res);
           });
 }
 
 error WebServer::Start() {
-  if (isRunning_) {
+  if (this->isRunning_) {
     return errors::New("Web server is already running");
   }
 
-  setupRoutes();
-  app_->port(port_).multithreaded();
-  isRunning_ = true;
+  this->setupRoutes();
+  this->app_->port(this->port_).multithreaded();
+  this->isRunning_ = true;
 
-  serverThread_ = std::thread([this]() {
+  this->serverThread_ = std::thread([this]() {
     try {
-      app_->run();
+      this->app_->run();
     } catch (...) {
-      isRunning_ = false;
+      this->isRunning_ = false;
     }
   });
 
-  auto logger = kvalog::CreateLogger("web", "WebServer");
-  logger.Info("Web server started on port " + std::to_string(port_));
+  static auto logger = kvalog::CreateLogger("web", "WebServer");
+  logger.Info("Web server started on port " + std::to_string(this->port_));
   return nullptr;
 }
 
 error WebServer::Stop() {
-  if (!isRunning_) {
+  if (!this->isRunning_) {
     return nullptr;
   }
 
-  isRunning_ = false;
-  app_->stop();
+  this->isRunning_ = false;
+  this->app_->stop();
 
-  if (serverThread_.joinable()) {
-    serverThread_.join();
+  if (this->serverThread_.joinable()) {
+    this->serverThread_.join();
   }
 
-  auto logger = kvalog::CreateLogger("web", "WebServer");
+  static auto logger = kvalog::CreateLogger("web", "WebServer");
   logger.Info("Web server stopped");
   return nullptr;
 }
