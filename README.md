@@ -39,9 +39,31 @@ Two binaries will be created in `build/bin/`:
 # Terminal 2: Start main HTTP server
 ./build/bin/server
 
-# Terminal 3: Open web client
-python3 -m http.server 8000 --directory client/web
-# Then open http://localhost:8000/authorisation/authorisation.html
+# Terminal 3: Serve the web client (multiple ways)
+# * Simple python command (no dependencies):
+#     # run this from the **project root** so the relative path points at the
+#     # actual web folder; from elsewhere adjust the path accordingly.
+#     python3 -m http.server 8000 --directory client/web
+#     # (if you are already in the `client` directory use `--directory web` or
+#     # provide the absolute path `/home/kirill/Desktop/Diploma/client/web`)
+#     # then open http://localhost:8000/authorisation/authorisation.html
+# * Python helper script (better: launches browser automatically):
+#     python3 client/serve.py
+#     # port can be changed with the PORT env variable
+# * Node.js helper (if you prefer/install Node):
+#     cd client && npm install && npm start
+#     # listens on port 50502, redirects / to login
+#
+# Serving via HTTP ensures all pages share the same origin and
+# localStorage tokens persist when switching tabs.
+#
+# Note: the helper servers default to port 50502. If you see an error
+# about the address already in use, another process is listening there.
+# Either stop that process or start the server with a different port:
+#
+#     PORT=6000 python3 client/server.py
+#
+# or set `PORT` before running the Node.js server.
 ```
 
 Press **Ctrl+C** in either terminal to gracefully shut down all services.

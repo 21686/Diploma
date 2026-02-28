@@ -90,17 +90,15 @@ void RequestRouter::writeError(crow::response& res, int code,
                                const std::string& message) {
   const nlohmann::json body = {{"error", message}};
   res.code = code;
-  res.add_header("Content-Type", "application/json");
-  res.write(body.dump());
-  res.end();
+  res.set_header("Content-Type", "application/json");
+  res.body = body.dump();
 }
 
 void RequestRouter::writeJson(crow::response& res, int code,
                               const nlohmann::json& body) {
   res.code = code;
-  res.add_header("Content-Type", "application/json");
-  res.write(body.dump());
-  res.end();
+  res.set_header("Content-Type", "application/json");
+  res.body = body.dump();
 }
 
 // ── Auth
