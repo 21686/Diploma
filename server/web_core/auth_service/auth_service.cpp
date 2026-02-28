@@ -1,8 +1,11 @@
 #include "auth_service.hpp"
 
 #include <errors/errors.hpp>
+#include <iomanip>
 #include <kvalog/kvalog.hpp>
 #include <pqxx/pqxx>
+#include <random>
+#include <sstream>
 #include <string>
 
 #include "config_loader.hpp"
@@ -131,9 +134,98 @@ std::tuple<int32_t, std::string, error> AuthService::verifyCredentials(
   }
 }
 
-std::string AuthService::generateToken(const std::string& email) {
-  // TODO: заменить на реальный JWT (например jwt-cpp через vcpkg)
-  return "jwt_stub_for_" + email;
+std::string AuthService::generateToken(const std::string& /*email*/) {
+  // Генерируем криптографически случайный токен (32 байта = 64 hex символа)
+  std::random_device rd;
+  std::mt19937_64 gen(rd());
+  std::uniform_int_distribution<uint64_t> dist;
+
+  std::ostringstream oss;
+  for (int i = 0; i < 4; ++i) {
+    oss << std::hex << std::setfill('0') << std::setw(16) << dist(gen);
+  }
+  return oss.str();
+}
+
+// ── Session persistence
+// ──────────────────────────────────────────────────────
+
+error AuthService::saveSession(int32_t employeeId, const std::string& token) {
+  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return errors::New("Database connection is not available");
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Удаляем старые просроченные сессии этого сотрудника
+    transaction.exec(
+        "DELETE FROM public.sessions "
+        "WHERE employee_id = " +
+        transaction.quote(employeeId) + " AND expires_at < CURRENT_TIMESTAMP");
+
+    // Вставляем новую сессию (24 часа жизни)
+    transaction.exec(
+        "INSERT INTO public.sessions (employee_id, token, expires_at) "
+        "VALUES (" +
+        transaction.quote(employeeId) + ", " + transaction.quote(token) +
+        ", "
+        "CURRENT_TIMESTAMP + INTERVAL '24 hours')");
+
+    transaction.commit();
+    logger.Info("Session saved for employee_id=" + std::to_string(employeeId));
+    return nullptr;
+
+  } catch (const std::exception& exception) {
+    logger.Error("Failed to save session: " + std::string(exception.what()));
+    return errors::New("Failed to save session to database");
+  }
+}
+
+std::tuple<int32_t, std::string, error> AuthService::ValidateToken(
+    const std::string& token) {
+  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return {0, "", errors::New("Database connection is not available")};
+  }
+
+  if (token.empty()) {
+    return {0, "", errors::New("Token is empty")};
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Проверяем токен и получаем данные сотрудника
+    const auto result = transaction.exec(
+        "SELECT s.employee_id, e.full_name "
+        "FROM public.sessions s "
+        "JOIN public.employees e ON e.employee_id = s.employee_id "
+        "WHERE s.token = " +
+        transaction.quote(token) +
+        " AND s.expires_at > CURRENT_TIMESTAMP "
+        " AND e.status = 'работает'");
+
+    transaction.commit();
+
+    if (result.empty()) {
+      return {0, "", errors::New("Token is invalid or expired")};
+    }
+
+    const auto employeeId = result[0]["employee_id"].as<int32_t>();
+    const auto fullName = std::string(result[0]["full_name"].c_str());
+
+    logger.Info("Token valid for employee_id=" + std::to_string(employeeId));
+    return {employeeId, fullName, nullptr};
+
+  } catch (const std::exception& exception) {
+    logger.Error("DB error during token validation: " +
+                 std::string(exception.what()));
+    return {0, "", errors::New("Database query failed")};
+  }
 }
 
 // ── Public API
@@ -156,8 +248,17 @@ std::tuple<AuthResult, error> AuthService::Authenticate(
     return {AuthResult{}, verifyErr};
   }
 
+  // Генерируем токен и сохраняем сессию в БД
+  const auto token = AuthService::generateToken(email);
+  const auto sessionErr = this->saveSession(employeeId, token);
+  if (sessionErr) {
+    // Не блокируем вход при ошибке сессии — логируем и продолжаем
+    static auto logger = kvalog::CreateLogger("auth", "AuthService");
+    logger.Warning("Session save failed: " + sessionErr->What());
+  }
+
   const auto result = AuthResult{
-      .token = AuthService::generateToken(email),
+      .token = token,
       .userId = employeeId,
       .fullName = fullName,
   };

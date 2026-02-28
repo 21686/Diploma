@@ -1,14 +1,14 @@
+#include "messenger_service.hpp"
+
 #include <grpcpp/server.h>
 #include <grpcpp/server_builder.h>
 
 #include <string>
 #include <vector>
 
-#include "messenger_service.hpp"
-
 // --- Constants ---
 const int maxMessageTextLength = 10000;
-const int maxAttachedFiles = 10;
+constexpr int maxAttachedFilePathLength = 1024;
 const int defaultMessageIdForStub =
     12345;  // заменить на реальный INSERT + last_id
 
@@ -34,7 +34,7 @@ grpc::Status messengerServiceImpl::SendMessage(grpc::ServerContext* /*context*/,
   }
 
   response->set_message_id(messageId);
-  response->set_timestamp(static_cast<int64_t>(std::time(nullptr)));
+  response->set_sent_at(static_cast<int64_t>(std::time(nullptr)));
   return grpc::Status::OK;
 }
 
@@ -79,11 +79,12 @@ error messengerServiceImpl::validateMessage(const ChatMessage* msg) const {
   if (msg->chat_id() <= 0) {
     return errors::New("chat_id must be positive");
   }
-  if (msg->text().size() > static_cast<size_t>(maxMessageTextLength)) {
+  if (msg->text_content().size() > static_cast<size_t>(maxMessageTextLength)) {
     return errors::Errorf("text too long (max {} chars)", maxMessageTextLength);
   }
-  if (static_cast<int>(msg->attached_files_size()) > maxAttachedFiles) {
-    return errors::Errorf("too many attached files (max {})", maxAttachedFiles);
+  if (msg->attached_file_path().size() > maxAttachedFilePathLength) {
+    return errors::Errorf("attached_file_path too long (max {} chars)",
+                          maxAttachedFilePathLength);
   }
   // Дополнительно: можно проверить MIME-типы или расширения
   return nullptr;

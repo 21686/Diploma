@@ -1,0 +1,13 @@
+{
+  "name": "pulse-client-server",
+  "version": "1.0.0",
+  "description": "Simple HTTP server for serving Pulse client files with automatic browser launch",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.4",
+    "open": "^9.2.0"
+  }
+}

@@ -43,18 +43,34 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
             }),
         });
 
-        const result = await response.json();
+        // Читаем тело как текст сначала — защита от пустого тела
+        const rawText = await response.text();
+        console.log('[Auth] HTTP status:', response.status);
+        console.log('[Auth] Raw response body:', rawText);
+
+        if (!rawText || rawText.trim() === '') {
+            resultEl.textContent = 'Сервер вернул пустой ответ. Пересоберите проект.';
+            return;
+        }
+
+        let result;
+        try {
+            result = JSON.parse(rawText);
+        } catch {
+            resultEl.textContent = 'Некорректный ответ сервера: ' + rawText.slice(0, 80);
+            return;
+        }
+
+        console.log('[Auth] Parsed result:', result);
 
         if (response.ok && result.token) {
             // Сохраняем данные сессии
             Session.setAuthToken(result.token);
+            Session.setUserId(result.user_id ?? null);
+            Session.setUserName(result.full_name ?? '');
 
-            if (result.user_id) {
-                Session.setUserId(result.user_id);
-            }
-            if (result.full_name) {
-                Session.setUserName(result.full_name);
-            }
+            console.log('[Auth] Session saved. userId=', Session.getUserId(),
+                        'userName=', Session.getUserName());
 
             resultEl.className = 'success';
             resultEl.textContent = 'Успешный вход! Перенаправление...';
@@ -66,11 +82,11 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
             resultEl.textContent = result.error || 'Ошибка аутентификации';
         }
     } catch (err) {
-        console.error('Authentication error:', err);
+        console.error('[Auth] Exception:', err);
         if (err.name === 'TypeError' && err.message.includes('fetch')) {
-            resultEl.textContent = 'Не удалось подключиться к серверу';
+            resultEl.textContent = 'Не удалось подключиться к серверу (порт 50501)';
         } else {
-            resultEl.textContent = 'Произошла ошибка при входе';
+            resultEl.textContent = 'Ошибка: ' + err.message;
         }
     } finally {
         loginBtn.disabled = false;

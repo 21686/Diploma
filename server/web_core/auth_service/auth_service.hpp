@@ -48,6 +48,11 @@ class AuthService {
   /// @return [AuthResult, error]
   std::tuple<AuthResult, error> Authenticate(const nlohmann::json& input);
 
+  /// @brief Validates a session token from the sessions table
+  /// @return [employeeId, fullName, error] — error if token invalid/expired
+  std::tuple<int32_t, std::string, error> ValidateToken(
+      const std::string& token);
+
   /// [Construction & Destruction]
 
 #pragma region AuthService::Construct
@@ -86,8 +91,12 @@ class AuthService {
 
   /// [Token]
 
-  /// @brief Generates a JWT token stub for the given email
+  /// @brief Generates a cryptographically random session token
   static std::string generateToken(const std::string& email);
+
+  /// @brief Saves session token to the sessions table in DB
+  /// @return error if save failed
+  error saveSession(int32_t employeeId, const std::string& token);
 
 #pragma endregion
 

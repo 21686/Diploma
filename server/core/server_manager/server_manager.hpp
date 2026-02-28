@@ -9,10 +9,12 @@ namespace server {
 extern std::atomic<bool> shutdownFlag;
 
 /// @brief Запрашивает остановку всех серверов (thread-safe)
-inline void RequestShutdown() { shutdownFlag.store(true); }
+/// @note Реализация в on_off.cpp
+void RequestShutdown();
 
 /// @brief Возвращает true, если был запрошен shutdown
-inline bool IsShutdownRequested() { return shutdownFlag.load(); }
+/// @note Реализация в on_off.cpp
+bool IsShutdownRequested();
 
 ///
 /// @brief
