@@ -34,33 +34,37 @@ void WebServer::setupRoutes() {
 
   // POST /api/v1/auth/login
   CROW_ROUTE((*this->app_), "/api/v1/auth/login")
-      .methods("POST"_method)(
-          [this](const crow::request& req, crow::response& res) {
-            static auto logger = kvalog::CreateLogger("web", "AuthHandler");
-            logger.Info("HandleAuthRequest invoked");
-            this->router_->HandleAuthRequest(req, res);
-          });
+      .methods("POST"_method)([this](const crow::request& req) {
+        static auto logger = kvalog::CreateLogger("web", "AuthHandler");
+        logger.Info("HandleAuthRequest invoked");
+        crow::response res;
+        this->router_->HandleAuthRequest(req, res);
+        return res;
+      });
 
   // GET /api/v1/profile
   CROW_ROUTE((*this->app_), "/api/v1/profile")
-      .methods("GET"_method)(
-          [this](const crow::request& req, crow::response& res) {
-            this->router_->HandleProfileRequest(req, res);
-          });
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileRequest(req, res);
+        return res;
+      });
 
   // POST /api/v1/messenger/send
   CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
-      .methods("POST"_method)(
-          [this](const crow::request& req, crow::response& res) {
-            this->router_->HandleMessengerSend(req, res);
-          });
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerSend(req, res);
+        return res;
+      });
 
   // GET /api/v1/messenger/history
   CROW_ROUTE((*this->app_), "/api/v1/messenger/history")
-      .methods("GET"_method)(
-          [this](const crow::request& req, crow::response& res) {
-            this->router_->HandleMessengerHistory(req, res);
-          });
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerHistory(req, res);
+        return res;
+      });
 }
 
 // ── Start / Stop

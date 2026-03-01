@@ -1,7 +1,7 @@
 #include "sql_generator.hpp"
 
 #include <filesystem>
-#include <sstream>  // добавлено для std::ostringstream
+#include <sstream>
 #include <unordered_map>
 
 namespace sqlgen {
@@ -14,39 +14,58 @@ SqlGenerator::SqlGenerator(const std::string& configPath,
                       .string()) {}
 
 error SqlGenerator::Generate() {
+  // Parse install_config.json
   Json::Value root;
   auto err = parseConfig(root);
   if (err) {
-    return errors::Wrap(err, "failed to parse config");
+    return errors::Wrap(err, "Failed to parse config");
   }
 
+  // Generate DDL schema
   const std::string schema = generateSchema();
-  auto [data, dataErr] = generateInitialData(root);
-  if (dataErr) {
-    return errors::Wrap(dataErr, "failed to generate initial data");
+
+  // Generate Employees + Departments INSERTs
+  // employeeIds is populated here and reused for chats
+  std::unordered_map<std::string, int> employeeIds;
+  auto [employeesSql, employeesErr] =
+      generateEmployeesAndDepartments(root, employeeIds);
+  if (employeesErr) {
+    return errors::Wrap(employeesErr,
+                        "Failed to generate employees and departments");
   }
 
-  const std::string fullSql = schema + "\n\n" + data;
+  // Generate Chats + ChatParticipants INSERTs
+  auto [chatsSql, chatsErr] = generateChatsAndParticipants(root, employeeIds);
+  if (chatsErr) {
+    return errors::Wrap(chatsErr, "Failed to generate chats and participants");
+  }
+
+  // Combine all parts into a single SQL file
+  const std::string fullSql =
+      schema + "\n\n" + employeesSql + "\n\n" + chatsSql;
 
   err = writeSqlToFile(fullSql);
   if (err) {
-    return errors::Wrap(err, "failed to write SQL to file");
+    return errors::Wrap(err, "Failed to write SQL to file");
   }
 
   return nullptr;
 }
 
+// ── Private helpers
+// ───────────────────────────────────────────────────────────
+
 error SqlGenerator::parseConfig(Json::Value& root) const {
   std::ifstream configFile(configPath_);
   if (!configFile.is_open()) {
-    return errors::New("unable to open config file: " + configPath_);
+    return errors::New("Unable to open config file: " + configPath_);
   }
 
   Json::CharReaderBuilder builder;
   std::string parseErrors;
-  const bool parsingSuccessful =
+  const bool ok =
       Json::parseFromStream(builder, configFile, &root, &parseErrors);
-  if (!parsingSuccessful) {
+  if (!ok) {
     return errors::New("JSON parse error: " + parseErrors);
   }
 
@@ -56,7 +75,7 @@ error SqlGenerator::parseConfig(Json::Value& root) const {
 error SqlGenerator::writeSqlToFile(const std::string& sql) const {
   std::ofstream outFile(outputPath_);
   if (!outFile.is_open()) {
-    return errors::New("unable to create output SQL file: " + outputPath_);
+    return errors::New("Unable to create output SQL file: " + outputPath_);
   }
   outFile << sql;
   outFile.close();
@@ -101,7 +120,7 @@ CREATE TABLE IF NOT EXISTS Employees (
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     position VARCHAR(255) NOT NULL,
-    password_hash TEXT NOT NULL, 
+    password_hash TEXT NOT NULL,
     accessible_folders JSONB,
     status VARCHAR(20) NOT NULL CHECK (status IN ('работает', 'уволен')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -184,84 +203,191 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO admin;
 )sql";
 }
-std::tuple<std::string, error> SqlGenerator::generateInitialData(const Json::Value& root) const {
-  std::ostringstream sql;
-  sql << "\n-- Initial data from config\n";
-  sql << "START TRANSACTION;\n\n";
 
-  const auto& departments = root["departments"];
+std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
+    const Json::Value& root,
+    std::unordered_map<std::string, int>& outEmployeeIds) const {
   const auto& employees = root["employees"];
+  const auto& departments = root["departments"];
 
-  if (!employees.isArray() || !departments.isArray()) {
-    return {"", errors::New(
-        "invalid config structure: 'employees' or 'departments' is not an array"
-    )};
+  if (!employees.isArray()) {
+    return {"", errors::New("Config: 'employees' must be an array")};
+  }
+  if (!departments.isArray()) {
+    return {"", errors::New("Config: 'departments' must be an array")};
   }
 
-  std::unordered_map<std::string, int> employeeNameToId;
+  std::ostringstream sql;
+  sql << "-- Initial data: Employees and Departments\n";
+  sql << "START TRANSACTION;\n\n";
+
+  // Reset sequences to avoid conflicts on re-install
+  sql << "-- Reset sequences\n";
+  sql << "ALTER SEQUENCE IF EXISTS employees_employee_id_seq RESTART WITH 1;\n";
+  sql << "ALTER SEQUENCE IF EXISTS departments_department_id_seq RESTART WITH "
+         "1;\n\n";
+
+  // Truncate in FK-safe order
+  sql << "-- Clear existing data (FK-safe order)\n";
+  sql << "TRUNCATE TABLE EmployeeDepartments, Employees, Departments RESTART "
+         "IDENTITY CASCADE;\n\n";
+
+  // Employees
+  sql << "-- Employees\n";
   int empId = 1;
-
   for (const auto& emp : employees) {
-    if (!emp.isObject()) continue;
+    if (!emp.isObject()) {
+      continue;
+    }
 
-    const std::string fullName = emp.get("fullName", "").asString();
-    const std::string email = emp.get("email", "").asString();
-    const std::string position = emp.get("position", "").asString();
-    const std::string status = emp.get("status", "").asString();
+    const auto fullName = emp.get("fullName", "").asString();
+    const auto email = emp.get("email", "").asString();
+    const auto position = emp.get("position", "").asString();
+    const auto status = emp.get("status", "работает").asString();
 
     if (!emp.isMember("password_hash")) {
-      return {"", errors::New("missing 'password_hash' for employee: " + fullName)};
+      return {"",
+              errors::New("Missing 'password_hash' for employee: " + fullName)};
     }
-    const std::string passwordHash = emp["password_hash"].asString();
+    const auto passwordHash = emp["password_hash"].asString();
 
     Json::StreamWriterBuilder wbuilder;
     wbuilder["indentation"] = "";
-    const std::string foldersJson = emp.isMember("accessibleFolders")
-        ? Json::writeString(wbuilder, emp["accessibleFolders"])
-        : "[]";
+    const auto foldersJson =
+        emp.isMember("accessibleFolders")
+            ? Json::writeString(wbuilder, emp["accessibleFolders"])
+            : "[]";
 
-    sql << "INSERT INTO Employees (employee_id, full_name, email, position, "
-           "password_hash, accessible_folders, status) "
-        << "VALUES (" << empId << ", '" << escapeSqlString(fullName) << "', '"
+    sql << "INSERT INTO Employees "
+           "(employee_id, full_name, email, position, password_hash, "
+           "accessible_folders, status) "
+           "VALUES ("
+        << empId << ", '" << escapeSqlString(fullName) << "', '"
         << escapeSqlString(email) << "', '" << escapeSqlString(position)
         << "', '" << escapeSqlString(passwordHash) << "', '"
-        << escapeSqlString(foldersJson) << "', '"
-        << escapeSqlString(status) << "');\n";
+        << escapeSqlString(foldersJson) << "', '" << escapeSqlString(status)
+        << "');\n";
 
-    employeeNameToId[fullName] = empId;
+    outEmployeeIds[fullName] = empId;
     ++empId;
   }
 
   sql << "\n";
 
+  // Departments + EmployeeDepartments
+  sql << "-- Departments and members\n";
   int deptId = 1;
   for (const auto& dept : departments) {
-    if (!dept.isObject()) continue;
+    if (!dept.isObject()) {
+      continue;
+    }
 
-    const std::string name = dept.get("name", "").asString();
-    const std::string desc = dept.get("description", "").asString();
-    const std::string head = dept.get("head", "").asString();
+    const auto name = dept.get("name", "").asString();
+    const auto desc = dept.get("description", "").asString();
 
     sql << "INSERT INTO Departments (department_id, name, description) "
-        << "VALUES (" << deptId << ", '" << escapeSqlString(name) << "', '"
+           "VALUES ("
+        << deptId << ", '" << escapeSqlString(name) << "', '"
         << escapeSqlString(desc) << "');\n";
 
-    if (!head.empty() && employeeNameToId.count(head)) {
-      sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
-          << "VALUES (" << employeeNameToId.at(head) << ", " << deptId << ");\n";
+    // Insert all members (not just head)
+    if (dept.isMember("members") && dept["members"].isArray()) {
+      for (const auto& member : dept["members"]) {
+        const auto memberName = member.asString();
+        if (outEmployeeIds.count(memberName)) {
+          sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
+                 "VALUES ("
+              << outEmployeeIds.at(memberName) << ", " << deptId << ");\n";
+        }
+      }
+    } else if (dept.isMember("head")) {
+      // Fallback: old config format with only head
+      const auto head = dept.get("head", "").asString();
+      if (!head.empty() && outEmployeeIds.count(head)) {
+        sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
+               "VALUES ("
+            << outEmployeeIds.at(head) << ", " << deptId << ");\n";
+      }
     }
+
+    sql << "\n";
     ++deptId;
   }
 
-  sql << "\nCOMMIT;\n";
+  // Sync sequences after explicit IDs
+  sql << "-- Sync sequences after explicit ID inserts\n";
+  sql << "SELECT setval('employees_employee_id_seq', (SELECT MAX(employee_id) "
+         "FROM Employees));\n";
+  sql << "SELECT setval('departments_department_id_seq', (SELECT "
+         "MAX(department_id) FROM Departments));\n\n";
+
+  sql << "COMMIT;\n";
   return {sql.str(), nullptr};
 }
 
-// Escapes string for PostgreSQL: double single quotes
+std::tuple<std::string, error> SqlGenerator::generateChatsAndParticipants(
+    const Json::Value& root,
+    const std::unordered_map<std::string, int>& employeeIds) const {
+  if (!root.isMember("chats") || !root["chats"].isArray()) {
+    return {"", errors::New("Config: 'chats' array is required")};
+  }
+
+  const auto& chats = root["chats"];
+
+  std::ostringstream sql;
+  sql << "-- Initial data: Chats and ChatParticipants\n";
+  sql << "START TRANSACTION;\n\n";
+
+  // Reset and truncate in FK-safe order (Messages depend on Chats)
+  sql << "-- Reset sequences\n";
+  sql << "ALTER SEQUENCE IF EXISTS chats_chat_id_seq RESTART WITH 1;\n\n";
+
+  sql << "-- Clear existing chat data (FK-safe order)\n";
+  sql << "TRUNCATE TABLE Messages, ChatParticipants, Chats RESTART IDENTITY "
+         "CASCADE;\n\n";
+
+  sql << "-- Chats and their participants\n";
+  int chatId = 1;
+  for (const auto& chat : chats) {
+    if (!chat.isObject()) {
+      continue;
+    }
+
+    const auto name = chat.get("name", "").asString();
+
+    sql << "INSERT INTO Chats (chat_id, name) "
+           "VALUES ("
+        << chatId << ", '" << escapeSqlString(name) << "');\n";
+
+    // Insert participants
+    if (chat.isMember("participants") && chat["participants"].isArray()) {
+      for (const auto& participant : chat["participants"]) {
+        const auto participantName = participant.asString();
+        if (employeeIds.count(participantName)) {
+          sql << "INSERT INTO ChatParticipants (chat_id, employee_id) "
+                 "VALUES ("
+              << chatId << ", " << employeeIds.at(participantName) << ");\n";
+        }
+      }
+    }
+
+    sql << "\n";
+    ++chatId;
+  }
+
+  // Sync sequence
+  sql << "-- Sync sequence after explicit ID inserts\n";
+  sql << "SELECT setval('chats_chat_id_seq', (SELECT MAX(chat_id) FROM "
+         "Chats));\n\n";
+
+  sql << "COMMIT;\n";
+  return {sql.str(), nullptr};
+}
+
 std::string SqlGenerator::escapeSqlString(const std::string& input) {
   std::string result;
   result.reserve(input.size() * 2);
-  for (char c : input) {
+  for (const char c : input) {
     if (c == '\'') {
       result += "''";
     } else {
