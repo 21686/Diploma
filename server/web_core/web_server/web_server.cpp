@@ -25,14 +25,16 @@ std::unique_ptr<WebServer> WebServer::Create(uint16_t port,
 // ───────────────────────────────────────────────────────────────────────
 
 void WebServer::setupRoutes() {
-  // Configure CORS middleware — must be done before routes are added
+  // Configure CORS middleware
   auto& cors = this->app_->get_middleware<crow::CORSHandler>();
   cors.global()
       .origin("*")
-      .methods("GET"_method, "POST"_method, "OPTIONS"_method)
+      .methods("GET"_method, "POST"_method, "PUT"_method, "DELETE"_method,
+               "OPTIONS"_method)
       .headers("Content-Type", "Accept", "Authorization");
 
-  // POST /api/v1/auth/login
+  // ── Auth ────────────────────────────────────────────────────────────────
+
   CROW_ROUTE((*this->app_), "/api/v1/auth/login")
       .methods("POST"_method)([this](const crow::request& req) {
         static auto logger = kvalog::CreateLogger("web", "AuthHandler");
@@ -42,7 +44,8 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // GET /api/v1/profile
+  // ── Profile ─────────────────────────────────────────────────────────────
+
   CROW_ROUTE((*this->app_), "/api/v1/profile")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
@@ -50,7 +53,8 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // POST /api/v1/messenger/send
+  // ── Messenger ────────────────────────────────────────────────────────────
+
   CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
       .methods("POST"_method)([this](const crow::request& req) {
         crow::response res;
@@ -58,11 +62,75 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // GET /api/v1/messenger/history
   CROW_ROUTE((*this->app_), "/api/v1/messenger/history")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleMessengerHistory(req, res);
+        return res;
+      });
+
+  // ── Mail ─────────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/send")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailSend(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/list")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailList(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/move")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailMove(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/read")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailMarkRead(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailGetFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailCreateFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/rename")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailRenameFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailDeleteFolder(req, res);
         return res;
       });
 }

@@ -12,6 +12,7 @@ import { ref, computed } from 'vue'
 const KEYS = {
     userId: 'pulse_user_id',
     userName: 'pulse_user_name',
+    userEmail: 'pulse_user_email',
     theme: 'pulse_theme',
     minimal: 'pulse_minimal',
     authToken: 'pulse_auth_token',
@@ -25,6 +26,7 @@ export const useSessionStore = defineStore('session', () => {
     const theme = ref(localStorage.getItem(KEYS.theme) || 'light')
     const minimal = ref(localStorage.getItem(KEYS.minimal) === 'true')
     const authToken = ref(localStorage.getItem(KEYS.authToken) || null)
+    const userEmail = ref(localStorage.getItem(KEYS.userEmail) || '')
 
     const isAuthenticated = computed(() => !!authToken.value && !!userId.value)
 
@@ -71,7 +73,10 @@ export const useSessionStore = defineStore('session', () => {
             localStorage.removeItem(KEYS.authToken)
         }
     }
-
+    function setUserEmail(email) {
+        userEmail.value = email || ''
+        localStorage.setItem(KEYS.userEmail, email || '')
+    }
     // ── Применение темы ────────────────────────────────────────────────────────
 
     function applyTheme() {
@@ -92,18 +97,22 @@ export const useSessionStore = defineStore('session', () => {
         localStorage.removeItem(KEYS.userId)
         localStorage.removeItem(KEYS.userName)
         localStorage.removeItem(KEYS.authToken)
+        userEmail.value = ''
+        localStorage.removeItem(KEYS.userEmail)
         // Тема и minimal сохраняются между сессиями
     }
 
     return {
         userId,
         userName,
+        userEmail,
         theme,
         minimal,
         authToken,
         isAuthenticated,
         setUserId,
         setUserName,
+        setUserEmail,
         setTheme,
         setMinimal,
         setAuthToken,

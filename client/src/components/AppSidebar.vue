@@ -24,7 +24,7 @@
 <script setup>
 const navItems = [
   { to: '/main',      name: 'main',      icon: '🏠', title: 'Главная'   },
-  { to: '#',          name: 'mail',      icon: '📧', title: 'Почта'     },
+  { to: '/mail',          name: 'mail',      icon: '📧', title: 'Почта'     },
   { to: '/messenger', name: 'messenger', icon: '💬', title: 'Чат'       },
   { to: '#',          name: 'files',     icon: '📁', title: 'Файлы'     },
 ]

@@ -5,6 +5,7 @@
 #include "config_loader.hpp"
 #include "errors/errors.hpp"
 #include "installation/sql_generator.hpp"
+#include "mail_service.hpp"
 #include "messenger_service.hpp"
 #include "server_manager/server_manager.hpp"
 #include "web_server.hpp"
@@ -20,6 +21,7 @@ inline constexpr auto configDir = ".";
 inline constexpr auto webServerPort = uint16_t{50501};
 inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
 inline constexpr auto messengerWorkerThreads = 2;
+inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
 
 }  // namespace policy
 
@@ -110,6 +112,20 @@ error StartServers() {
 
   std::println("[INFO] Messenger gRPC server starting on {}",
                policy::messengerGrpcAddress);
+  // ── Рабочий 3: синхронный gRPC-сервер почты ──────────────────────────
+
+  auto mailThread = std::thread([dbConnectionString]() {
+    const auto err = mailSvc::RunMailServer(
+        policy::mailGrpcAddress, dbConnectionString, server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Mail gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Mail gRPC server starting on {}",
+               policy::mailGrpcAddress);
 
   // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
 
@@ -120,6 +136,9 @@ error StartServers() {
   }
   if (messengerThread.joinable()) {
     messengerThread.join();
+  }
+  if (mailThread.joinable()) {
+    mailThread.join();
   }
 
   return err;

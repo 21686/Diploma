@@ -1,3 +1,4 @@
 {
-  "messenger_grpc_address": "localhost:50502"
+    "messenger_grpc_address": "localhost:50502",
+    "mail_grpc_address": "localhost:50503"
 }

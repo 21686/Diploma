@@ -1,5 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
+import MailView from '../views/MailView.vue'
+
 
 const routes = [
     {
@@ -31,6 +33,7 @@ const routes = [
         path: '/:pathMatch(.*)*',
         redirect: '/auth',
     },
+    { path: '/mail', component: MailView, meta: { requiresAuth: true } },
 ]
 
 const router = createRouter({
