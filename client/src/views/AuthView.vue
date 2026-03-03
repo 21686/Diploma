@@ -121,6 +121,7 @@ async function login() {
       session.setAuthToken(result.token)
       session.setUserId(result.user_id ?? null)
       session.setUserName(result.full_name ?? '')
+      session.setUserEmail(data.email)
       console.log('[Auth] Session saved. userId=', session.userId)
 
       resultText.value  = 'Успешный вход! Перенаправление...'

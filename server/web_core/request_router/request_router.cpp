@@ -37,26 +37,41 @@ RequestRouter::RequestRouter(const Config& config) {
     this->profileService = std::move(profileSvc);
   }
 
-  // Load gRPC config and initialize messenger service
+  // Load gRPC config and initialize messenger + mail services
   auto [grpcLoader, grpcLoadErr] =
       config::ConfigLoader::Load(config.grpcConfigPath);
   if (grpcLoadErr) {
     logger.Error("Failed to load gRPC config: " + grpcLoadErr->What());
+    return;
+  }
+
+  // Initialize messenger gRPC client
+  auto [grpcAddress, grpcAddrErr] =
+      grpcLoader.GetString("messenger_grpc_address");
+  if (grpcAddrErr) {
+    logger.Error("Failed to read messenger_grpc_address: " +
+                 grpcAddrErr->What());
   } else {
-    auto [grpcAddress, grpcAddrErr] =
-        grpcLoader.GetString("messenger_grpc_address");
-    if (grpcAddrErr) {
-      logger.Error("Failed to read messenger_grpc_address: " +
-                   grpcAddrErr->What());
+    auto [messengerSvc, messengerErr] =
+        messenger::MessengerService::Create(grpcAddress);
+    if (messengerErr) {
+      logger.Error("Failed to create MessengerService: " +
+                   messengerErr->What());
     } else {
-      auto [messengerSvc, messengerErr] =
-          messenger::MessengerService::Create(grpcAddress);
-      if (messengerErr) {
-        logger.Error("Failed to create MessengerService: " +
-                     messengerErr->What());
-      } else {
-        this->messengerService = std::move(messengerSvc);
-      }
+      this->messengerService = std::move(messengerSvc);
+    }
+  }
+
+  // Initialize mail gRPC client
+  auto [mailAddress, mailAddrErr] = grpcLoader.GetString("mail_grpc_address");
+  if (mailAddrErr) {
+    logger.Error("Failed to read mail_grpc_address: " + mailAddrErr->What());
+  } else {
+    auto [mailSvcInstance, mailErr] = mailSvc::MailService::Create(mailAddress);
+    if (mailErr) {
+      logger.Error("Failed to create MailService: " + mailErr->What());
+    } else {
+      this->mailService = std::move(mailSvcInstance);
     }
   }
 }
@@ -113,7 +128,6 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Разбираем тело запроса
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -122,7 +136,6 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Проверяем requestType
   err = this->validateRequestType(jsonBody, "authRequest");
   if (err) {
     logger.Warning(err->What());
@@ -130,7 +143,6 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Аутентификация
   auto [authResult, authErr] = this->authService->Authenticate(jsonBody);
   if (authErr) {
     logger.Error(authErr->What());
@@ -138,7 +150,6 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Возвращаем токен, user_id и full_name — всё нужно клиенту
   nlohmann::json response = nlohmann::json::object();
   response["token"] = authResult.token;
   response["user_id"] = authResult.userId;
@@ -162,7 +173,6 @@ error RequestRouter::HandleProfileRequest(const crow::request& req,
     return nullptr;
   }
 
-  // Берём user_id из query-параметра
   const auto userIdStr = req.url_params.get("user_id");
   if (!userIdStr) {
     this->writeError(res, 400, "Missing query parameter: user_id");
@@ -201,7 +211,6 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Разбираем тело запроса
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -210,7 +219,6 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Проверяем requestType
   err = this->validateRequestType(jsonBody, "sendMessage");
   if (err) {
     logger.Warning(err->What());
@@ -218,7 +226,6 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
-  // Отправляем сообщение через gRPC
   auto [messageId, sentAt, sendErr] =
       this->messengerService->SendMessage(jsonBody);
   if (sendErr) {
@@ -247,7 +254,6 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
     return nullptr;
   }
 
-  // Читаем query-параметры
   const auto chatIdStr = req.url_params.get("chat_id");
   const auto limitStr = req.url_params.get("limit");
   const auto offsetStr = req.url_params.get("offset");
@@ -267,7 +273,6 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
       afterMessageStr ? static_cast<int64_t>(std::stoll(afterMessageStr))
                       : int64_t{0};
 
-  // Получаем историю через gRPC
   auto [messages, histErr] =
       this->messengerService->GetHistory(chatId, limit, offset, afterMessage);
   if (histErr) {
@@ -278,6 +283,372 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
 
   nlohmann::json response = nlohmann::json::object();
   response["messages"] = messages;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Send
+// ────────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailSend(const crow::request& req,
+                                    crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailSendHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    logger.Warning("Failed to parse JSON: " + err->What());
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  auto [mailId, sentAt, sendErr] = this->mailService->SendMail(jsonBody);
+  if (sendErr) {
+    logger.Error("Mail send failed: " + sendErr->What());
+    this->writeError(res, 500, sendErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Mail sent, id=" + std::to_string(mailId));
+  nlohmann::json response = nlohmann::json::object();
+  response["mail_id"] = mailId;
+  response["sent_at"] = sentAt;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: List
+// ────────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailList(const crow::request& req,
+                                    crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailListHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  const auto folderIdStr = req.url_params.get("folder_id");
+  const auto limitStr = req.url_params.get("limit");
+  const auto offsetStr = req.url_params.get("offset");
+
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id parameter");
+    return nullptr;
+  }
+
+  const auto folderId =
+      folderIdStr ? static_cast<int64_t>(std::stoll(folderIdStr)) : int64_t{0};
+  const auto limit =
+      limitStr ? static_cast<int32_t>(std::stoi(limitStr)) : int32_t{50};
+  const auto offset =
+      offsetStr ? static_cast<int32_t>(std::stoi(offsetStr)) : int32_t{0};
+
+  auto [mails, listErr] =
+      this->mailService->GetMails(userId, folderId, limit, offset);
+  if (listErr) {
+    logger.Error("Mail list failed: " + listErr->What());
+    this->writeError(res, 500, listErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["mails"] = mails;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Delete
+// ──────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailDelete(const crow::request& req,
+                                      crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailDeleteHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  const auto mailIdStr = req.url_params.get("mail_id");
+  if (!mailIdStr) {
+    this->writeError(res, 400, "Missing query parameter: mail_id");
+    return nullptr;
+  }
+
+  int64_t mailId = 0;
+  try {
+    mailId = static_cast<int64_t>(std::stoll(mailIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid mail_id parameter");
+    return nullptr;
+  }
+
+  const auto err = this->mailService->DeleteMail(mailId);
+  if (err) {
+    logger.Error("Mail delete failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  logger.Info("Mail deleted: id=" + std::to_string(mailId));
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Move
+// ────────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailMove(const crow::request& req,
+                                    crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailMoveHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("mail_id") || !jsonBody.contains("folder_id")) {
+    this->writeError(res, 400,
+                     "Missing fields: mail_id and folder_id required");
+    return nullptr;
+  }
+
+  const auto mailId = jsonBody["mail_id"].get<int64_t>();
+  const auto folderId = jsonBody["folder_id"].get<int64_t>();
+
+  err = this->mailService->MoveMail(mailId, folderId);
+  if (err) {
+    logger.Error("Mail move failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Mark Read
+// ───────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailMarkRead(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailMarkReadHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("mail_id")) {
+    this->writeError(res, 400, "Missing field: mail_id");
+    return nullptr;
+  }
+
+  const auto mailId = jsonBody["mail_id"].get<int64_t>();
+
+  err = this->mailService->MarkRead(mailId);
+  if (err) {
+    logger.Error("MarkRead failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Folders — Get
+// ───────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailGetFolders(const crow::request& req,
+                                          crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailFoldersHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id parameter");
+    return nullptr;
+  }
+
+  auto [folders, foldersErr] = this->mailService->GetFolders(userId);
+  if (foldersErr) {
+    logger.Error("GetFolders failed: " + foldersErr->What());
+    this->writeError(res, 500, foldersErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["folders"] = folders;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Folders — Create
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailCreateFolder(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailCreateFolderHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("user_id") || !jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing fields: user_id and name required");
+    return nullptr;
+  }
+
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+  const auto name = jsonBody["name"].get<std::string>();
+
+  auto [folderId, createErr] = this->mailService->CreateFolder(userId, name);
+  if (createErr) {
+    logger.Error("CreateFolder failed: " + createErr->What());
+    this->writeError(res, 500, createErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Folder created: id=" + std::to_string(folderId));
+  nlohmann::json response = nlohmann::json::object();
+  response["folder_id"] = folderId;
+  this->writeJson(res, 201, response);
+  return nullptr;
+}
+
+// ── Mail: Folders — Rename
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailRenameFolder(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailRenameFolderHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("folder_id") || !jsonBody.contains("new_name")) {
+    this->writeError(res, 400,
+                     "Missing fields: folder_id and new_name required");
+    return nullptr;
+  }
+
+  const auto folderId = jsonBody["folder_id"].get<int64_t>();
+  const auto newName = jsonBody["new_name"].get<std::string>();
+
+  err = this->mailService->RenameFolder(folderId, newName);
+  if (err) {
+    logger.Error("RenameFolder failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Mail: Folders — Delete
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMailDeleteFolder(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "MailDeleteFolderHandler");
+
+  if (!this->mailService) {
+    this->writeError(res, 503, "Mail service unavailable");
+    return nullptr;
+  }
+
+  const auto folderIdStr = req.url_params.get("folder_id");
+  if (!folderIdStr) {
+    this->writeError(res, 400, "Missing query parameter: folder_id");
+    return nullptr;
+  }
+
+  int64_t folderId = 0;
+  try {
+    folderId = static_cast<int64_t>(std::stoll(folderIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid folder_id parameter");
+    return nullptr;
+  }
+
+  const auto err = this->mailService->DeleteFolder(folderId);
+  if (err) {
+    logger.Error("DeleteFolder failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
   this->writeJson(res, 200, response);
   return nullptr;
 }

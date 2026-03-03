@@ -118,6 +118,9 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/services/profile_service/profile_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/mail_service.cpp 
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/external_mail_stub.cpp 
+
     # Protobuf / gRPC generated sources
     ${GENERATED_SOURCES}
 )
@@ -143,6 +146,7 @@ target_include_directories(server PRIVATE
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
     ${CMAKE_SOURCE_DIR}/server/web_core/profile_service
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service 
 
     # Crow (header-only)
     ${CMAKE_SOURCE_DIR}/extern/crow/include
