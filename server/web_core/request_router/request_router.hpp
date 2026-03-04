@@ -9,6 +9,7 @@
 #include <string>
 
 #include "auth_service.hpp"
+#include "file_manager_service.hpp"
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
 #include "services/profile_service/profile_service.hpp"
@@ -81,6 +82,56 @@ class RequestRouter {
   /// @brief DELETE /api/v1/mail/folders/delete?folder_id=N
   error HandleMailDeleteFolder(const crow::request& req, crow::response& res);
 
+  /// [Route Handlers — File Manager — User]
+
+  /// @brief POST /api/v1/files/upload  (multipart/form-data)
+  error HandleFileUpload(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/download?file_id=N&user_id=N
+  error HandleFileDownload(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/folders?user_id=N
+  error HandleFileFolders(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/contents?folder_id=N&user_id=N
+  error HandleFileContents(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/files/delete?file_id=N&user_id=N
+  error HandleFileDelete(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/rawdownload?path=<relpath>&user_id=N
+  error HandleRawFileDownload(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — File Manager — Admin]
+
+  /// @brief GET /admin
+  error HandleAdminServePanel(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/admin/login
+  error HandleAdminLogin(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/validate
+  error HandleAdminValidate(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/folders
+  error HandleAdminGetFolders(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/folders/contents?folder_id=N
+  error HandleAdminFolderContents(const crow::request& req,
+                                   crow::response& res);
+
+  /// @brief POST /api/v1/admin/folders/create
+  error HandleAdminCreateFolder(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/admin/folders/edit
+  error HandleAdminEditFolder(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/admin/folders/delete?folder_id=N
+  error HandleAdminDeleteFolder(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/employees
+  error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
+
   /// [Construction & Destruction]
 
 #pragma region RequestRouter::Construct
@@ -94,6 +145,7 @@ class RequestRouter {
   struct Config {
     std::string dbConfigPath;
     std::string grpcConfigPath;
+    std::string webConfigPath;
   };
 
   /// @brief Constructor — use Create()
@@ -134,6 +186,10 @@ class RequestRouter {
   messenger::MessengerServicePtr messengerService = nullptr;
   /// @brief Mail HTTP→gRPC bridge
   mailSvc::MailServicePtr mailService = nullptr;
+  /// @brief File manager HTTP→gRPC bridge
+  fileMgr::FileManagerServicePtr fileManagerService = nullptr;
+  /// @brief Absolute path to file storage root (read from web_config.json)
+  std::string storageRoot_;
 };
 
 }  // namespace webCore

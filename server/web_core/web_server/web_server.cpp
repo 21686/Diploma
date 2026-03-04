@@ -133,6 +133,117 @@ void WebServer::setupRoutes() {
         this->router_->HandleMailDeleteFolder(req, res);
         return res;
       });
+
+  // ── Admin Panel ───────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/admin")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminServePanel(req, res);
+        return res;
+      });
+
+  // ── File Manager — User ───────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/upload")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileUpload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/download")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileDownload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/rawdownload")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleRawFileDownload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/contents")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileContents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileDelete(req, res);
+        return res;
+      });
+
+  // ── File Manager — Admin ──────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/login")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminLogin(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/validate")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminValidate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/contents")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminFolderContents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/edit")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminEditFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminDeleteFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetEmployees(req, res);
+        return res;
+      });
 }
 
 // ── Start / Stop

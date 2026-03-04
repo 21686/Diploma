@@ -1,4 +1,5 @@
 {
     "messenger_grpc_address": "localhost:50502",
-    "mail_grpc_address": "localhost:50503"
+    "mail_grpc_address": "localhost:50503",
+    "file_manager_grpc_address": "localhost:50504"
 }

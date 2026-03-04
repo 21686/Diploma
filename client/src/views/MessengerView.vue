@@ -71,9 +71,16 @@
               </div>
               <div class="msg-bubble">
                 {{ msg.text_content }}
-                <div v-if="msg.attached_file_path" class="attach-chip">
-                  📄 {{ msg.attached_file_path }}
-                </div>
+                <a
+                  v-if="msg.attached_file_path"
+                  class="attach-chip attach-download"
+                  :href="`http://localhost:50501/api/v1/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
+                  :download="msg.attached_file_path.split('/').pop()"
+                  target="_blank"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  {{ msg.attached_file_path.split('/').pop() }}
+                </a>
               </div>
             </div>
           </div>
@@ -699,6 +706,15 @@ onUnmounted(() => {
 }
 
 .attach-chip { font-size: 0.8rem; margin-top: 4px; opacity: 0.85; }
+.attach-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent, #0284c7);
+  text-decoration: none;
+  cursor: pointer;
+}
+.attach-download:hover { opacity: 0.8; }
 
 /* ── Поле ввода ── */
 .chat-input-area {
