@@ -289,7 +289,6 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
 
 // ── Mail: Send
 // ────────────────────────────────────────────────────────────────────
-
 error RequestRouter::HandleMailSend(const crow::request& req,
                                     crow::response& res) {
   static auto logger = kvalog::CreateLogger("web", "MailSendHandler");
@@ -305,6 +304,23 @@ error RequestRouter::HandleMailSend(const crow::request& req,
     logger.Warning("Failed to parse JSON: " + err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
+  }
+
+  // Нормализуем вложения: клиент может прислать как массив ["f1","f2"],
+  // так и одиночную строку. Всегда сохраняем JSON-массив в attached_file.
+  if (jsonBody.contains("attached_files") &&
+      jsonBody["attached_files"].is_array()) {
+    // Несколько файлов: сериализуем массив в строку
+    jsonBody["attached_file"] = jsonBody["attached_files"].dump();
+  } else if (jsonBody.contains("attached_file") &&
+             jsonBody["attached_file"].is_string()) {
+    // Одиночный файл: оборачиваем в массив для единообразия
+    const auto single = jsonBody["attached_file"].get<std::string>();
+    if (!single.empty() && single.front() != '[') {
+      jsonBody["attached_file"] = nlohmann::json::array({single}).dump();
+    }
+  } else {
+    jsonBody["attached_file"] = "[]";
   }
 
   auto [mailId, sentAt, sendErr] = this->mailService->SendMail(jsonBody);

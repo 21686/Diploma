@@ -1,398 +1,423 @@
 <template>
-  <div class="app-layout">
+  <div class="page-layout">
+
+    <!-- Глобальный сайдбар -->
     <AppSidebar />
 
-    <div class="main-content">
-      <!-- Шапка -->
-      <div class="header">
-        <span class="header-title">Профиль</span>
-      </div>
+    <!-- Основная область профиля -->
+    <div class="profile-page">
 
-      <!-- Прокручиваемое содержимое -->
-      <div class="profile-scroll">
+      <!-- Шапка с кнопкой назад -->
+      <header class="profile-header">
+        <router-link to="/main" class="back-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2.2">
+            <line x1="19" y1="12" x2="5" y2="12"/>
+            <polyline points="12 19 5 12 12 5"/>
+          </svg>
+          На главную
+        </router-link>
+        <h1 class="profile-title">Профиль</h1>
+      </header>
+
+      <!-- Контент профиля -->
+      <div class="profile-content">
+
+        <!-- Карточка пользователя -->
         <div class="profile-card">
-
-          <!-- Аватар + инфо -->
-          <div class="profile-hero">
-            <div class="avatar">{{ profile.avatar || '👤' }}</div>
-            <div class="profile-info">
-              <div class="profile-name">{{ profile.fullName || (loading ? 'Загрузка...' : 'Не указано') }}</div>
-              <div class="profile-position">{{ profile.position || '—' }}</div>
-              <div class="profile-email">{{ profile.email || '—' }}</div>
+          <div class="avatar-wrap">
+            <div class="avatar">
+              {{ avatarLetters }}
             </div>
           </div>
 
-          <!-- Доступные папки -->
-          <div class="section">
-            <div class="section-header">Доступные папки</div>
-            <div class="section-body">
-              <ul class="folders-list">
-                <li v-if="loading" class="loading">Загрузка...</li>
-                <li v-else-if="profile.folders.length === 0">Нет доступных папок</li>
-                <li v-for="folder in profile.folders" :key="folder">
-                  <div class="folder-icon">📁</div>
-                  <span>{{ folder }}</span>
-                </li>
-              </ul>
-            </div>
+          <div class="user-info">
+            <div v-if="isLoading" class="loading-text">Загрузка...</div>
+            <template v-else>
+              <h2 class="user-name">{{ profile.full_name || session.userName || '—' }}</h2>
+              <p class="user-position">{{ profile.position || '' }}</p>
+              <p class="user-email">{{ profile.email || session.userEmail || '' }}</p>
+            </template>
           </div>
-
-          <!-- Настройки -->
-          <div class="section">
-            <div class="section-header">Настройки интерфейса</div>
-            <div class="section-body">
-
-              <!-- Тема -->
-              <div class="subsection-label">Тема оформления</div>
-              <div class="theme-options">
-                <label class="theme-option">
-                  <input type="radio" name="theme" value="light"
-                         :checked="session.theme === 'light'"
-                         @change="session.setTheme('light')" />
-                  <div class="theme-swatch swatch-light">☀️</div>
-                  <span class="theme-label">Светлая</span>
-                </label>
-                <label class="theme-option">
-                  <input type="radio" name="theme" value="dark"
-                         :checked="session.theme === 'dark'"
-                         @change="session.setTheme('dark')" />
-                  <div class="theme-swatch swatch-dark">🌙</div>
-                  <span class="theme-label">Тёмная</span>
-                </label>
-              </div>
-
-              <hr class="section-divider" />
-
-              <!-- Минималистичный режим -->
-              <div class="subsection-label">Производительность</div>
-              <div class="toggle-row">
-                <label class="switch">
-                  <input type="checkbox" :checked="session.minimal"
-                         @change="session.setMinimal($event.target.checked)" />
-                  <div class="switch-track">
-                    <div class="switch-thumb"></div>
-                  </div>
-                </label>
-                <div class="toggle-info">
-                  <div class="toggle-label">Минималистичный режим</div>
-                  <div class="toggle-desc">Отключает анимации, тени и декоративные элементы</div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
         </div>
+
+        <!-- Детали профиля -->
+        <div v-if="!isLoading && profile.full_name" class="info-section">
+          <h3 class="section-title">Информация</h3>
+          <div class="info-grid">
+            <div class="info-row" v-if="profile.full_name">
+              <span class="info-label">ФИО</span>
+              <span class="info-value">{{ profile.full_name }}</span>
+            </div>
+            <div class="info-row" v-if="profile.email">
+              <span class="info-label">Email</span>
+              <span class="info-value">{{ profile.email }}</span>
+            </div>
+            <div class="info-row" v-if="profile.position">
+              <span class="info-label">Должность</span>
+              <span class="info-value">{{ profile.position }}</span>
+            </div>
+            <div class="info-row" v-if="profile.status">
+              <span class="info-label">Статус</span>
+              <span class="info-value status-badge" :class="profile.status">
+                {{ profile.status }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Настройки внешнего вида -->
+        <div class="settings-section">
+          <h3 class="section-title">Внешний вид</h3>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">Тема</span>
+              <span class="setting-desc">Светлая или тёмная цветовая схема</span>
+            </div>
+            <div class="theme-toggle">
+              <button
+                class="theme-btn"
+                :class="{ active: session.theme === 'light' }"
+                @click="session.setTheme('light')"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                Светлая
+              </button>
+              <button
+                class="theme-btn"
+                :class="{ active: session.theme === 'dark' }"
+                @click="session.setTheme('dark')"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                Тёмная
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">Минималистичный режим</span>
+              <span class="setting-desc">Скрыть декоративные элементы</span>
+            </div>
+            <button
+              class="toggle-btn"
+              :class="{ on: session.minimal }"
+              @click="session.setMinimal(!session.minimal)"
+            >
+              <span class="toggle-knob" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Выход -->
+        <div class="danger-section">
+          <button class="logout-btn" @click="logout">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+            Выйти из аккаунта
+          </button>
+        </div>
+
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
+import AppSidebar from '../components/AppSidebar.vue'
 
-const session = useSessionStore()
 const router  = useRouter()
+const session = useSessionStore()
 
-const loading = ref(true)
-const profile = reactive({
-  avatar:   '',
-  fullName: '',
-  position: '',
-  email:    '',
-  folders:  [],
+const profile   = ref({})
+const isLoading = ref(true)
+
+const avatarLetters = computed(() => {
+  const name = profile.value.full_name || session.userName || ''
+  return name
+    .split(' ')
+    .slice(0, 2)
+    .map(w => w[0] || '')
+    .join('')
+    .toUpperCase() || '?'
 })
 
-onMounted(async () => {
-  if (!session.userId) {
-    router.push({ name: 'auth' })
-    return
-  }
-
+async function loadProfile() {
+  if (!session.userId) { isLoading.value = false; return }
   try {
-    const response = await fetch(
-      `http://localhost:50501/api/v1/profile?user_id=${session.userId}`,
-      { method: 'GET', headers: { Accept: 'application/json' } }
-    )
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-
-    const data = await response.json()
-
-    profile.avatar   = data.avatar    || '👤'
-    profile.fullName = data.full_name  || 'Не указано'
-    profile.position = data.position   || '—'
-    profile.email    = data.email      || '—'
-    profile.folders  = Array.isArray(data.folders_list) ? data.folders_list : []
-
-    if (data.full_name) {
-      session.setUserName(data.full_name)
-    }
+    const res = await fetch(`http://localhost:50501/api/v1/profile?user_id=${session.userId}`)
+    if (!res.ok) { throw new Error('Ошибка загрузки профиля') }
+    profile.value = await res.json()
   } catch (err) {
-    console.error('Ошибка загрузки профиля:', err)
-    profile.fullName = 'Ошибка загрузки'
+    console.error('[Profile]', err)
   } finally {
-    loading.value = false
+    isLoading.value = false
   }
-})
+}
+
+function logout() {
+  session.clearSession()
+  router.push({ name: 'auth' })
+}
+
+onMounted(loadProfile)
 </script>
 
 <style scoped>
-.app-layout {
-  height: 100vh;
+.page-layout {
   display: flex;
+  height: 100vh;
   overflow: hidden;
+  background: var(--bg);
 }
 
-.main-content {
+.profile-page {
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.header {
-  height: 60px;
-  background: var(--surface);
+/* Шапка */
+.profile-header {
   display: flex;
   align-items: center;
-  padding: 0 24px;
+  gap: 20px;
+  padding: 20px 32px 16px;
   border-bottom: 1px solid var(--border);
+  background: var(--surface);
   flex-shrink: 0;
-  transition: background var(--transition), border-color var(--transition);
 }
 
-.header-title {
-  font-size: 1rem;
-  font-weight: 600;
+.back-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition), background var(--transition);
+}
+.back-btn:hover {
+  color: var(--accent);
+  background: rgba(2,132,199,0.07);
 }
 
-.profile-scroll {
+.profile-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+}
+
+/* Контент */
+.profile-content {
   flex: 1;
   overflow-y: auto;
-  padding: 32px;
-}
-
-.profile-card {
-  max-width: 600px;
-  margin: 0 auto;
+  padding: 28px 32px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
+  max-width: 640px;
 }
 
-/* ── Блок аватара ── */
-.profile-hero {
+/* Карточка */
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 32px;
-  display: flex;
-  align-items: center;
-  gap: 24px;
   box-shadow: var(--shadow);
-  transition: background var(--transition);
 }
+
+.avatar-wrap { flex-shrink: 0; }
 
 .avatar {
-  width: 88px;
-  height: 88px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   background: var(--accent);
-  color: var(--accent-fg);
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 36px;
-  flex-shrink: 0;
-  box-shadow: 0 4px 16px var(--accent-glow);
-}
-
-.profile-info { flex: 1; }
-
-.profile-name {
-  font-size: 1.4rem;
+  font-size: 24px;
   font-weight: 700;
-  color: var(--text);
-  margin-bottom: 4px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 16px rgba(2,132,199,0.3);
 }
 
-.profile-position {
-  font-size: 0.9rem;
-  color: var(--accent);
-  font-weight: 500;
-  margin-bottom: 6px;
-}
+.user-info { flex: 1; }
+.loading-text { color: var(--text-muted); font-size: 14px; }
+.user-name { font-size: 20px; font-weight: 700; color: var(--text); margin: 0 0 4px; }
+.user-position { font-size: 14px; color: var(--accent); margin: 0 0 4px; font-weight: 500; }
+.user-email { font-size: 13px; color: var(--text-muted); margin: 0; }
 
-.profile-email { font-size: 0.875rem; color: var(--text-muted); }
-
-/* ── Секция ── */
-.section {
+/* Информация */
+.info-section,
+.settings-section,
+.danger-section {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  transition: background var(--transition), border-color var(--transition);
+  padding: 20px 24px;
 }
 
-.section-header {
-  padding: 16px 24px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
-  font-weight: 700;
+.section-title {
+  font-size: 13px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
+  margin: 0 0 16px;
 }
 
-.section-body { padding: 16px 24px; }
+.info-grid { display: flex; flex-direction: column; gap: 12px; }
 
-/* ── Папки ── */
-.folders-list {
+.info-row {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  list-style: none;
+  align-items: baseline;
+  gap: 16px;
 }
-
-.folders-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: var(--surface-alt);
-  border-radius: var(--radius-sm);
-  font-size: 0.875rem;
-  color: var(--text);
-  border: 1px solid var(--border);
-  transition: background var(--transition);
-}
-
-.folders-list li:hover { background: var(--border); }
-
-.folder-icon {
-  width: 28px;
-  height: 28px;
-  background: var(--accent-glow);
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
+.info-label {
+  width: 100px;
   flex-shrink: 0;
-}
-
-.folders-list li.loading { color: var(--text-muted); font-style: italic; }
-
-/* ── Тема ── */
-.subsection-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+  font-size: 13px;
   color: var(--text-muted);
-  margin-bottom: 12px;
+}
+.info-value {
+  font-size: 14px;
+  color: var(--text);
 }
 
-.theme-options { display: flex; gap: 14px; }
+.status-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.status-badge.работает {
+  background: rgba(22,163,74,0.12);
+  color: #16a34a;
+}
+.status-badge.уволен {
+  background: rgba(220,38,38,0.1);
+  color: var(--danger, #dc2626);
+}
 
-.theme-option {
-  cursor: pointer;
+/* Настройки */
+.setting-row {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
 }
+.setting-row:last-child { border-bottom: none; padding-bottom: 0; }
+.setting-row:first-of-type { padding-top: 0; }
 
-.theme-option input[type="radio"] { display: none; }
+.setting-info { display: flex; flex-direction: column; gap: 3px; }
+.setting-name { font-size: 14px; font-weight: 500; color: var(--text); }
+.setting-desc { font-size: 12px; color: var(--text-muted); }
 
-.theme-swatch {
-  width: 80px;
-  height: 56px;
-  border-radius: 10px;
-  border: 2px solid var(--border);
+.theme-toggle { display: flex; gap: 6px; }
+
+.theme-btn {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 22px;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: border-color var(--transition), transform var(--transition), box-shadow var(--transition);
+  font-family: inherit;
+  transition: all var(--transition);
 }
-
-.swatch-light { background: #f0f4f8; }
-.swatch-dark  { background: #0f172a; }
-
-.theme-option input:checked + .theme-swatch {
+.theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+.theme-btn.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-  transform: scale(1.06);
+  background: var(--accent);
+  color: #fff;
 }
 
-.theme-label { font-size: 0.8rem; color: var(--text-muted); }
-
-.section-divider {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 16px 0;
-}
-
-/* ── Toggle ── */
-.toggle-row { display: flex; align-items: center; gap: 14px; }
-
-.switch {
-  position: relative;
+/* Toggle switch */
+.toggle-btn {
   width: 44px;
   height: 24px;
+  border-radius: 12px;
+  border: none;
+  background: var(--border);
+  cursor: pointer;
+  position: relative;
+  transition: background var(--transition);
   flex-shrink: 0;
 }
+.toggle-btn.on { background: var(--accent); }
 
-.switch input { display: none; }
-
-.switch-track {
-  position: absolute;
-  inset: 0;
-  background: var(--border);
-  border-radius: 24px;
-  cursor: pointer;
-  transition: background var(--transition);
-}
-
-.switch input:checked ~ .switch-track { background: var(--accent); }
-
-.switch-thumb {
+.toggle-knob {
   position: absolute;
   top: 3px;
   left: 3px;
   width: 18px;
   height: 18px;
-  background: white;
   border-radius: 50%;
+  background: #fff;
   transition: transform var(--transition);
-  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
 }
+.toggle-btn.on .toggle-knob { transform: translateX(20px); }
 
-.switch input:checked ~ .switch-track .switch-thumb {
-  transform: translateX(20px);
-}
-
-.toggle-info { flex: 1; }
-
-.toggle-label {
-  font-size: 0.9rem;
+/* Выход */
+.logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 1.5px solid var(--danger, #dc2626);
+  border-radius: var(--radius-sm);
+  color: var(--danger, #dc2626);
+  padding: 9px 18px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  transition: all var(--transition);
 }
-
-.toggle-desc {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  margin-top: 2px;
+.logout-btn:hover {
+  background: rgba(220,38,38,0.08);
 }
 </style>

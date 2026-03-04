@@ -191,6 +191,9 @@ class MailServiceImpl final : public mail::mailService::Service {
   /// @brief Гарантирует наличие системных папок для пользователя
   error ensureSystemFolders(int32_t userId, pqxx::work& transaction);
 
+  /// @brief Возвращает folder_id системной папки по имени, 0 если не найдена
+  int64_t getSystemFolderId(int32_t userId, const std::string& folderName,
+                            pqxx::work& transaction);
   /// @brief Строка подключения к PostgreSQL
   std::string dbConnectionString;
 };
