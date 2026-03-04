@@ -403,11 +403,17 @@ function showToast(message, type = 'success') {
             class="mail-attachments"
           >
             <div class="attachments-label">Вложения:</div>
-            <span
+            <a
               v-for="(file, idx) in selectedMail.attached_files"
               :key="idx"
-              class="attachment-chip"
-            >{{ file }}</span>
+              class="attachment-chip attachment-download"
+              :href="`${apiBase}/files/rawdownload?path=${encodeURIComponent(file)}&user_id=${session.userId}`"
+              :download="file.split('/').pop()"
+              target="_blank"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              {{ file.split('/').pop() }}
+            </a>
           </div>
         </div>
 
@@ -838,6 +844,18 @@ function showToast(message, type = 'success') {
   border-radius: 20px;
   padding: 5px 14px;
   font-size: 0.8rem;
+}
+.attachment-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent, #0284c7);
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.attachment-download:hover {
+  opacity: 0.8;
 }
 
 /* ═══════════════════════════════════════════════════════════

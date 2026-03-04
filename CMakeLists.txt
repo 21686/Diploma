@@ -118,8 +118,9 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/services/profile_service/profile_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
-    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/mail_service.cpp 
-    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/external_mail_stub.cpp 
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/mail_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/external_mail_stub.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service/file_manager_service.cpp
 
     # Protobuf / gRPC generated sources
     ${GENERATED_SOURCES}
@@ -146,7 +147,8 @@ target_include_directories(server PRIVATE
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service
     ${CMAKE_SOURCE_DIR}/server/web_core/profile_service
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service
-    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service 
+    ${CMAKE_SOURCE_DIR}/server/web_core/mail_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service
 
     # Crow (header-only)
     ${CMAKE_SOURCE_DIR}/extern/crow/include
@@ -183,6 +185,15 @@ foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
         COMMENT "Copying ${CONFIG_FILE} to build directory"
     )
 endforeach()
+
+# Copy admin panel to build directory
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/admin"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/server/admin/index.html"
+        "$<TARGET_FILE_DIR:server>/admin/index.html"
+    COMMENT "Copying admin panel to build directory"
+)
 
 # =======================================================
 # Standalone gRPC messenger server (отключён — запускается из main.cpp)

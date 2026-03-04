@@ -196,6 +196,87 @@ CREATE TABLE IF NOT EXISTS Mail (
 CREATE INDEX IF NOT EXISTS idx_mail_sender_sent ON Mail(sender_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_mail_receiver ON Mail(receiver_id);
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- File Manager
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Table: Admins (file-server administrators)
+CREATE TABLE IF NOT EXISTS Admins (
+    admin_id   SERIAL PRIMARY KEY,
+    full_name  VARCHAR(255) NOT NULL,
+    email      VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Table: AdminSessions
+CREATE TABLE IF NOT EXISTS AdminSessions (
+    session_id  BIGSERIAL PRIMARY KEY,
+    admin_id    INT NOT NULL REFERENCES Admins(admin_id) ON DELETE CASCADE,
+    token       TEXT NOT NULL UNIQUE,
+    created_at  BIGINT NOT NULL,
+    expires_at  BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_adminsessions_token ON AdminSessions(token);
+CREATE INDEX IF NOT EXISTS idx_adminsessions_admin ON AdminSessions(admin_id);
+
+-- Table: FileServerFolders
+CREATE TABLE IF NOT EXISTS FileServerFolders (
+    folder_id            BIGSERIAL PRIMARY KEY,
+    parent_id            BIGINT REFERENCES FileServerFolders(folder_id) ON DELETE CASCADE,
+    name                 VARCHAR(255) NOT NULL,
+    fs_path              VARCHAR(1024) NOT NULL,
+    is_shared            BOOLEAN NOT NULL DEFAULT FALSE,
+    allowed_employee_ids JSONB NOT NULL DEFAULT '[]',
+    created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_fsfolders_parent   ON FileServerFolders(parent_id);
+CREATE INDEX IF NOT EXISTS idx_fsfolders_shared   ON FileServerFolders(is_shared);
+CREATE INDEX IF NOT EXISTS idx_fsfolders_allowed  ON FileServerFolders USING GIN (allowed_employee_ids);
+
+-- Table: FileServerFiles
+CREATE TABLE IF NOT EXISTS FileServerFiles (
+    file_id     BIGSERIAL PRIMARY KEY,
+    folder_id   BIGINT NOT NULL REFERENCES FileServerFolders(folder_id) ON DELETE CASCADE,
+    name        VARCHAR(255) NOT NULL,
+    fs_path     VARCHAR(1024) NOT NULL,
+    size_bytes  BIGINT NOT NULL DEFAULT 0,
+    uploaded_by INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    uploaded_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_fsfiles_folder ON FileServerFiles(folder_id);
+CREATE INDEX IF NOT EXISTS idx_fsfiles_uploader ON FileServerFiles(uploaded_by);
+
+-- Table: FileServerAuditLog
+CREATE TABLE IF NOT EXISTS FileServerAuditLog (
+    log_id      BIGSERIAL PRIMARY KEY,
+    employee_id INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    action      VARCHAR(64) NOT NULL,
+    file_id     BIGINT,
+    folder_id   BIGINT,
+    file_name   VARCHAR(255),
+    logged_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_fsaudit_employee ON FileServerAuditLog(employee_id);
+CREATE INDEX IF NOT EXISTS idx_fsaudit_logged   ON FileServerAuditLog(logged_at);
+
+-- Table: AdminAuditLog
+CREATE TABLE IF NOT EXISTS AdminAuditLog (
+    log_id    BIGSERIAL PRIMARY KEY,
+    admin_id  INT NOT NULL REFERENCES Admins(admin_id) ON DELETE RESTRICT,
+    action    VARCHAR(64) NOT NULL,
+    folder_id BIGINT,
+    details   TEXT,
+    logged_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_adminaudit_admin  ON AdminAuditLog(admin_id);
+CREATE INDEX IF NOT EXISTS idx_adminaudit_logged ON AdminAuditLog(logged_at);
+
 -- Grant privileges to 'admin' user on schema objects
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;

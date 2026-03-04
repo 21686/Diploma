@@ -1,5 +1,8 @@
 #include "request_router.hpp"
 
+#include <filesystem>
+#include <fstream>
+
 #include "config_loader.hpp"
 
 namespace webCore {
@@ -11,6 +14,7 @@ RequestRouterPtr RequestRouter::Create(const std::string& configDir) {
   const auto routerConfig = Config{
       .dbConfigPath = configDir + "/db_config.json",
       .grpcConfigPath = configDir + "/grpc_config.json",
+      .webConfigPath = configDir + "/web_config.json",
   };
   return std::make_shared<RequestRouter>(routerConfig);
 }
@@ -72,6 +76,37 @@ RequestRouter::RequestRouter(const Config& config) {
       logger.Error("Failed to create MailService: " + mailErr->What());
     } else {
       this->mailService = std::move(mailSvcInstance);
+    }
+  }
+
+  // Initialize file manager gRPC client
+  auto [fileMgrAddress, fileMgrAddrErr] =
+      grpcLoader.GetString("file_manager_grpc_address");
+  if (fileMgrAddrErr) {
+    logger.Error("Failed to read file_manager_grpc_address: " +
+                 fileMgrAddrErr->What());
+  } else {
+    auto [fileMgrSvc, fileMgrErr] =
+        fileMgr::FileManagerService::Create(fileMgrAddress);
+    if (fileMgrErr) {
+      logger.Error("Failed to create FileManagerService: " +
+                   fileMgrErr->What());
+    } else {
+      this->fileManagerService = std::move(fileMgrSvc);
+    }
+  }
+
+  // Load storage root from web config
+  auto [webLoader, webLoadErr] =
+      config::ConfigLoader::Load(config.webConfigPath);
+  if (webLoadErr) {
+    logger.Error("Failed to load web config: " + webLoadErr->What());
+  } else {
+    auto [storageRoot, storageRootErr] = webLoader.GetString("storage_root");
+    if (storageRootErr) {
+      logger.Error("Failed to read storage_root: " + storageRootErr->What());
+    } else {
+      this->storageRoot_ = storageRoot;
     }
   }
 }
@@ -665,6 +700,766 @@ error RequestRouter::HandleMailDeleteFolder(const crow::request& req,
 
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── File Manager: Folders (user)
+// ───────────────────────────────────────────────
+
+error RequestRouter::HandleFileFolders(const crow::request& req,
+                                       crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "FileFoldersHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id parameter");
+    return nullptr;
+  }
+
+  auto [folders, err] = this->fileManagerService->GetAccessibleFolders(userId);
+  if (err) {
+    logger.Error("GetAccessibleFolders failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["folders"] = folders;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── File Manager: Folder Contents (user)
+// ────────────────────────────────────────
+
+error RequestRouter::HandleFileContents(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "FileContentsHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto folderIdStr = req.url_params.get("folder_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!folderIdStr || !userIdStr) {
+    this->writeError(res, 400,
+                     "Missing query parameters: folder_id and user_id required");
+    return nullptr;
+  }
+
+  int64_t folderId = 0;
+  int32_t userId = 0;
+  try {
+    folderId = static_cast<int64_t>(std::stoll(folderIdStr));
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid query parameter");
+    return nullptr;
+  }
+
+  auto [contents, err] =
+      this->fileManagerService->GetFolderContents(folderId, userId);
+  if (err) {
+    logger.Error("GetFolderContents failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, contents);
+  return nullptr;
+}
+
+// ── File Manager: Upload (user)
+// ──────────────────────────────────────────────
+
+error RequestRouter::HandleFileUpload(const crow::request& req,
+                                      crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "FileUploadHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  if (this->storageRoot_.empty()) {
+    this->writeError(res, 503, "Storage root not configured");
+    return nullptr;
+  }
+
+  // Parse multipart form data
+  crow::multipart::message mp(req);
+
+  const auto folderIdPart = mp.get_part_by_name("folder_id");
+  const auto userIdPart = mp.get_part_by_name("user_id");
+  const auto filePart = mp.get_part_by_name("file");
+
+  if (folderIdPart.body.empty() || userIdPart.body.empty()) {
+    this->writeError(res, 400,
+                     "Multipart fields required: file, folder_id, user_id");
+    return nullptr;
+  }
+
+  int64_t folderId = 0;
+  int32_t userId = 0;
+  try {
+    folderId = static_cast<int64_t>(std::stoll(folderIdPart.body));
+    userId = static_cast<int32_t>(std::stoi(userIdPart.body));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid folder_id or user_id");
+    return nullptr;
+  }
+
+  // Extract original filename from Content-Disposition header
+  std::string fileName = "upload";
+  const auto cdHeaderIt = filePart.headers.find("Content-Disposition");
+  if (cdHeaderIt != filePart.headers.end()) {
+    const auto& cd = cdHeaderIt->second.value;
+    const auto fnPos = cd.find("filename=\"");
+    if (fnPos != std::string::npos) {
+      const auto start = fnPos + 10;
+      const auto end = cd.find('"', start);
+      if (end != std::string::npos) {
+        fileName = cd.substr(start, end - start);
+      }
+    }
+  }
+
+  // Compute unique relative path: {folderId}/{fileName}
+  std::string relPath = std::to_string(folderId) + "/" + fileName;
+  auto fullFsPath =
+      std::filesystem::path(this->storageRoot_) / relPath;
+  std::filesystem::create_directories(fullFsPath.parent_path());
+
+  // Resolve filename collision
+  if (std::filesystem::exists(fullFsPath)) {
+    const auto stem = fullFsPath.stem().string();
+    const auto ext = fullFsPath.extension().string();
+    for (int i = 1; std::filesystem::exists(fullFsPath); ++i) {
+      const auto newName = stem + "_" + std::to_string(i) + ext;
+      relPath = std::to_string(folderId) + "/" + newName;
+      fullFsPath = std::filesystem::path(this->storageRoot_) / relPath;
+    }
+  }
+
+  // Write file bytes to disk
+  std::ofstream outFile(fullFsPath, std::ios::binary);
+  if (!outFile.is_open()) {
+    logger.Error("Cannot write file: " + fullFsPath.string());
+    this->writeError(res, 500, "Failed to write file to storage");
+    return nullptr;
+  }
+  outFile.write(filePart.body.data(),
+                static_cast<std::streamsize>(filePart.body.size()));
+  outFile.close();
+
+  // Register in DB via gRPC
+  auto [fileId, regErr] = this->fileManagerService->RegisterUpload(
+      folderId, userId, fileName, relPath,
+      static_cast<int64_t>(filePart.body.size()));
+  if (regErr) {
+    std::filesystem::remove(fullFsPath);
+    logger.Error("RegisterUpload failed: " + regErr->What());
+    this->writeError(res, 500, regErr->What());
+    return nullptr;
+  }
+
+  logger.Info("File uploaded: " + fileName +
+              " by user_id=" + std::to_string(userId));
+  nlohmann::json regResp = nlohmann::json::object();
+  regResp["file_id"] = fileId;
+  regResp["fs_path"] = relPath;
+  regResp["name"]    = fileName;
+  this->writeJson(res, 201, regResp);
+  return nullptr;
+}
+
+// ── File Manager: Download (user)
+// ────────────────────────────────────────────
+
+error RequestRouter::HandleFileDownload(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "FileDownloadHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto fileIdStr = req.url_params.get("file_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!fileIdStr || !userIdStr) {
+    this->writeError(res, 400,
+                     "Missing query parameters: file_id and user_id required");
+    return nullptr;
+  }
+
+  int64_t fileId = 0;
+  int32_t userId = 0;
+  try {
+    fileId = static_cast<int64_t>(std::stoll(fileIdStr));
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  auto [fileInfo, err] = this->fileManagerService->GetFileInfo(fileId, userId);
+  if (err) {
+    logger.Error("GetFileInfo failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+
+  const auto fsPath =
+      std::filesystem::path(this->storageRoot_) /
+      fileInfo["fs_path"].get<std::string>();
+
+  std::ifstream inFile(fsPath, std::ios::binary | std::ios::ate);
+  if (!inFile.is_open()) {
+    logger.Error("File not found on disk: " + fsPath.string());
+    this->writeError(res, 404, "File not found");
+    return nullptr;
+  }
+
+  const auto size = static_cast<std::streamsize>(inFile.tellg());
+  inFile.seekg(0, std::ios::beg);
+  std::string content(static_cast<size_t>(size), '\0');
+  inFile.read(content.data(), size);
+  inFile.close();
+
+  const auto fileName = fileInfo["file_name"].get<std::string>();
+  res.code = 200;
+  res.set_header("Content-Type", "application/octet-stream");
+  res.set_header("Content-Disposition",
+                 "attachment; filename=\"" + fileName + "\"");
+  res.body = std::move(content);
+  return nullptr;
+}
+
+// ── File Manager: Raw Download (chat/mail attachments)
+// ───────────────────────────────
+
+error RequestRouter::HandleRawFileDownload(const crow::request& req,
+                                           crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "RawFileDownloadHandler");
+
+  if (this->storageRoot_.empty()) {
+    this->writeError(res, 503, "Storage root not configured");
+    return nullptr;
+  }
+
+  const auto relPathStr = req.url_params.get("path");
+  if (!relPathStr) {
+    this->writeError(res, 400, "Missing query parameter: path");
+    return nullptr;
+  }
+
+  // Sanitize: forbid path traversal
+  const std::string relPath(relPathStr);
+  if (relPath.find("..") != std::string::npos) {
+    this->writeError(res, 400, "Invalid path");
+    return nullptr;
+  }
+
+  const auto fsPath =
+      std::filesystem::path(this->storageRoot_) / relPath;
+
+  std::ifstream inFile(fsPath, std::ios::binary | std::ios::ate);
+  if (!inFile.is_open()) {
+    logger.Warning("Raw download: file not found: " + fsPath.string());
+    this->writeError(res, 404, "File not found");
+    return nullptr;
+  }
+
+  const auto size = static_cast<std::streamsize>(inFile.tellg());
+  inFile.seekg(0, std::ios::beg);
+  std::string content(static_cast<size_t>(size), '\0');
+  inFile.read(content.data(), size);
+  inFile.close();
+
+  const auto fileName = fsPath.filename().string();
+  res.code = 200;
+  res.set_header("Content-Type", "application/octet-stream");
+  res.set_header("Content-Disposition",
+                 "attachment; filename=\"" + fileName + "\"");
+  res.body = std::move(content);
+  return nullptr;
+}
+
+// ── File Manager: Delete (user)
+// ──────────────────────────────────────────────
+
+error RequestRouter::HandleFileDelete(const crow::request& req,
+                                      crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "FileDeleteHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto fileIdStr = req.url_params.get("file_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!fileIdStr || !userIdStr) {
+    this->writeError(res, 400,
+                     "Missing query parameters: file_id and user_id required");
+    return nullptr;
+  }
+
+  int64_t fileId = 0;
+  int32_t userId = 0;
+  try {
+    fileId = static_cast<int64_t>(std::stoll(fileIdStr));
+    userId = static_cast<int32_t>(std::stoi(userIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  // Get file info to find fs_path before deleting the DB record
+  auto [fileInfo, infoErr] =
+      this->fileManagerService->GetFileInfo(fileId, userId);
+  if (infoErr) {
+    logger.Error("GetFileInfo failed: " + infoErr->What());
+    this->writeError(res, 403, infoErr->What());
+    return nullptr;
+  }
+
+  const auto err = this->fileManagerService->DeleteFile(fileId, userId);
+  if (err) {
+    logger.Error("DeleteFile failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  // Remove file from disk
+  const auto fsPath =
+      std::filesystem::path(this->storageRoot_) /
+      fileInfo["fs_path"].get<std::string>();
+  std::error_code ec;
+  std::filesystem::remove(fsPath, ec);
+
+  logger.Info("File deleted: id=" + std::to_string(fileId));
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Serve Panel
+// ───────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
+                                           crow::response& res) {
+  // Admin panel HTML is copied next to the binary at admin/index.html
+  const auto htmlPath =
+      std::filesystem::path("admin") / "index.html";
+
+  std::ifstream inFile(htmlPath);
+  if (!inFile.is_open()) {
+    res.code = 404;
+    res.body = "Admin panel not found";
+    return nullptr;
+  }
+
+  const std::string content{std::istreambuf_iterator<char>(inFile),
+                             std::istreambuf_iterator<char>()};
+  res.code = 200;
+  res.set_header("Content-Type", "text/html; charset=utf-8");
+  res.body = content;
+  return nullptr;
+}
+
+// ── Admin: Login
+// ─────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminLogin(const crow::request& req,
+                                      crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminLoginHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("email") || !jsonBody.contains("password")) {
+    this->writeError(res, 400, "Missing fields: email and password required");
+    return nullptr;
+  }
+
+  const auto email = jsonBody["email"].get<std::string>();
+  const auto password = jsonBody["password"].get<std::string>();
+
+  auto [loginResp, loginErr] =
+      this->fileManagerService->AdminLogin(email, password);
+  if (loginErr) {
+    logger.Warning("Admin login failed for: " + email);
+    this->writeError(res, 401, loginErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Admin login success: " + email);
+  this->writeJson(res, 200, loginResp);
+  return nullptr;
+}
+
+// ── Admin: Validate Token
+// ────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminValidate(const crow::request& req,
+                                         crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.empty() || authHeader.substr(0, 7) != "Bearer ") {
+    this->writeError(res, 401, "Missing or invalid Authorization header");
+    return nullptr;
+  }
+
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["valid"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Get All Folders
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetFolders(const crow::request& req,
+                                           crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminFoldersHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  auto [folders, err] = this->fileManagerService->GetAllFolders();
+  if (err) {
+    logger.Error("GetAllFolders failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["folders"] = folders;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Folder Contents
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminFolderContents(const crow::request& req,
+                                               crow::response& res) {
+  static auto logger =
+      kvalog::CreateLogger("web", "AdminFolderContentsHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfoFolderContents, tokenErrFolderContents] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErrFolderContents) {
+    this->writeError(res, 401, tokenErrFolderContents->What());
+    return nullptr;
+  }
+
+  const auto folderIdStr = req.url_params.get("folder_id");
+  if (!folderIdStr) {
+    this->writeError(res, 400, "Missing query parameter: folder_id");
+    return nullptr;
+  }
+
+  int64_t folderId = 0;
+  try {
+    folderId = static_cast<int64_t>(std::stoll(folderIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid folder_id");
+    return nullptr;
+  }
+
+  // Use GetFolderContents with admin sentinel (userId=-1 bypasses access check)
+  auto [contents, err] =
+      this->fileManagerService->GetFolderContents(folderId, -1);
+  if (err) {
+    logger.Error("GetFolderContents failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, contents);
+  return nullptr;
+}
+
+// ── Admin: Create Folder
+// ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminCreateFolder(const crow::request& req,
+                                             crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminCreateFolderHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfoCreate, tokenErrCreate] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErrCreate) {
+    this->writeError(res, 401, tokenErrCreate->What());
+    return nullptr;
+  }
+  const auto adminIdCreate = adminInfoCreate["admin_id"].get<int32_t>();
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing field: name");
+    return nullptr;
+  }
+
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto parentId = jsonBody.value("parent_id", int64_t{0});
+  const auto isShared = jsonBody.value("is_shared", false);
+  std::vector<int32_t> allowedIds;
+  if (jsonBody.contains("allowed_employee_ids") &&
+      jsonBody["allowed_employee_ids"].is_array()) {
+    for (const auto& id : jsonBody["allowed_employee_ids"]) {
+      allowedIds.push_back(id.get<int32_t>());
+    }
+  }
+
+  auto [folder, createErr] = this->fileManagerService->CreateFolder(
+      name, parentId, allowedIds, isShared, adminIdCreate);
+  if (createErr) {
+    logger.Error("CreateFolder failed: " + createErr->What());
+    this->writeError(res, 500, createErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Admin created folder: " + name);
+  this->writeJson(res, 201, folder);
+  return nullptr;
+}
+
+// ── Admin: Edit Folder
+// ───────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminEditFolder(const crow::request& req,
+                                           crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminEditFolderHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfoEdit, tokenErrEdit] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErrEdit) {
+    this->writeError(res, 401, tokenErrEdit->What());
+    return nullptr;
+  }
+  const auto adminIdEdit = adminInfoEdit["admin_id"].get<int32_t>();
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("folder_id") || !jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing fields: folder_id and name required");
+    return nullptr;
+  }
+
+  const auto folderId = jsonBody["folder_id"].get<int64_t>();
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto isShared = jsonBody.value("is_shared", false);
+  std::vector<int32_t> allowedIds;
+  if (jsonBody.contains("allowed_employee_ids") &&
+      jsonBody["allowed_employee_ids"].is_array()) {
+    for (const auto& id : jsonBody["allowed_employee_ids"]) {
+      allowedIds.push_back(id.get<int32_t>());
+    }
+  }
+
+  auto [folder, editErr] = this->fileManagerService->EditFolder(
+      folderId, name, allowedIds, isShared, adminIdEdit);
+  if (editErr) {
+    logger.Error("EditFolder failed: " + editErr->What());
+    this->writeError(res, 500, editErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Admin edited folder: id=" + std::to_string(folderId));
+  this->writeJson(res, 200, folder);
+  return nullptr;
+}
+
+// ── Admin: Delete Folder
+// ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminDeleteFolder(const crow::request& req,
+                                             crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminDeleteFolderHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfoDel, tokenErrDel] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErrDel) {
+    this->writeError(res, 401, tokenErrDel->What());
+    return nullptr;
+  }
+  const auto adminIdDel = adminInfoDel["admin_id"].get<int32_t>();
+
+  const auto folderIdStr = req.url_params.get("folder_id");
+  if (!folderIdStr) {
+    this->writeError(res, 400, "Missing query parameter: folder_id");
+    return nullptr;
+  }
+
+  int64_t folderId = 0;
+  try {
+    folderId = static_cast<int64_t>(std::stoll(folderIdStr));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid folder_id");
+    return nullptr;
+  }
+
+  const auto err = this->fileManagerService->DeleteFolder(folderId, adminIdDel);
+  if (err) {
+    logger.Error("DeleteFolder failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  logger.Info("Admin deleted folder: id=" + std::to_string(folderId));
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Get Employees
+// ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
+                                             crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminEmployeesHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfoEmp, tokenErrEmp] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErrEmp) {
+    this->writeError(res, 401, tokenErrEmp->What());
+    return nullptr;
+  }
+
+  auto [employees, err] = this->fileManagerService->GetEmployees();
+  if (err) {
+    logger.Error("GetEmployees failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["employees"] = employees;
   this->writeJson(res, 200, response);
   return nullptr;
 }

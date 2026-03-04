@@ -60,7 +60,7 @@ const navItems = [
     { to: '/main',      name: 'main',      title: 'Главная'    },
     { to: '/mail',      name: 'mail',      title: 'Почта'      },
     { to: '/messenger', name: 'messenger', title: 'Мессенджер' },
-    { to: '#',          name: 'files',     title: 'Файлы'      },
+    { to: '/files',     name: 'files',     title: 'Файлы'      },
 ]
 </script>
 

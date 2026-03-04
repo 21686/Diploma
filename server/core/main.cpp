@@ -4,6 +4,7 @@
 
 #include "config_loader.hpp"
 #include "errors/errors.hpp"
+#include "file_manager_service.hpp"
 #include "installation/sql_generator.hpp"
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
@@ -22,6 +23,7 @@ inline constexpr auto webServerPort = uint16_t{50501};
 inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
 inline constexpr auto messengerWorkerThreads = 2;
 inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
+inline constexpr auto fileManagerGrpcAddress = "0.0.0.0:50504";
 
 }  // namespace policy
 
@@ -54,26 +56,43 @@ std::tuple<std::string, error> readDbConnectionString(
   return {connectionString, nullptr};
 }
 
+// ── Чтение корня хранилища из web_config.json
+// ────────────────────────────────────────────
+
+std::string readStorageRoot(const std::string& configDir) {
+  auto [loader, loadErr] =
+      config::ConfigLoader::Load(std::string(configDir) + "/web_config.json");
+  if (loadErr) {
+    return "/var/lib/pulse/storage";
+  }
+  auto [root, rootErr] = loader.GetString("storage_root");
+  if (rootErr) {
+    return "/var/lib/pulse/storage";
+  }
+  return root;
+}
+
 // ── StartServers
 // ─────────────────────────────────────────────────────────────────
 
 ///
 /// @brief
-/// Запускает два рабочих потока и управляющий поток.
-///
-///   Основной поток  → server::Run()                     (ожидает
-///   SIGINT/SIGTERM) Рабочий 1       → webCore::WebServer                (HTTP
-///   :50501) Рабочий 2       → messenger::AsyncMessengerServer   (gRPC  :50502,
-///   async CQ)
+/// Запускает рабочие потоки:
+///   Рабочий 1 → webCore::WebServer             (HTTP  :50501)
+///   Рабочий 2 → messenger::AsyncMessengerServer (gRPC  :50502, async CQ)
+///   Рабочий 3 → mailSvc::RunMailServer          (gRPC  :50503, sync)
+///   Рабочий 4 → fileMgr::RunFileManagerServer   (gRPC  :50504, sync)
 ///
 error StartServers() {
   // Читаем строку подключения к БД один раз
   auto [dbConnectionString, dbErr] = readDbConnectionString(policy::configDir);
   if (dbErr) {
     std::println("[WARN] {}", dbErr->What());
-    std::println("[WARN] Messenger gRPC server will not have DB access.");
-    // Не прерываем запуск — веб-сервер может работать без gRPC
+    std::println("[WARN] gRPC servers will not have DB access.");
   }
+
+  const auto storageRoot = readStorageRoot(policy::configDir);
+  std::println("[INFO] File storage root: {}", storageRoot);
 
   // ── Рабочий 1: HTTP веб-сервер ─────────────────────────────────────────
 
@@ -88,7 +107,6 @@ error StartServers() {
       return;
     }
 
-    // Ждём сигнала завершения
     while (!server::IsShutdownRequested()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
@@ -112,6 +130,7 @@ error StartServers() {
 
   std::println("[INFO] Messenger gRPC server starting on {}",
                policy::messengerGrpcAddress);
+
   // ── Рабочий 3: синхронный gRPC-сервер почты ──────────────────────────
 
   auto mailThread = std::thread([dbConnectionString]() {
@@ -127,6 +146,22 @@ error StartServers() {
   std::println("[INFO] Mail gRPC server starting on {}",
                policy::mailGrpcAddress);
 
+  // ── Рабочий 4: синхронный gRPC-сервер файлового менеджера ────────────
+
+  auto fileManagerThread = std::thread([dbConnectionString, storageRoot]() {
+    const auto err = fileMgr::RunFileManagerServer(
+        policy::fileManagerGrpcAddress, dbConnectionString, storageRoot,
+        server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] File manager gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] File manager gRPC server starting on {}",
+               policy::fileManagerGrpcAddress);
+
   // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
 
   const auto err = server::Run();
@@ -140,6 +175,9 @@ error StartServers() {
   if (mailThread.joinable()) {
     mailThread.join();
   }
+  if (fileManagerThread.joinable()) {
+    fileManagerThread.join();
+  }
 
   return err;
 }
@@ -151,7 +189,7 @@ void Menu() {
   while (true) {
     std::println("\n=== Corporate Messenger — Control Panel ===");
     std::println("1. Install  (generate database schema)");
-    std::println("2. Start    (web :{} + messenger gRPC :50502)",
+    std::println("2. Start    (web :{} + messenger :50502 + mail :50503 + files :50504)",
                  policy::webServerPort);
     std::println("3. Shutdown (stop all services)");
     std::println("4. Exit");

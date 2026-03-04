@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package fileManager;
+
+// ── Common ───────────────────────────────────────────────────────────────────
+
+message EmptyRequest {}
+
+message StatusResponse {
+    bool   ok    = 1;
+    string error = 2;
+}
+
+// ── Domain models ────────────────────────────────────────────────────────────
+
+message FolderInfo {
+    int64           folder_id            = 1;
+    string          name                 = 2;
+    int64           parent_id            = 3;
+    string          fs_path              = 4;
+    repeated int32  allowed_employee_ids = 5;
+    bool            is_shared            = 6;
+}
+
+message FileInfo {
+    int64  file_id     = 1;
+    int64  folder_id   = 2;
+    string name        = 3;
+    string fs_path     = 4;
+    int64  size_bytes  = 5;
+    int32  uploaded_by = 6;
+    int64  uploaded_at = 7;
+}
+
+message EmployeeInfo {
+    int32  employee_id = 1;
+    string full_name   = 2;
+}
+
+// ── User request/response messages ──────────────────────────────────────────
+
+message GetFoldersRequest {
+    int32 user_id = 1;
+}
+
+message GetFolderContentsRequest {
+    int64 folder_id = 1;
+    int32 user_id   = 2;
+}
+
+message RegisterUploadRequest {
+    int64  folder_id  = 1;
+    int32  user_id    = 2;
+    string file_name  = 3;
+    string fs_path    = 4;
+    int64  size_bytes = 5;
+}
+
+message GetFileInfoRequest {
+    int64 file_id = 1;
+    int32 user_id = 2;
+}
+
+message DeleteFileRequest {
+    int64 file_id = 1;
+    int32 user_id = 2;
+}
+
+message LogActionRequest {
+    int32  employee_id = 1;
+    string action      = 2;
+    int64  file_id     = 3;
+    int64  folder_id   = 4;
+    string file_name   = 5;
+}
+
+// ── Admin request/response messages ─────────────────────────────────────────
+
+message AdminLoginRequest {
+    string email         = 1;
+    string password_hash = 2;
+}
+
+message ValidateTokenRequest {
+    string token = 1;
+}
+
+message CreateFolderRequest {
+    string         name                 = 1;
+    int64          parent_id            = 2;
+    repeated int32 allowed_employee_ids = 3;
+    bool           is_shared            = 4;
+    int32          admin_id             = 5;
+}
+
+message EditFolderRequest {
+    int64          folder_id            = 1;
+    string         new_name             = 2;
+    repeated int32 allowed_employee_ids = 3;
+    bool           is_shared            = 4;
+    int32          admin_id             = 5;
+}
+
+message DeleteFolderRequest {
+    int64 folder_id = 1;
+    int32 admin_id  = 2;
+}
+
+// ── Response messages ────────────────────────────────────────────────────────
+
+message FolderList {
+    repeated FolderInfo folders = 1;
+    string              error   = 2;
+}
+
+message FolderContents {
+    repeated FolderInfo subfolders = 1;
+    repeated FileInfo   files      = 2;
+    string              error      = 3;
+}
+
+message RegisterUploadResponse {
+    int64  file_id = 1;
+    string error   = 2;
+}
+
+message FileDownloadInfo {
+    string fs_path    = 1;
+    string file_name  = 2;
+    int64  size_bytes = 3;
+    string error      = 4;
+}
+
+message AdminLoginResponse {
+    int32  admin_id  = 1;
+    string full_name = 2;
+    string token     = 3;
+    string error     = 4;
+}
+
+message FolderResponse {
+    FolderInfo folder = 1;
+    string     error  = 2;
+}
+
+message EmployeeList {
+    repeated EmployeeInfo employees = 1;
+    string                error     = 2;
+}
+
+// ── Service ──────────────────────────────────────────────────────────────────
+
+service FileManagerService {
+
+    // ── User operations ─────────────────────────────────────────────────────
+
+    /// Returns folders accessible to the given user
+    rpc GetAccessibleFolders (GetFoldersRequest)        returns (FolderList);
+
+    /// Returns subfolders and files inside a folder (if user has access)
+    rpc GetFolderContents    (GetFolderContentsRequest) returns (FolderContents);
+
+    /// Registers a file that was already written to disk
+    rpc RegisterUpload       (RegisterUploadRequest)    returns (RegisterUploadResponse);
+
+    /// Returns file metadata (fs_path) for download; validates access
+    rpc GetFileInfo          (GetFileInfoRequest)       returns (FileDownloadInfo);
+
+    /// Deletes a file from DB and disk
+    rpc DeleteFile           (DeleteFileRequest)        returns (StatusResponse);
+
+    /// Appends an entry to FileServerAuditLog
+    rpc LogAction            (LogActionRequest)         returns (StatusResponse);
+
+    // ── Admin operations ─────────────────────────────────────────────────────
+
+    /// Admin login; returns session token valid 8 hours
+    rpc AdminLogin           (AdminLoginRequest)        returns (AdminLoginResponse);
+
+    /// Validates admin session token
+    rpc ValidateAdminToken   (ValidateTokenRequest)     returns (AdminLoginResponse);
+
+    /// Returns all folders (for admin tree view)
+    rpc GetAllFolders        (EmptyRequest)             returns (FolderList);
+
+    /// Creates a new folder; logs to AdminAuditLog
+    rpc CreateFolder         (CreateFolderRequest)      returns (FolderResponse);
+
+    /// Edits folder name and/or access list; logs to AdminAuditLog
+    rpc EditFolder           (EditFolderRequest)        returns (FolderResponse);
+
+    /// Deletes folder and all its contents; logs to AdminAuditLog
+    rpc DeleteFolder         (DeleteFolderRequest)      returns (StatusResponse);
+
+    /// Returns list of active employees (for access control UI)
+    rpc GetEmployees         (EmptyRequest)             returns (EmployeeList);
+}

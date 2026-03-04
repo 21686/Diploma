@@ -33,6 +33,11 @@ const routes = [
         component: () => import('../views/ProfileView.vue'),
     },
     {
+        path: '/files',
+        name: 'files',
+        component: () => import('../views/FileView.vue'),
+    },
+    {
         path: '/:pathMatch(.*)*',
         redirect: '/auth',
     },
