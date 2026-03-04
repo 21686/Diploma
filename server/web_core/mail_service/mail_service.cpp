@@ -2,9 +2,9 @@
 
 namespace mailSvc {
 
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 // MailService — gRPC-клиент
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 
 std::tuple<MailServicePtr, error> MailService::Create(
     const std::string& grpcAddress) {
@@ -25,7 +25,7 @@ MailService::MailService(const Config& config)
 
 MailService::~MailService() = default;
 
-// ── Приватные хелперы ────────────────────────────────────────────────────────
+// ── Приватные хелперы ────────────────────────────────────────────────
 
 error MailService::validateSendPayload(const nlohmann::json& body) {
   if (!body.contains("sender_id") || !body["sender_id"].is_number_integer()) {
@@ -58,6 +58,8 @@ error MailService::buildProtoMessage(const nlohmann::json& body,
   if (body.contains("body") && body["body"].is_string()) {
     outMsg.set_body(body["body"].get<std::string>());
   }
+  // attached_file содержит JSON-массив имён файлов, сериализованный в строку.
+  // Нормализация (array → string) выполнена в request_router до вызова gRPC.
   if (body.contains("attached_file") && body["attached_file"].is_string()) {
     outMsg.set_attached_file(body["attached_file"].get<std::string>());
   }
@@ -74,10 +76,27 @@ nlohmann::json MailService::protoMailToJson(const mail::MailMessage& msg) {
   entry["receiver_email"] = msg.receiver_email();
   entry["subject"] = msg.subject();
   entry["body"] = msg.body();
-  entry["attached_file"] = msg.attached_file();
   entry["folder_id"] = msg.folder_id();
   entry["sent_at"] = msg.sent_at();
   entry["is_read"] = msg.is_read();
+
+  // Десериализуем attached_file: если это JSON-массив — раскрываем,
+  // если одиночная строка — оборачиваем. Клиент всегда получает массив.
+  const auto& rawFile = msg.attached_file();
+  if (!rawFile.empty() && rawFile.front() == '[') {
+    try {
+      entry["attached_files"] = nlohmann::json::parse(rawFile);
+    } catch (...) {
+      entry["attached_files"] = nlohmann::json::array({rawFile});
+    }
+  } else if (!rawFile.empty()) {
+    entry["attached_files"] = nlohmann::json::array({rawFile});
+  } else {
+    entry["attached_files"] = nlohmann::json::array();
+  }
+  // Оставляем старое поле для обратной совместимости
+  entry["attached_file"] = rawFile;
+
   return entry;
 }
 
@@ -90,24 +109,21 @@ nlohmann::json MailService::protoFolderToJson(const mail::MailFolder& folder) {
   return entry;
 }
 
-// ── Публичный API ────────────────────────────────────────────────────────────
+// ── Публичный API ────────────────────────────────────────────────────
 
 std::tuple<int64_t, int64_t, error> MailService::SendMail(
     const nlohmann::json& body) {
-  // Валидируем входные данные
   auto err = this->validateSendPayload(body);
   if (err) {
     return {0, 0, err};
   }
 
-  // Строим protobuf-сообщение
   mail::MailMessage protoMsg;
   err = this->buildProtoMessage(body, protoMsg);
   if (err) {
     return {0, 0, err};
   }
 
-  // Выполняем gRPC-вызов
   mail::SendMailRequest request;
   *request.mutable_mail() = protoMsg;
 
@@ -260,64 +276,94 @@ error MailService::DeleteFolder(int64_t folderId) {
   return nullptr;
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 // MailServiceImpl — серверная реализация
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 
 MailServiceImpl::MailServiceImpl(std::string dbConnectionString)
     : dbConnectionString(std::move(dbConnectionString)) {}
 
-// ── Вспомогательный метод ────────────────────────────────────────────────────
+// ── Константы системных папок ────────────────────────────────────────
 
 namespace {
 
-// Названия системных папок
 constexpr auto systemFolderInbox = "Все письма";
 constexpr auto systemFolderSpam = "Спам";
+constexpr auto systemFolderSent = "Отправленные";  // ← новая папка
+
+// Теперь три системные папки
+constexpr int32_t expectedSystemFolderCount = 3;
 
 }  // namespace
 
+// ── ensureSystemFolders ──────────────────────────────────────────────
+
 error MailServiceImpl::ensureSystemFolders(int32_t userId,
                                            pqxx::work& transaction) {
-  // Проверяем наличие системных папок
   const auto checkQuery = "SELECT COUNT(*) FROM MailFolders WHERE user_id = " +
                           transaction.quote(userId) + " AND is_system = TRUE";
 
   const auto result = transaction.exec(checkQuery);
   const auto count = result[0][0].as<int64_t>();
 
-  if (count >= 2) {
+  if (count >= expectedSystemFolderCount) {
     return nullptr;
   }
 
-  // Создаём папку "Все письма" если отсутствует
+  // Создаём "Все письма" если отсутствует
   transaction.exec(
       "INSERT INTO MailFolders (user_id, name, is_system) "
       "SELECT " +
       transaction.quote(userId) + ", " + transaction.quote(systemFolderInbox) +
       ", TRUE "
       "WHERE NOT EXISTS ("
-      "  SELECT 1 FROM MailFolders "
-      "  WHERE user_id = " +
+      "  SELECT 1 FROM MailFolders WHERE user_id = " +
       transaction.quote(userId) +
       "  AND name = " + transaction.quote(systemFolderInbox) + ")");
 
-  // Создаём папку "Спам" если отсутствует
+  // Создаём "Спам" если отсутствует
   transaction.exec(
       "INSERT INTO MailFolders (user_id, name, is_system) "
       "SELECT " +
       transaction.quote(userId) + ", " + transaction.quote(systemFolderSpam) +
       ", TRUE "
       "WHERE NOT EXISTS ("
-      "  SELECT 1 FROM MailFolders "
-      "  WHERE user_id = " +
+      "  SELECT 1 FROM MailFolders WHERE user_id = " +
       transaction.quote(userId) +
       "  AND name = " + transaction.quote(systemFolderSpam) + ")");
+
+  // Создаём "Отправленные" если отсутствует
+  transaction.exec(
+      "INSERT INTO MailFolders (user_id, name, is_system) "
+      "SELECT " +
+      transaction.quote(userId) + ", " + transaction.quote(systemFolderSent) +
+      ", TRUE "
+      "WHERE NOT EXISTS ("
+      "  SELECT 1 FROM MailFolders WHERE user_id = " +
+      transaction.quote(userId) +
+      "  AND name = " + transaction.quote(systemFolderSent) + ")");
 
   return nullptr;
 }
 
-// ── SendMail ─────────────────────────────────────────────────────────────────
+// ── getSystemFolderId ────────────────────────────────────────────────
+
+int64_t MailServiceImpl::getSystemFolderId(int32_t userId,
+                                           const std::string& folderName,
+                                           pqxx::work& transaction) {
+  const auto result = transaction.exec(
+      "SELECT folder_id FROM MailFolders "
+      "WHERE user_id = " +
+      transaction.quote(userId) + " AND name = " +
+      transaction.quote(folderName) + " AND is_system = TRUE LIMIT 1");
+
+  if (result.empty()) {
+    return 0;
+  }
+  return result[0]["folder_id"].as<int64_t>();
+}
+
+// ── SendMail ─────────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
                                        const mail::SendMailRequest* request,
@@ -331,40 +377,55 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
                         "receiver_email must not be empty");
   }
 
-  // Определяем: внутренний или внешний получатель
-  const auto isExternalReceiver = (msg.receiver_id() == 0);
-
   try {
     pqxx::connection connection(this->dbConnectionString);
     pqxx::work transaction{connection};
 
-    // Если получатель внутренний — убеждаемся, что у него есть системные папки
-    int64_t targetFolderId = 0;
-    if (!isExternalReceiver) {
-      const auto err =
-          this->ensureSystemFolders(msg.receiver_id(), transaction);
-      if (err) {
-        return grpc::Status(grpc::StatusCode::INTERNAL, err->What());
+    // ── Ключевая проверка: ищем получателя в БД по email (case-insensitive).
+    // Если найден — это локальный сотрудник, доставка идёт внутри сервера.
+    // Если не найден — внешний получатель, используем ExternalMailSender stub.
+    const auto receiverLookup = transaction.exec(
+        "SELECT employee_id FROM employees "
+        "WHERE LOWER(email) = LOWER(" +
+        transaction.quote(msg.receiver_email()) + ") LIMIT 1");
+
+    const auto isLocalReceiver = !receiverLookup.empty();
+    const auto actualReceiverId =
+        isLocalReceiver ? receiverLookup[0]["employee_id"].as<int32_t>()
+                        : int32_t{0};
+
+    if (isLocalReceiver) {
+      logger.Info("Local receiver resolved: email=" + msg.receiver_email() +
+                  " id=" + std::to_string(actualReceiverId));
+    }
+
+    // Обеспечиваем системные папки отправителя (включая "Отправленные")
+    const auto senderFoldersErr =
+        this->ensureSystemFolders(msg.sender_id(), transaction);
+    if (senderFoldersErr) {
+      return grpc::Status(grpc::StatusCode::INTERNAL, senderFoldersErr->What());
+    }
+
+    // Если локальный получатель — обеспечиваем его системные папки
+    int64_t receiverInboxId = 0;
+    if (isLocalReceiver) {
+      const auto receiverFoldersErr =
+          this->ensureSystemFolders(actualReceiverId, transaction);
+      if (receiverFoldersErr) {
+        return grpc::Status(grpc::StatusCode::INTERNAL,
+                            receiverFoldersErr->What());
       }
 
-      // Получаем folder_id папки "Все письма" получателя
-      const auto folderResult = transaction.exec(
-          "SELECT folder_id FROM MailFolders "
-          "WHERE user_id = " +
-          transaction.quote(msg.receiver_id()) + " AND name = " +
-          transaction.quote(std::string(systemFolderInbox)) + " LIMIT 1");
-
-      if (!folderResult.empty()) {
-        targetFolderId = folderResult[0]["folder_id"].as<int64_t>();
-      }
+      receiverInboxId = this->getSystemFolderId(actualReceiverId,
+                                                systemFolderInbox, transaction);
     }
 
     const auto sentAt = std::chrono::duration_cast<std::chrono::seconds>(
                             std::chrono::system_clock::now().time_since_epoch())
                             .count();
 
-    // Вставляем письмо в базу данных
-    const auto insertResult = transaction.exec(
+    // Вставляем письмо в папку получателя (входящие)
+    const auto receiverInsert = transaction.exec(
         "INSERT INTO Mails "
         "(sender_id, sender_email, sender_name, receiver_id, receiver_email, "
         " subject, body, attached_file, folder_id, sent_at, is_read) "
@@ -372,27 +433,55 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
         transaction.quote(msg.sender_id()) + ", " +
         transaction.quote(msg.sender_email()) + ", " +
         transaction.quote(msg.sender_name()) + ", " +
-        transaction.quote(msg.receiver_id()) + ", " +
+        transaction.quote(actualReceiverId) + ", " +
         transaction.quote(msg.receiver_email()) + ", " +
         transaction.quote(msg.subject()) + ", " +
         transaction.quote(msg.body()) + ", " +
         transaction.quote(msg.attached_file()) + ", " +
-        (targetFolderId > 0 ? transaction.quote(targetFolderId) : "NULL") +
+        (receiverInboxId > 0 ? transaction.quote(receiverInboxId) : "NULL") +
         ", " + transaction.quote(sentAt) +
         ", FALSE) "
         "RETURNING mail_id");
 
-    const auto mailId = insertResult[0]["mail_id"].as<int64_t>();
+    const auto mailId = receiverInsert[0]["mail_id"].as<int64_t>();
+
+    if (isLocalReceiver) {
+      logger.Info("Mail delivered locally: id=" + std::to_string(mailId) +
+                  " to user_id=" + std::to_string(actualReceiverId));
+    } else {
+      logger.Info("Mail queued for external delivery: id=" +
+                  std::to_string(mailId) + " to=" + msg.receiver_email());
+    }
+
+    // Вставляем копию в папку "Отправленные" отправителя (is_read = TRUE)
+    const auto sentFolderId =
+        this->getSystemFolderId(msg.sender_id(), systemFolderSent, transaction);
+
+    if (sentFolderId > 0) {
+      transaction.exec(
+          "INSERT INTO Mails "
+          "(sender_id, sender_email, sender_name, receiver_id, receiver_email, "
+          " subject, body, attached_file, folder_id, sent_at, is_read) "
+          "VALUES (" +
+          transaction.quote(msg.sender_id()) + ", " +
+          transaction.quote(msg.sender_email()) + ", " +
+          transaction.quote(msg.sender_name()) + ", " +
+          transaction.quote(actualReceiverId) + ", " +
+          transaction.quote(msg.receiver_email()) + ", " +
+          transaction.quote(msg.subject()) + ", " +
+          transaction.quote(msg.body()) + ", " +
+          transaction.quote(msg.attached_file()) + ", " +
+          transaction.quote(sentFolderId) + ", " + transaction.quote(sentAt) +
+          ", TRUE)");  // is_read = TRUE — отправленное уже прочитано
+    }
+
     transaction.commit();
 
     response->set_mail_id(mailId);
     response->set_sent_at(sentAt);
 
-    logger.Info("Mail sent: id=" + std::to_string(mailId) +
-                " to=" + msg.receiver_email());
-
-    // Если получатель внешний — запускаем stub отправки
-    if (isExternalReceiver) {
+    // Если внешний получатель — используем заглушку SMTP
+    if (!isLocalReceiver) {
       const auto sendErr = externalMail::ExternalMailSender::Send(
           msg.receiver_email(), msg.sender_name(), msg.subject(), msg.body());
       if (sendErr) {
@@ -408,7 +497,7 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── GetMails ─────────────────────────────────────────────────────────────────
+// ── GetMails ─────────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
                                        const mail::GetMailsRequest* request,
@@ -424,7 +513,6 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
     pqxx::connection connection(this->dbConnectionString);
     pqxx::work transaction{connection};
 
-    // Убеждаемся, что системные папки существуют
     const auto err = this->ensureSystemFolders(request->user_id(), transaction);
     if (err) {
       return grpc::Status(grpc::StatusCode::INTERNAL, err->What());
@@ -433,7 +521,6 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
     const auto limit = request->limit() > 0 ? request->limit() : int32_t{50};
     const auto offset = request->offset() > 0 ? request->offset() : int32_t{0};
 
-    // Строим запрос с фильтрацией по папке или по получателю
     std::string query =
         "SELECT m.mail_id, m.sender_id, m.sender_email, m.sender_name, "
         "       m.receiver_id, m.receiver_email, m.subject, m.body, "
@@ -443,11 +530,16 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
     if (request->folder_id() > 0) {
       query += "WHERE m.folder_id = " + transaction.quote(request->folder_id());
     } else {
-      // Все письма пользователя — через его папки
+      // Возвращаем все письма пользователя:
+      // 1) письма в любой из его папок
+      // 2) письма, адресованные ему, но не привязанные к папке (folder_id IS NULL)
       query +=
-          "JOIN MailFolders f ON m.folder_id = f.folder_id "
-          "WHERE f.user_id = " +
-          transaction.quote(request->user_id());
+          "WHERE (m.folder_id IN ("
+          "  SELECT folder_id FROM MailFolders WHERE user_id = " +
+          transaction.quote(request->user_id()) +
+          ") OR (m.receiver_id = " +
+          transaction.quote(request->user_id()) +
+          " AND m.folder_id IS NULL))";
     }
 
     query +=
@@ -484,8 +576,7 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── DeleteMail
-// ────────────────────────────────────────────────────────────────
+// ── DeleteMail ───────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::DeleteMail(grpc::ServerContext* /*context*/,
                                          const mail::DeleteMailRequest* request,
@@ -515,7 +606,7 @@ grpc::Status MailServiceImpl::DeleteMail(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── MoveMail ─────────────────────────────────────────────────────────────────
+// ── MoveMail ─────────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
                                        const mail::MoveMailRequest* request,
@@ -538,8 +629,6 @@ grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
     transaction.commit();
 
     response->set_success(true);
-    logger.Info("Mail " + std::to_string(request->mail_id()) +
-                " moved to folder " + std::to_string(request->folder_id()));
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
@@ -548,7 +637,7 @@ grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── MarkRead ─────────────────────────────────────────────────────────────────
+// ── MarkRead ─────────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::MarkRead(grpc::ServerContext* /*context*/,
                                        const mail::MarkReadRequest* request,
@@ -577,8 +666,7 @@ grpc::Status MailServiceImpl::MarkRead(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── GetFolders
-// ────────────────────────────────────────────────────────────────
+// ── GetFolders ───────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
                                          const mail::GetFoldersRequest* request,
@@ -594,7 +682,7 @@ grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
     pqxx::connection connection(this->dbConnectionString);
     pqxx::work transaction{connection};
 
-    // Создаём системные папки если их нет
+    // Создаём все три системные папки если нужно
     const auto err = this->ensureSystemFolders(request->user_id(), transaction);
     if (err) {
       return grpc::Status(grpc::StatusCode::INTERNAL, err->What());
@@ -624,8 +712,7 @@ grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
   }
 }
 
-// ── CreateFolder
-// ──────────────────────────────────────────────────────────────
+// ── CreateFolder ─────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::CreateFolder(
     grpc::ServerContext* /*context*/, const mail::CreateFolderRequest* request,
@@ -648,16 +735,13 @@ grpc::Status MailServiceImpl::CreateFolder(
     const auto result = transaction.exec(
         "INSERT INTO MailFolders (user_id, name, is_system) VALUES (" +
         transaction.quote(request->user_id()) + ", " +
-        transaction.quote(request->name()) +
-        ", FALSE) "
-        "RETURNING folder_id");
+        transaction.quote(request->name()) + ", FALSE) RETURNING folder_id");
     transaction.commit();
 
     const auto folderId = result[0]["folder_id"].as<int64_t>();
     response->set_folder_id(folderId);
 
-    logger.Info("Folder created: id=" + std::to_string(folderId) +
-                " name=" + request->name());
+    logger.Info("Folder created: id=" + std::to_string(folderId));
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
@@ -666,8 +750,7 @@ grpc::Status MailServiceImpl::CreateFolder(
   }
 }
 
-// ── RenameFolder
-// ──────────────────────────────────────────────────────────────
+// ── RenameFolder ─────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::RenameFolder(
     grpc::ServerContext* /*context*/, const mail::RenameFolderRequest* request,
@@ -687,7 +770,6 @@ grpc::Status MailServiceImpl::RenameFolder(
     pqxx::connection connection(this->dbConnectionString);
     pqxx::work transaction{connection};
 
-    // Проверяем, что папка не системная
     const auto check = transaction.exec(
         "SELECT is_system FROM MailFolders WHERE folder_id = " +
         transaction.quote(request->folder_id()));
@@ -715,8 +797,7 @@ grpc::Status MailServiceImpl::RenameFolder(
   }
 }
 
-// ── DeleteFolder
-// ──────────────────────────────────────────────────────────────
+// ── DeleteFolder ─────────────────────────────────────────────────────
 
 grpc::Status MailServiceImpl::DeleteFolder(
     grpc::ServerContext* /*context*/, const mail::DeleteFolderRequest* request,
@@ -732,7 +813,6 @@ grpc::Status MailServiceImpl::DeleteFolder(
     pqxx::connection connection(this->dbConnectionString);
     pqxx::work transaction{connection};
 
-    // Проверяем системную папку
     const auto check = transaction.exec(
         "SELECT is_system FROM MailFolders WHERE folder_id = " +
         transaction.quote(request->folder_id()));
@@ -745,7 +825,6 @@ grpc::Status MailServiceImpl::DeleteFolder(
                           ErrorTypes::SystemFolder->What());
     }
 
-    // Письма из удаляемой папки перемещаем в "Все письма" того же пользователя
     transaction.exec(
         "UPDATE Mails SET folder_id = ("
         "  SELECT f2.folder_id FROM MailFolders f2 "
@@ -770,16 +849,14 @@ grpc::Status MailServiceImpl::DeleteFolder(
   }
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 // MailServer
-// ═════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════
 
 std::tuple<MailServerPtr, error> MailServer::Create(
     const std::string& address, const std::string& dbConnectionString) {
-  const auto config = Config{
-      .address = address,
-      .dbConnectionString = dbConnectionString,
-  };
+  const auto config =
+      Config{.address = address, .dbConnectionString = dbConnectionString};
   const auto serverPtr = std::make_shared<MailServer>(config);
   const auto err = serverPtr->start();
   if (err) {
@@ -789,7 +866,6 @@ std::tuple<MailServerPtr, error> MailServer::Create(
 }
 
 MailServer::MailServer(const Config& config) : config(config) {}
-
 MailServer::~MailServer() { this->Shutdown(); }
 
 error MailServer::start() {
@@ -825,10 +901,6 @@ void MailServer::Shutdown() {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// RunMailServer — удобная обёртка для main.cpp
-// ─────────────────────────────────────────────────────────────────────────────
-
 error RunMailServer(const std::string& address,
                     const std::string& dbConnectionString,
                     const std::atomic<bool>& shutdownFlag) {
@@ -837,7 +909,6 @@ error RunMailServer(const std::string& address,
     return errors::Wrap(createErr, "Failed to create MailServer");
   }
 
-  // Ждём сигнала завершения
   while (!shutdownFlag.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }

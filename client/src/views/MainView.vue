@@ -39,10 +39,10 @@
               <span class="qc-icon">💬</span>
               Мессенджер
             </router-link>
-            <a href="#" class="quick-card">
+            <router-link to="/mail" class="quick-card">
               <span class="qc-icon">📧</span>
               Почта
-            </a>
+            </router-link>
             <a href="#" class="quick-card">
               <span class="qc-icon">📁</span>
               Файлы

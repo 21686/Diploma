@@ -1,25 +1,19 @@
 <template>
   <div class="auth-page">
     <div class="auth-card">
-      <!-- Логотип -->
       <div class="logo">
         <div class="logo-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-               stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12" />
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
+               stroke="white" stroke-width="2.5" stroke-linecap="round">
+            <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"
+                      stroke-dasharray="400"
+                      style="animation: pulseTrace 2s ease forwards;" />
           </svg>
         </div>
-        <svg class="logo-pulse-line" viewBox="0 0 280 24" preserveAspectRatio="none">
-          <polyline class="pulse-trace"
-            points="0,12 60,12 80,3 95,21 110,1 125,23 140,12 280,12"
-            fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
         <h1>Pulse</h1>
         <p>Корпоративный портал</p>
       </div>
 
-      <!-- Форма -->
       <div class="form-group">
         <label for="emailInput">Email</label>
         <input
@@ -65,17 +59,16 @@ import { useSessionStore } from '../stores/session.js'
 const router  = useRouter()
 const session = useSessionStore()
 
-const email      = ref('')
-const password   = ref('')
-const loading    = ref(false)
-const resultText = ref('')
+const email       = ref('')
+const password    = ref('')
+const loading     = ref(false)
+const resultText  = ref('')
 const resultClass = ref('')
 
 async function login() {
   resultText.value  = ''
   resultClass.value = ''
 
-  // ── Клиентская валидация ────────────────────────────────────────────────
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail || !password.value) {
     resultText.value = 'Пожалуйста, заполните все поля'
@@ -87,7 +80,6 @@ async function login() {
     return
   }
 
-  // ── Запрос к серверу ────────────────────────────────────────────────────
   loading.value = true
   try {
     const response = await fetch('http://localhost:50501/api/v1/auth/login', {
@@ -121,7 +113,8 @@ async function login() {
       session.setAuthToken(result.token)
       session.setUserId(result.user_id ?? null)
       session.setUserName(result.full_name ?? '')
-      session.setUserEmail(data.email)
+      // Email берём из поля ввода — сервер не возвращает его отдельным полем
+      session.setUserEmail(trimmedEmail)
       console.log('[Auth] Session saved. userId=', session.userId)
 
       resultText.value  = 'Успешный вход! Перенаправление...'
@@ -179,7 +172,6 @@ async function login() {
   transition: background var(--transition), box-shadow var(--transition);
 }
 
-/* ── Логотип ── */
 .logo {
   text-align: center;
   margin-bottom: 36px;
@@ -197,46 +189,29 @@ async function login() {
   box-shadow: 0 4px 16px var(--accent-glow);
 }
 
-.logo-icon svg {
-  width: 32px;
-  height: 32px;
-  color: white;
-}
-
-.logo-pulse-line {
-  width: 100%;
-  height: 24px;
-  color: var(--accent);
-  opacity: 0.4;
-  margin-bottom: 12px;
-}
-
 .logo h1 {
-  font-size: 1.8rem;
+  font-size: 1.5rem;
   font-weight: 700;
   color: var(--text);
-  letter-spacing: -0.02em;
+  margin: 0 0 4px;
 }
 
 .logo p {
   font-size: 0.875rem;
   color: var(--text-muted);
-  margin-top: 4px;
+  margin: 0;
 }
 
-/* ── Форма ── */
 .form-group {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
-label {
+.form-group label {
   display: block;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-muted);
-  margin-bottom: 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  margin-bottom: 6px;
 }
 
 input[type="email"],
@@ -250,6 +225,7 @@ input[type="password"] {
   font-size: 1rem;
   outline: none;
   transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+  box-sizing: border-box;
 }
 
 input[type="email"]:focus,
@@ -261,7 +237,6 @@ input[type="password"]:focus {
 
 input::placeholder { color: var(--text-muted); opacity: 0.7; }
 
-/* ── Кнопка ── */
 .btn-login {
   width: 100%;
   padding: 13px;
@@ -289,7 +264,6 @@ input::placeholder { color: var(--text-muted); opacity: 0.7; }
   cursor: not-allowed;
 }
 
-/* ── Результат ── */
 .result {
   min-height: 20px;
   margin-top: 16px;
@@ -310,15 +284,8 @@ input::placeholder { color: var(--text-muted); opacity: 0.7; }
   color: var(--text-muted);
 }
 
-/* ── Heartbeat animation ── */
 @keyframes pulseTrace {
   0%   { stroke-dashoffset: 400; }
   100% { stroke-dashoffset: 0; }
-}
-
-.pulse-trace {
-  stroke-dasharray: 400;
-  stroke-dashoffset: 400;
-  animation: pulseTrace 2s ease-in-out infinite;
 }
 </style>
