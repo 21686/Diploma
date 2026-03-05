@@ -42,3 +42,5 @@
 build/
 client/node_modules/
 server/generated/
+generated/
+client/.vite/
