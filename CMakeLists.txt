@@ -175,11 +175,11 @@ set_target_properties(server PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
-# ── Copy all config files to the build directory ───────────────────────────
+# ── Copy config files to the build directory ──────────────────────────────────
 
 set(CONFIG_SRC_DIR "${CMAKE_SOURCE_DIR}/server/core/configs")
 
-foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
+foreach(CONFIG_FILE db_config.json grpc_config.json)
     add_custom_command(TARGET server POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CONFIG_SRC_DIR}/${CONFIG_FILE}"
@@ -187,6 +187,18 @@ foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
         COMMENT "Copying ${CONFIG_FILE} to build directory"
     )
 endforeach()
+
+# Generate web_config.json with the absolute path to the project-root storage
+file(WRITE "${CMAKE_BINARY_DIR}/web_config.json"
+    "{\n  \"port\": 8080,\n  \"storage_root\": \"${CMAKE_SOURCE_DIR}/storage\"\n}\n"
+)
+
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_BINARY_DIR}/web_config.json"
+        "$<TARGET_FILE_DIR:server>/web_config.json"
+    COMMENT "Copying generated web_config.json to build directory"
+)
 
 # Copy admin panel to build directory
 add_custom_command(TARGET server POST_BUILD
@@ -197,7 +209,7 @@ add_custom_command(TARGET server POST_BUILD
     COMMENT "Copying admin panel to build directory"
 )
 
-# ── Create storage directory structure ─────────────────────────────────────────
+# ── Create storage directory structure at project root ─────────────────────────
 
 file(WRITE "${CMAKE_BINARY_DIR}/test_storage_file.txt"
     "Тестовый файл файлового сервера Pulse.\n"
@@ -205,12 +217,13 @@ file(WRITE "${CMAKE_BINARY_DIR}/test_storage_file.txt"
 )
 
 add_custom_command(TARGET server POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/storage/Общее"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/storage/Тест"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Общее"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Тест"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Вложения"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_BINARY_DIR}/test_storage_file.txt"
-        "$<TARGET_FILE_DIR:server>/storage/Тест/test.txt"
-    COMMENT "Creating storage directory structure"
+        "${CMAKE_SOURCE_DIR}/storage/Тест/test.txt"
+    COMMENT "Creating storage directory structure at project root"
 )
 
 # =======================================================

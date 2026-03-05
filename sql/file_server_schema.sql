@@ -140,20 +140,18 @@ TRUNCATE AdminAuditLog;
 TRUNCATE FileServerFiles;
 TRUNCATE FileServerFolders RESTART IDENTITY CASCADE;
 
--- ── Корневая папка хранилища ──────────────────────────────────────────────────
-
-INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
-VALUES ('storage', NULL, 'storage', '[]', TRUE);
-
--- ── Подпапки корневой папки ───────────────────────────────────────────────────
+-- ── Корневые папки хранилища ──────────────────────────────────────────────────
+-- fs_path — путь относительно storage_root (без префикса "storage/")
+-- "Вложения" — скрытая папка для файлов из чатов и почты; недоступна сотрудникам
 
 INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
 VALUES
-    ('Общее',  1, 'storage/Общее', '[]', TRUE),
-    ('Тест',   1, 'storage/Тест',  '[]', TRUE);
+    ('Общее',    NULL, 'Общее',    '[]', TRUE),
+    ('Тест',     NULL, 'Тест',     '[]', TRUE),
+    ('Вложения', NULL, 'Вложения', '[]', FALSE);
 
 -- ── Тестовый файл в папке Тест ───────────────────────────────────────────────
 -- uploaded_by ссылается на Employees(employee_id); используется id=1 (первый сотрудник)
 
 INSERT INTO FileServerFiles (folder_id, name, fs_path, size_bytes, uploaded_by)
-VALUES (3, 'test.txt', 'storage/Тест/test.txt', 78, 1);
+VALUES (2, 'test.txt', 'Тест/test.txt', 78, 1);
