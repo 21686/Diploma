@@ -1,0 +1,10 @@
+{
+    "cmake.configureArgs": [
+        "-DCMAKE_TOOLCHAIN_FILE=/home/kirill/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        //"-DVCPKG_OVERLAY_PORTS=/home/kirill/vcpkg-ports"
+    ],
+    "cmake.buildArgs": [
+        "--parallel",
+        "1"
+    ]
+}

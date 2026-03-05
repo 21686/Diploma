@@ -1,0 +1,384 @@
+#include "web_server.hpp"
+
+#include "kvalog/kvalog.hpp"
+#include "request_router.hpp"
+
+namespace webCore {
+
+// ── Constructor / Destructor
+// ─────────────────────────────────────────────────────
+
+WebServer::WebServer(uint16_t port, const std::string& configDir)
+    : port_(port),
+      configDir_(configDir),
+      app_(std::make_unique<crow::App<crow::CORSHandler>>()),
+      router_(RequestRouter::Create(configDir)) {}
+
+WebServer::~WebServer() { this->Stop(); }
+
+std::unique_ptr<WebServer> WebServer::Create(uint16_t port,
+                                             const std::string& configDir) {
+  return std::unique_ptr<WebServer>(new WebServer(port, configDir));
+}
+
+// ── Routes
+// ───────────────────────────────────────────────────────────────────────
+
+void WebServer::setupRoutes() {
+  // Configure CORS middleware
+  auto& cors = this->app_->get_middleware<crow::CORSHandler>();
+  cors.global()
+      .origin("*")
+      .methods("GET"_method, "POST"_method, "PUT"_method, "DELETE"_method,
+               "OPTIONS"_method)
+      .headers("Content-Type", "Accept", "Authorization");
+
+  // ── Auth ────────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/auth/login")
+      .methods("POST"_method)([this](const crow::request& req) {
+        static auto logger = kvalog::CreateLogger("web", "AuthHandler");
+        logger.Info("HandleAuthRequest invoked");
+        crow::response res;
+        this->router_->HandleAuthRequest(req, res);
+        return res;
+      });
+
+  // ── Profile ─────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/profile")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileRequest(req, res);
+        return res;
+      });
+
+  // ── Messenger ────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerSend(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/history")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerHistory(req, res);
+        return res;
+      });
+
+  // ── Mail ─────────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/send")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailSend(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/list")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailList(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/move")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailMove(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/read")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailMarkRead(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailGetFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailCreateFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/rename")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailRenameFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/mail/folders/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMailDeleteFolder(req, res);
+        return res;
+      });
+
+  // ── Admin Panel ───────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/admin")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminServePanel(req, res);
+        return res;
+      });
+
+  // ── File Manager — User ───────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/upload")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileUpload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/download")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileDownload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/rawdownload")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleRawFileDownload(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/contents")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileContents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/files/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleFileDelete(req, res);
+        return res;
+      });
+
+  // ── File Manager — Admin ──────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/login")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminLogin(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/validate")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminValidate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetFolders(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/contents")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminFolderContents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/edit")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminEditFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/folders/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminDeleteFolder(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetEmployees(req, res);
+        return res;
+      });
+
+  // ── Board ────────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetBoards(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/get")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetBoard(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/move")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardMove(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/employees")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetEmployees(req, res);
+        return res;
+      });
+}
+
+// ── Start / Stop
+// ─────────────────────────────────────────────────────────────────
+
+error WebServer::Start() {
+  if (this->isRunning_) {
+    return errors::New("Web server is already running");
+  }
+
+  this->setupRoutes();
+  this->app_->port(this->port_).multithreaded();
+  this->isRunning_ = true;
+
+  this->serverThread_ = std::thread([this]() {
+    try {
+      this->app_->run();
+    } catch (...) {
+      this->isRunning_ = false;
+    }
+  });
+
+  static auto logger = kvalog::CreateLogger("web", "WebServer");
+  logger.Info("Web server started on port " + std::to_string(this->port_));
+  return nullptr;
+}
+
+error WebServer::Stop() {
+  if (!this->isRunning_) {
+    return nullptr;
+  }
+
+  this->isRunning_ = false;
+  this->app_->stop();
+
+  if (this->serverThread_.joinable()) {
+    this->serverThread_.join();
+  }
+
+  static auto logger = kvalog::CreateLogger("web", "WebServer");
+  logger.Info("Web server stopped");
+  return nullptr;
+}
+
+}  // namespace webCore

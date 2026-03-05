@@ -39,3 +39,6 @@
 
 # debug information files
 *.dwo
+build/
+client/node_modules/
+server/generated/
