@@ -1,4 +1,4 @@
-# 📦 Pulse – Corporate Messaging & Profile System
+# Pulse – Corporate Messaging & Profile System
 
 A **C++23 / gRPC / Crow**‑based backend for a corporate intranet system.
 
@@ -10,7 +10,7 @@ Provides:
 
 ---
 
-## 🚀 Quick start
+## Quick start
 
 ### Prerequisites
 * CMake ≥ 3.21
@@ -70,7 +70,7 @@ Press **Ctrl+C** in either terminal to gracefully shut down all services.
 
 ---
 
-## 📂 Project structure
+##  Project structure
 
 ```
 Diploma/
@@ -135,7 +135,7 @@ Diploma/
 
 ---
 
-## 🔧 File-by-file breakdown
+##  File-by-file breakdown
 
 ### `server/core/main.cpp`
 **Purpose:** Entry point. Orchestrates startup of HTTP and gRPC worker threads.
@@ -355,7 +355,7 @@ defaultHistoryLimit = 50
 
 ---
 
-## 🔐 Configuration & secrets map
+## Configuration & secrets map
 
 ### Network ports
 
@@ -400,7 +400,7 @@ request_router:
 
 ---
 
-## 🏗 Architecture
+## Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -434,7 +434,7 @@ request_router:
 
 ---
 
-## 🧪 Building variants
+## Building variants
 
 ### Debug build (default)
 ```bash
@@ -450,7 +450,7 @@ cmake --build build
 
 ---
 
-## 🐳 Docker setup
+## Docker setup
 
 PostgreSQL is easiest to run via Docker Compose:
 
@@ -484,7 +484,7 @@ CREATE TABLE IF NOT EXISTS Messages (
 
 ---
 
-## 🚨 Known issues & TODOs
+## Known issues & TODOs
 
 1. **Password checking disabled** – `auth_service.cpp` currently skips password verification (stub).
    - **Fix:** Implement bcrypt hashing and proper verification.
@@ -512,7 +512,7 @@ CREATE TABLE IF NOT EXISTS Messages (
 
 ---
 
-## 📚 Dependencies
+## Dependencies
 
 All managed via vcpkg:
 
@@ -530,7 +530,7 @@ All managed via vcpkg:
 
 ---
 
-## 🎯 Next steps
+## Next steps
 
 1. **Implement real authentication:**
    - Use bcrypt or Argon2 for password hashing.
@@ -556,7 +556,7 @@ All managed via vcpkg:
 
 ---
 
-## 📝 License
+## License
 
 © 2026 Kirill Maltsev
 
