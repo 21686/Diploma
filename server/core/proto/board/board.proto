@@ -1,0 +1,225 @@
+syntax = "proto3";
+
+package board;
+
+// ── Common ───────────────────────────────────────────────────────────────────
+
+message EmptyRequest {}
+
+message StatusResponse {
+    bool   ok    = 1;
+    string error = 2;
+}
+
+// ── Domain models ────────────────────────────────────────────────────────────
+
+message BoardInfo {
+    int64          board_id   = 1;
+    string         name       = 2;
+    repeated int32 member_ids = 3;
+    repeated int32 admin_ids  = 4;
+    int64          created_at = 5;
+}
+
+message ColumnInfo {
+    int64  column_id = 1;
+    int64  board_id  = 2;
+    string name      = 3;
+    int32  position  = 4;
+}
+
+message CardInfo {
+    int64  card_id     = 1;
+    int64  column_id   = 2;
+    int64  board_id    = 3;
+    string title       = 4;
+    string description = 5;
+    string priority    = 6;
+    int64  deadline    = 7;
+    int32  assignee_id = 8;
+    int32  creator_id  = 9;
+    int32  position    = 10;
+    int64  created_at  = 11;
+}
+
+message MemberInfo {
+    int32  employee_id = 1;
+    string full_name   = 2;
+}
+
+// ── Board request/response messages ─────────────────────────────────────────
+
+message GetBoardsRequest {
+    int32 user_id = 1;
+}
+
+message GetBoardRequest {
+    int64 board_id = 1;
+    int32 user_id  = 2;
+}
+
+message CreateBoardRequest {
+    string         name       = 1;
+    repeated int32 member_ids = 2;
+    repeated int32 admin_ids  = 3;
+    int32          creator_id = 4;
+}
+
+message UpdateBoardRequest {
+    int64          board_id   = 1;
+    string         name       = 2;
+    repeated int32 member_ids = 3;
+    repeated int32 admin_ids  = 4;
+    int32          user_id    = 5;
+}
+
+message DeleteBoardRequest {
+    int64 board_id = 1;
+    int32 user_id  = 2;
+}
+
+// ── Column request/response messages ─────────────────────────────────────────
+
+message CreateColumnRequest {
+    int64  board_id = 1;
+    string name     = 2;
+    int32  user_id  = 3;
+}
+
+message UpdateColumnRequest {
+    int64  column_id = 1;
+    int64  board_id  = 2;
+    string name      = 3;
+    int32  user_id   = 4;
+}
+
+message DeleteColumnRequest {
+    int64 column_id = 1;
+    int64 board_id  = 2;
+    int32 user_id   = 3;
+}
+
+// ── Card request/response messages ───────────────────────────────────────────
+
+message CreateCardRequest {
+    int64  column_id   = 1;
+    int64  board_id    = 2;
+    string title       = 3;
+    string description = 4;
+    string priority    = 5;
+    int64  deadline    = 6;
+    int32  assignee_id = 7;
+    int32  creator_id  = 8;
+}
+
+message UpdateCardRequest {
+    int64  card_id     = 1;
+    int64  board_id    = 2;
+    string title       = 3;
+    string description = 4;
+    string priority    = 5;
+    int64  deadline    = 6;
+    int32  assignee_id = 7;
+    int32  user_id     = 8;
+}
+
+message MoveCardRequest {
+    int64 card_id       = 1;
+    int64 board_id      = 2;
+    int64 new_column_id = 3;
+    int32 new_position  = 4;
+    int32 user_id       = 5;
+}
+
+message DeleteCardRequest {
+    int64 card_id  = 1;
+    int64 board_id = 2;
+    int32 user_id  = 3;
+}
+
+// ── Response messages ────────────────────────────────────────────────────────
+
+message BoardList {
+    repeated BoardInfo boards = 1;
+    string             error  = 2;
+}
+
+message BoardResponse {
+    BoardInfo board = 1;
+    string    error = 2;
+}
+
+message BoardContents {
+    BoardInfo          board   = 1;
+    repeated ColumnInfo columns = 2;
+    repeated CardInfo   cards   = 3;
+    repeated MemberInfo members = 4;
+    string              error   = 5;
+}
+
+message ColumnResponse {
+    ColumnInfo column = 1;
+    string     error  = 2;
+}
+
+message CardResponse {
+    CardInfo card  = 1;
+    string   error = 2;
+}
+
+message MemberList {
+    repeated MemberInfo members = 1;
+    string              error   = 2;
+}
+
+// ── Service ──────────────────────────────────────────────────────────────────
+
+service BoardService {
+
+    // ── Board operations ─────────────────────────────────────────────────────
+
+    /// Returns all boards accessible to the given user
+    rpc GetBoards    (GetBoardsRequest) returns (BoardList);
+
+    /// Returns full board contents (columns + cards + members)
+    rpc GetBoard     (GetBoardRequest)  returns (BoardContents);
+
+    /// Creates a new board; creator becomes first admin
+    rpc CreateBoard  (CreateBoardRequest) returns (BoardResponse);
+
+    /// Updates board name and member/admin lists (admin only)
+    rpc UpdateBoard  (UpdateBoardRequest) returns (BoardResponse);
+
+    /// Deletes a board and all its data (admin only)
+    rpc DeleteBoard  (DeleteBoardRequest) returns (StatusResponse);
+
+    // ── Column operations ────────────────────────────────────────────────────
+
+    /// Creates a column (board admin only)
+    rpc CreateColumn (CreateColumnRequest) returns (ColumnResponse);
+
+    /// Renames a column (board admin only)
+    rpc UpdateColumn (UpdateColumnRequest) returns (ColumnResponse);
+
+    /// Deletes a column and all its cards (board admin only)
+    rpc DeleteColumn (DeleteColumnRequest) returns (StatusResponse);
+
+    // ── Card operations ──────────────────────────────────────────────────────
+
+    /// Creates a card (any board member)
+    rpc CreateCard   (CreateCardRequest) returns (CardResponse);
+
+    /// Edits card metadata (any board member)
+    rpc UpdateCard   (UpdateCardRequest) returns (CardResponse);
+
+    /// Moves a card to another column / position (any board member)
+    rpc MoveCard     (MoveCardRequest)   returns (CardResponse);
+
+    /// Deletes a card (any board member)
+    rpc DeleteCard   (DeleteCardRequest) returns (StatusResponse);
+
+    // ── Utility ──────────────────────────────────────────────────────────────
+
+    /// Returns all active employees (for member selection UI)
+    rpc GetEmployees (EmptyRequest) returns (MemberList);
+}

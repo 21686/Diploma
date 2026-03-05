@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package mail;
+
+option cc_enable_arenas = true;
+option optimize_for = SPEED;
+
+// Папка почты конкретного пользователя
+message MailFolder {
+  int64  folder_id  = 1;  // BIGSERIAL
+  int32  user_id    = 2;  // FK на Employees(employee_id)
+  string name       = 3;  // Название папки
+  bool   is_system  = 4;  // true — системная папка (нельзя удалить)
+}
+
+// Почтовое сообщение
+message MailMessage {
+  int64  mail_id        = 1;   // Присваивается сервером (BIGSERIAL). При отправке = 0.
+  int32  sender_id      = 2;   // employee_id или 0 для внешних отправителей
+  string sender_email   = 3;   // Email отправителя
+  string sender_name    = 4;   // ФИО отправителя
+  int32  receiver_id    = 5;   // employee_id или 0 для внешних получателей
+  string receiver_email = 6;   // Email получателя
+  string subject        = 7;   // Тема письма
+  string body           = 8;   // Тело письма
+  string attached_file  = 9;   // Путь к прикреплённому файлу (VARCHAR 1024)
+  int64  folder_id      = 10;  // FK на MailFolders(folder_id)
+  int64  sent_at        = 11;  // Unix timestamp (секунды). Заполняется сервером.
+  bool   is_read        = 12;  // Прочитано ли письмо
+}
+
+// ── SendMail ──────────────────────────────────────────────────────────────────
+
+message SendMailRequest {
+  MailMessage mail = 1;
+}
+
+message SendMailResponse {
+  int64 mail_id = 1;  // BIGSERIAL ID, присвоенный БД
+  int64 sent_at = 2;  // Unix timestamp момента сохранения
+}
+
+// ── GetMails ──────────────────────────────────────────────────────────────────
+
+message GetMailsRequest {
+  int32 user_id   = 1;  // Получатель
+  int64 folder_id = 2;  // 0 — все папки пользователя
+  int32 limit     = 3;  // Макс. количество писем (default 50)
+  int32 offset    = 4;  // Смещение для пагинации
+}
+
+message GetMailsResponse {
+  repeated MailMessage mails = 1;
+}
+
+// ── DeleteMail ────────────────────────────────────────────────────────────────
+
+message DeleteMailRequest {
+  int64 mail_id = 1;
+}
+
+message DeleteMailResponse {
+  bool success = 1;
+}
+
+// ── MoveMail ──────────────────────────────────────────────────────────────────
+
+message MoveMailRequest {
+  int64 mail_id   = 1;
+  int64 folder_id = 2;
+}
+
+message MoveMailResponse {
+  bool success = 1;
+}
+
+// ── MarkRead ──────────────────────────────────────────────────────────────────
+
+message MarkReadRequest {
+  int64 mail_id = 1;
+}
+
+message MarkReadResponse {
+  bool success = 1;
+}
+
+// ── GetFolders ────────────────────────────────────────────────────────────────
+
+message GetFoldersRequest {
+  int32 user_id = 1;
+}
+
+message GetFoldersResponse {
+  repeated MailFolder folders = 1;
+}
+
+// ── CreateFolder ──────────────────────────────────────────────────────────────
+
+message CreateFolderRequest {
+  int32  user_id = 1;
+  string name    = 2;
+}
+
+message CreateFolderResponse {
+  int64 folder_id = 1;
+}
+
+// ── RenameFolder ──────────────────────────────────────────────────────────────
+
+message RenameFolderRequest {
+  int64  folder_id = 1;
+  string new_name  = 2;
+}
+
+message RenameFolderResponse {
+  bool success = 1;
+}
+
+// ── DeleteFolder ──────────────────────────────────────────────────────────────
+
+message DeleteFolderRequest {
+  int64 folder_id = 1;
+}
+
+message DeleteFolderResponse {
+  bool success = 1;
+}
+
+// ── Service ───────────────────────────────────────────────────────────────────
+
+service mailService {
+  // Отправить письмо (внутреннее или на внешний адрес)
+  rpc SendMail(SendMailRequest) returns (SendMailResponse);
+
+  // Получить список писем пользователя (с фильтрацией по папке)
+  rpc GetMails(GetMailsRequest) returns (GetMailsResponse);
+
+  // Удалить письмо из базы данных
+  rpc DeleteMail(DeleteMailRequest) returns (DeleteMailResponse);
+
+  // Переместить письмо в другую папку
+  rpc MoveMail(MoveMailRequest) returns (MoveMailResponse);
+
+  // Пометить письмо как прочитанное
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+
+  // Получить список папок пользователя (создаёт системные папки при отсутствии)
+  rpc GetFolders(GetFoldersRequest) returns (GetFoldersResponse);
+
+  // Создать новую папку
+  rpc CreateFolder(CreateFolderRequest) returns (CreateFolderResponse);
+
+  // Переименовать папку
+  rpc RenameFolder(RenameFolderRequest) returns (RenameFolderResponse);
+
+  // Удалить папку (только не системные)
+  rpc DeleteFolder(DeleteFolderRequest) returns (DeleteFolderResponse);
+}

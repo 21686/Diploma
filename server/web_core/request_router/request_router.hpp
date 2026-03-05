@@ -3,33 +3,237 @@
 #include <crow.h>
 
 #include <errors/errors.hpp>
+#include <kvalog/kvalog.hpp>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 
 #include "auth_service.hpp"
-#include "kvalog/kvalog.hpp"
+#include "board_service.hpp"
+#include "file_manager_service.hpp"
+#include "mail_service.hpp"
+#include "messenger_service.hpp"
+#include "services/profile_service/profile_service.hpp"
 
 namespace webCore {
 
+// Forward declarations
+class RequestRouter;
+
+// Type aliases
+using RequestRouterPtr = std::shared_ptr<RequestRouter>;
+
+///
+/// @brief
+/// Dispatches incoming HTTP requests to the appropriate service.
+/// Owns AuthService, ProfileService, MessengerService, and MailService
+/// instances.
+///
 class RequestRouter {
  public:
-  static std::unique_ptr<RequestRouter> Create();
+  /// [Fabric Methods]
 
-  // Обработка /api/v1/auth/login (POST)
+  /// @brief Creates RequestRouter, loading configs from the given directory
+  static RequestRouterPtr Create(const std::string& configDir = ".");
+
+  /// [Route Handlers — Auth]
+
+  /// @brief POST /api/v1/auth/login
   error HandleAuthRequest(const crow::request& req, crow::response& res);
 
-  // Обработка /api/v1/profile (GET)
+  /// [Route Handlers — Profile]
+
+  /// @brief GET /api/v1/profile?user_id=N
   error HandleProfileRequest(const crow::request& req, crow::response& res);
 
- private:
-  RequestRouter();
-  std::unique_ptr<AuthService> authService_;
+  /// [Route Handlers — Messenger]
 
-  // Вспомогательные функции без исключений
-  error ParseJsonBody(const std::string& body, nlohmann::json& outJson);
-  error ValidateRequestType(const nlohmann::json& json,
+  /// @brief POST /api/v1/messenger/send
+  error HandleMessengerSend(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/messenger/history
+  error HandleMessengerHistory(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — Mail]
+
+  /// @brief POST /api/v1/mail/send
+  error HandleMailSend(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/mail/list?user_id=N[&folder_id=N&limit=N&offset=N]
+  error HandleMailList(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/mail/delete?mail_id=N
+  error HandleMailDelete(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/mail/move  body: {mail_id, folder_id}
+  error HandleMailMove(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/mail/read  body: {mail_id}
+  error HandleMailMarkRead(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/mail/folders?user_id=N
+  error HandleMailGetFolders(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/mail/folders/create  body: {user_id, name}
+  error HandleMailCreateFolder(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/mail/folders/rename  body: {folder_id, new_name}
+  error HandleMailRenameFolder(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/mail/folders/delete?folder_id=N
+  error HandleMailDeleteFolder(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — File Manager — User]
+
+  /// @brief POST /api/v1/files/upload  (multipart/form-data)
+  error HandleFileUpload(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/download?file_id=N&user_id=N
+  error HandleFileDownload(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/folders?user_id=N
+  error HandleFileFolders(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/contents?folder_id=N&user_id=N
+  error HandleFileContents(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/files/delete?file_id=N&user_id=N
+  error HandleFileDelete(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/files/rawdownload?path=<relpath>&user_id=N
+  error HandleRawFileDownload(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — File Manager — Admin]
+
+  /// @brief GET /admin
+  error HandleAdminServePanel(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/admin/login
+  error HandleAdminLogin(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/validate
+  error HandleAdminValidate(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/folders
+  error HandleAdminGetFolders(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/folders/contents?folder_id=N
+  error HandleAdminFolderContents(const crow::request& req,
+                                   crow::response& res);
+
+  /// @brief POST /api/v1/admin/folders/create
+  error HandleAdminCreateFolder(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/admin/folders/edit
+  error HandleAdminEditFolder(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/admin/folders/delete?folder_id=N
+  error HandleAdminDeleteFolder(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/employees
+  error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — Board]
+
+  /// @brief GET /api/v1/boards?user_id=N
+  error HandleBoardGetBoards(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/boards/get?board_id=N&user_id=N
+  error HandleBoardGetBoard(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/create  body: {name, member_ids, admin_ids, creator_id}
+  error HandleBoardCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/update  body: {board_id, name, member_ids, admin_ids, user_id}
+  error HandleBoardUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/delete?board_id=N&user_id=N
+  error HandleBoardDelete(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/columns/create  body: {board_id, name, user_id}
+  error HandleColumnCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/columns/update  body: {column_id, board_id, name, user_id}
+  error HandleColumnUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/columns/delete?column_id=N&board_id=N&user_id=N
+  error HandleColumnDelete(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/cards/create
+  error HandleCardCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/update
+  error HandleCardUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/move  body: {card_id, board_id, new_column_id, new_position, user_id}
+  error HandleCardMove(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/cards/delete?card_id=N&board_id=N&user_id=N
+  error HandleCardDelete(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/boards/employees
+  error HandleBoardGetEmployees(const crow::request& req, crow::response& res);
+
+  /// [Construction & Destruction]
+
+#pragma region RequestRouter::Construct
+
+  /// @brief Copy constructor is deleted
+  RequestRouter(const RequestRouter&) = delete;
+  /// @brief Copy operator is deleted
+  RequestRouter& operator=(const RequestRouter&) = delete;
+
+  /// @brief Config struct
+  struct Config {
+    std::string dbConfigPath;
+    std::string grpcConfigPath;
+    std::string webConfigPath;
+  };
+
+  /// @brief Constructor — use Create()
+  explicit RequestRouter(const Config& config);
+
+  /// @brief Destructor
+  ~RequestRouter() = default;
+
+#pragma endregion
+
+ private:
+#pragma region RequestRouter::PrivateMethods
+
+  /// [JSON Helpers]
+
+  /// @brief Parses request body as JSON
+  error parseJsonBody(const std::string& body, nlohmann::json& outJson);
+
+  /// @brief Validates the requestType field in JSON
+  error validateRequestType(const nlohmann::json& json,
                             const std::string& expectedType);
+
+  /// @brief Writes a JSON error response
+  void writeError(crow::response& res, int code, const std::string& message);
+
+  /// @brief Writes a JSON success response
+  void writeJson(crow::response& res, int code, const nlohmann::json& body);
+
+#pragma endregion
+
+  /// [Properties]
+
+  /// @brief Authentication service
+  AuthServicePtr authService = nullptr;
+  /// @brief Profile data service
+  ProfileServicePtr profileService = nullptr;
+  /// @brief Messenger HTTP→gRPC bridge
+  messenger::MessengerServicePtr messengerService = nullptr;
+  /// @brief Mail HTTP→gRPC bridge
+  mailSvc::MailServicePtr mailService = nullptr;
+  /// @brief File manager HTTP→gRPC bridge
+  fileMgr::FileManagerServicePtr fileManagerService = nullptr;
+  /// @brief Absolute path to file storage root (read from web_config.json)
+  std::string storageRoot_;
+  /// @brief Board HTTP→gRPC bridge
+  boardSvc::BoardServicePtr boardService = nullptr;
 };
 
 }  // namespace webCore
