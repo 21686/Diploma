@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pulse — Файловый сервер (Администратор)</title>
+<style>
+  :root {
+    --bg:          #0f1117;
+    --surface:     #1a1d27;
+    --surface-alt: #21253a;
+    --border:      #2a2d3e;
+    --accent:      #0284c7;
+    --accent-hover:#0369a1;
+    --accent-glow: rgba(2,132,199,0.15);
+    --text:        #e2e8f0;
+    --text-muted:  #64748b;
+    --danger:      #f38ba8;
+    --danger-bg:   rgba(243,139,168,0.12);
+    --success:     #a6e3a1;
+    --radius:      10px;
+    --radius-sm:   6px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font-family: inherit; cursor: pointer; border: none; }
+
+  /* ── Layout ── */
+  .app { display: flex; flex-direction: column; min-height: 100vh; }
+
+  .topbar {
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .topbar-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 1rem;
+  }
+  .logo-icon {
+    width: 34px; height: 34px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-icon svg { width: 18px; height: 18px; color: #fff; }
+  .topbar-title { flex: 1; font-size: 0.85rem; color: var(--text-muted); }
+  .topbar-admin { font-size: 0.85rem; color: var(--text-muted); }
+  .btn-logout {
+    padding: 6px 14px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    transition: .15s;
+  }
+  .btn-logout:hover { border-color: var(--danger); color: var(--danger); }
+
+  /* ── Login ── */
+  #login-view {
+    flex: 1; display: flex;
+    align-items: center; justify-content: center;
+  }
+  .login-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 40px 36px;
+    width: 360px;
+  }
+  .login-card h2 { font-size: 1.2rem; margin-bottom: 24px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .field label { font-size: 0.8rem; color: var(--text-muted); }
+  .field input {
+    padding: 10px 12px;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 0.9rem;
+    outline: none;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .btn-primary {
+    width: 100%;
+    padding: 11px;
+    background: var(--accent);
+    color: #fff;
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: background .15s;
+    margin-top: 4px;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .error-msg { font-size: 0.8rem; color: var(--danger); margin-top: 10px; min-height: 18px; }
+
+  /* ── Main admin view ── */
+  #admin-view { flex: 1; display: flex; overflow: hidden; }
+  .sidebar {
+    width: 280px; flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+  }
+  .folder-tree { flex: 1; overflow-y: auto; padding: 8px 0; }
+  .tree-item {
+    display: flex; align-items: center;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-size: 0.875rem;
+    gap: 8px;
+    border-left: 3px solid transparent;
+    transition: background .12s;
+  }
+  .tree-item:hover { background: var(--surface-alt); }
+  .tree-item.active {
+    background: var(--accent-glow);
+    border-left-color: var(--accent);
+    color: #fff;
+  }
+  .tree-item .indent { display: inline-block; width: 16px; flex-shrink: 0; }
+  .tree-item svg { flex-shrink: 0; color: var(--text-muted); }
+  .tree-item.active svg { color: var(--accent); }
+  .tree-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shared-badge {
+    font-size: 0.65rem;
+    padding: 1px 5px;
+    background: var(--accent-glow);
+    border: 1px solid rgba(2,132,199,.35);
+    border-radius: 20px;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  /* ── Main content ── */
+  .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .content-header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0;
+    background: var(--surface);
+  }
+  .content-header h2 { font-size: 1rem; flex: 1; }
+  .btn { padding: 8px 16px; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600; transition: .15s; }
+  .btn-accent { background: var(--accent); color: #fff; }
+  .btn-accent:hover { background: var(--accent-hover); }
+  .btn-outline {
+    background: transparent;
+    border: 1.5px solid var(--border);
+    color: var(--text-muted);
+  }
+  .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-danger-outline {
+    background: transparent;
+    border: 1.5px solid rgba(243,139,168,.35);
+    color: var(--danger);
+  }
+  .btn-danger-outline:hover { background: var(--danger-bg); }
+
+  .content-body { flex: 1; overflow-y: auto; padding: 20px 24px; }
+
+  /* Folder info card */
+  .folder-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .folder-card h3 { font-size: 0.9rem; margin-bottom: 12px; color: var(--text-muted); }
+  .access-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .access-chip {
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    color: var(--text);
+  }
+  .no-restrict { color: var(--text-muted); font-size: 0.875rem; }
+
+  /* Sub-folder list */
+  .subfolders-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .folder-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    cursor: pointer;
+    transition: border-color .15s;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .folder-tile:hover { border-color: var(--accent); }
+  .folder-tile svg { color: var(--accent); }
+  .folder-tile-name { font-size: 0.875rem; font-weight: 600; }
+  .folder-tile-meta { font-size: 0.75rem; color: var(--text-muted); }
+
+  /* Files list */
+  .files-list { display: flex; flex-direction: column; gap: 4px; }
+  .file-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 16px;
+    align-items: center;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+  }
+  .file-row-name { display: flex; align-items: center; gap: 8px; }
+  .file-row-size { color: var(--text-muted); font-size: 0.78rem; }
+  .section-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-bottom: 10px;
+  }
+  .empty-note { color: var(--text-muted); font-size: 0.875rem; padding: 12px 0; }
+
+  /* ── Modal ── */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.6);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+  }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    width: 480px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal h3 { font-size: 1rem; margin-bottom: 20px; }
+  .modal-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .modal-field label { font-size: 0.8rem; color: var(--text-muted); }
+  .modal-field input {
+    padding: 9px 12px;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 0.875rem;
+    outline: none;
+  }
+  .modal-field input:focus { border-color: var(--accent); }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; }
+  .checkbox-row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+  .employee-list {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .emp-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background .1s;
+  }
+  .emp-row:hover { background: var(--surface-alt); }
+  .emp-row input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: #1e293b;
+    color: var(--text);
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size: 0.875rem;
+    opacity: 0;
+    transition: opacity .25s, transform .25s;
+    pointer-events: none;
+    z-index: 9999;
+    border: 1px solid var(--border);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.error { border-color: var(--danger); }
+  .toast.ok    { border-color: var(--success); }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+             stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"/>
+        </svg>
+      </div>
+      Pulse
+    </div>
+    <span class="topbar-title">Файловый сервер — Панель администратора</span>
+    <span class="topbar-admin" id="admin-name"></span>
+    <button class="btn-logout" id="btn-logout" style="display:none" onclick="logout()">Выйти</button>
+  </div>
+
+  <!-- Login -->
+  <div id="login-view">
+    <div class="login-card">
+      <h2>Вход для администратора</h2>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="login-email" placeholder="admin@pulse.local" />
+      </div>
+      <div class="field">
+        <label>Пароль</label>
+        <input type="password" id="login-password" placeholder="••••••••"
+               onkeydown="if(event.key==='Enter') doLogin()" />
+      </div>
+      <button class="btn-primary" onclick="doLogin()">Войти</button>
+      <div class="error-msg" id="login-error"></div>
+    </div>
+  </div>
+
+  <!-- Admin main view -->
+  <div id="admin-view" style="display:none">
+    <div class="sidebar">
+      <div class="sidebar-header">Папки</div>
+      <div class="folder-tree" id="folder-tree"></div>
+    </div>
+    <div class="content">
+      <div class="content-header">
+        <h2 id="content-title">Выберите папку</h2>
+        <button class="btn btn-outline" id="btn-create-folder" onclick="openCreateModal()">+ Создать папку</button>
+        <button class="btn btn-outline" id="btn-edit-folder" style="display:none" onclick="openEditModal()">Редактировать</button>
+        <button class="btn btn-danger-outline" id="btn-delete-folder" style="display:none" onclick="confirmDelete()">Удалить папку</button>
+      </div>
+      <div class="content-body" id="content-body">
+        <div style="color:var(--text-muted);padding:40px 0;text-align:center;">
+          Выберите папку в дереве слева
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Create/Edit Folder Modal -->
+<div class="modal-backdrop" id="folder-modal" style="display:none" onclick="if(event.target===this) closeFolderModal()">
+  <div class="modal">
+    <h3 id="modal-title">Создать папку</h3>
+    <div class="modal-field">
+      <label>Название папки</label>
+      <input type="text" id="modal-name" placeholder="Название" />
+    </div>
+    <div class="modal-field">
+      <label>Родительская папка</label>
+      <select id="modal-parent" style="padding:9px 12px;background:var(--surface-alt);border:1.5px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.875rem;outline:none;width:100%;">
+        <option value="0">— Корневая —</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <div class="checkbox-row">
+        <input type="checkbox" id="modal-shared" onchange="toggleAccess()" />
+        <label for="modal-shared">Общий доступ (все пользователи)</label>
+      </div>
+    </div>
+    <div class="modal-field" id="modal-access-field">
+      <label>Доступ имеют (выберите сотрудников)</label>
+      <div class="employee-list" id="modal-employees"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeFolderModal()">Отмена</button>
+      <button class="btn btn-accent" onclick="submitFolderModal()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '/api/v1';
+let adminToken = sessionStorage.getItem('adminToken') || '';
+let adminId    = parseInt(sessionStorage.getItem('adminId') || '0');
+let adminFull  = sessionStorage.getItem('adminFull') || '';
+
+let allFolders   = [];
+let allEmployees = [];
+let selectedFolderId = null;
+let modalMode = 'create'; // 'create' | 'edit'
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+let toastTimer = null;
+function showToast(msg, type = 'ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, 3200);
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+async function doLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl    = document.getElementById('login-error');
+  errEl.textContent = '';
+
+  if (!email || !password) { errEl.textContent = 'Заполните все поля'; return; }
+
+  try {
+    const res = await fetch(`${API}/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      errEl.textContent = data.error || 'Ошибка входа';
+      return;
+    }
+    adminToken = data.token;
+    adminId    = data.admin_id;
+    adminFull  = data.full_name;
+    sessionStorage.setItem('adminToken', adminToken);
+    sessionStorage.setItem('adminId',    adminId);
+    sessionStorage.setItem('adminFull',  adminFull);
+    showAdminView();
+  } catch (e) {
+    errEl.textContent = 'Нет связи с сервером';
+  }
+}
+
+function logout() {
+  sessionStorage.clear();
+  adminToken = ''; adminId = 0; adminFull = '';
+  document.getElementById('admin-view').style.display = 'none';
+  document.getElementById('login-view').style.display = 'flex';
+  document.getElementById('btn-logout').style.display = 'none';
+  document.getElementById('admin-name').textContent = '';
+}
+
+function authHeaders() {
+  return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken };
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async () => {
+  if (!adminToken) return;
+  // Validate saved token
+  try {
+    const res = await fetch(`${API}/admin/validate`, {
+      headers: authHeaders()
+    });
+    if (res.ok) {
+      showAdminView();
+    } else {
+      sessionStorage.clear();
+    }
+  } catch { sessionStorage.clear(); }
+});
+
+async function showAdminView() {
+  document.getElementById('login-view').style.display  = 'none';
+  document.getElementById('admin-view').style.display  = 'flex';
+  document.getElementById('btn-logout').style.display  = 'inline-block';
+  document.getElementById('admin-name').textContent     = adminFull;
+  await Promise.all([loadFolders(), loadEmployees()]);
+}
+
+// ── Load data ─────────────────────────────────────────────────────────────────
+async function loadFolders() {
+  try {
+    const res = await fetch(`${API}/admin/folders`, { headers: authHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    allFolders = data.folders || [];
+    renderTree();
+  } catch {}
+}
+
+async function loadEmployees() {
+  try {
+    const res = await fetch(`${API}/admin/employees`, { headers: authHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    allEmployees = data.employees || [];
+  } catch {}
+}
+
+// ── Tree rendering ────────────────────────────────────────────────────────────
+function renderTree() {
+  const roots = allFolders.filter(f => !f.parent_id || f.parent_id === 0);
+  const el = document.getElementById('folder-tree');
+  el.innerHTML = '';
+  roots.forEach(f => renderTreeItem(el, f, 0));
+}
+
+function renderTreeItem(container, folder, depth) {
+  const div = document.createElement('div');
+  div.className = 'tree-item' + (folder.folder_id === selectedFolderId ? ' active' : '');
+  div.onclick = () => selectFolder(folder.folder_id);
+
+  const indent = document.createElement('span');
+  indent.className = 'indent';
+  indent.style.width = (depth * 16) + 'px';
+
+  const icon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+  </svg>`;
+
+  div.innerHTML = '';
+  div.appendChild(indent);
+  div.insertAdjacentHTML('beforeend', icon);
+  div.insertAdjacentHTML('beforeend',
+    `<span class="tree-item-name">${esc(folder.name)}</span>`);
+  if (folder.is_shared) {
+    div.insertAdjacentHTML('beforeend', `<span class="shared-badge">Общее</span>`);
+  }
+  container.appendChild(div);
+
+  // Children
+  const children = allFolders.filter(f => f.parent_id === folder.folder_id);
+  children.forEach(child => renderTreeItem(container, child, depth + 1));
+}
+
+// ── Select folder ─────────────────────────────────────────────────────────────
+async function selectFolder(id) {
+  selectedFolderId = id;
+  document.querySelectorAll('.tree-item').forEach(el => el.classList.remove('active'));
+  renderTree(); // re-render with active class
+
+  const folder = allFolders.find(f => f.folder_id === id);
+  if (!folder) return;
+
+  document.getElementById('content-title').textContent  = folder.name;
+  document.getElementById('btn-edit-folder').style.display   = 'inline-block';
+  document.getElementById('btn-delete-folder').style.display = 'inline-block';
+
+  // Fetch contents
+  try {
+    const res = await fetch(
+      `${API}/admin/folder-contents?folder_id=${id}`,
+      { headers: authHeaders() }
+    );
+    const data = await res.json();
+    renderFolderContents(folder, data);
+  } catch {
+    renderFolderContents(folder, {});
+  }
+}
+
+function renderFolderContents(folder, data) {
+  const body = document.getElementById('content-body');
+
+  // Access info
+  let accessHtml = '';
+  if (folder.is_shared) {
+    accessHtml = '<span class="no-restrict">Все пользователи</span>';
+  } else if (folder.allowed_employee_ids && folder.allowed_employee_ids.length) {
+    const names = folder.allowed_employee_ids.map(id => {
+      const emp = allEmployees.find(e => e.employee_id === id);
+      return emp ? `<span class="access-chip">${esc(emp.full_name)}</span>` : '';
+    }).join('');
+    accessHtml = `<div class="access-list">${names}</div>`;
+  } else {
+    accessHtml = '<span class="no-restrict">Нет доступа (папка закрыта)</span>';
+  }
+
+  // Subfolders
+  const subfolders = allFolders.filter(f => f.parent_id === folder.folder_id);
+  let subfoldersHtml = '';
+  if (subfolders.length) {
+    const tiles = subfolders.map(f => `
+      <div class="folder-tile" onclick="selectFolder(${f.folder_id})">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        <div class="folder-tile-name">${esc(f.name)}</div>
+        <div class="folder-tile-meta">${f.is_shared ? 'Общий доступ' : (f.allowed_employee_ids?.length || 0) + ' чел.'}</div>
+      </div>`).join('');
+    subfoldersHtml = `<div class="section-title">Подпапки</div><div class="subfolders-grid">${tiles}</div>`;
+  }
+
+  // Files
+  const files = data.files || [];
+  let filesHtml = '';
+  if (files.length) {
+    const rows = files.map(f => `
+      <div class="file-row">
+        <div class="file-row-name">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+          ${esc(f.name)}
+        </div>
+        <div class="file-row-size">${formatSize(f.size_bytes)}</div>
+        <div></div>
+      </div>`).join('');
+    filesHtml = `<div class="section-title">Файлы</div><div class="files-list">${rows}</div>`;
+  } else {
+    filesHtml = `<div class="section-title">Файлы</div><div class="empty-note">Нет файлов</div>`;
+  }
+
+  body.innerHTML = `
+    <div class="folder-card">
+      <h3>Доступ</h3>
+      ${accessHtml}
+    </div>
+    ${subfoldersHtml}
+    ${filesHtml}
+  `;
+}
+
+// ── Create Folder Modal ────────────────────────────────────────────────────────
+function openCreateModal() {
+  modalMode = 'create';
+  document.getElementById('modal-title').textContent = 'Создать папку';
+  document.getElementById('modal-name').value        = '';
+  document.getElementById('modal-shared').checked    = false;
+  document.getElementById('modal-access-field').style.display = '';
+
+  // Populate parent select
+  const sel = document.getElementById('modal-parent');
+  sel.innerHTML = '<option value="0">— Корневая —</option>';
+  allFolders.forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f.folder_id;
+    opt.textContent = f.fs_path;
+    if (selectedFolderId && f.folder_id === selectedFolderId) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  populateEmployees([]);
+  document.getElementById('folder-modal').style.display = 'flex';
+}
+
+function openEditModal() {
+  const folder = allFolders.find(f => f.folder_id === selectedFolderId);
+  if (!folder) return;
+  modalMode = 'edit';
+  document.getElementById('modal-title').textContent  = 'Редактировать папку';
+  document.getElementById('modal-name').value         = folder.name;
+  document.getElementById('modal-shared').checked     = folder.is_shared;
+  document.getElementById('modal-access-field').style.display = folder.is_shared ? 'none' : '';
+
+  // Parent select (show but disable for root folders)
+  const sel = document.getElementById('modal-parent');
+  sel.innerHTML = '<option value="0">— Корневая —</option>';
+  allFolders.filter(f => f.folder_id !== selectedFolderId).forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f.folder_id;
+    opt.textContent = f.fs_path;
+    if (folder.parent_id && f.folder_id === folder.parent_id) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  populateEmployees(folder.allowed_employee_ids || []);
+  document.getElementById('folder-modal').style.display = 'flex';
+}
+
+function closeFolderModal() {
+  document.getElementById('folder-modal').style.display = 'none';
+}
+
+function toggleAccess() {
+  const shared = document.getElementById('modal-shared').checked;
+  document.getElementById('modal-access-field').style.display = shared ? 'none' : '';
+}
+
+function populateEmployees(selectedIds) {
+  const container = document.getElementById('modal-employees');
+  container.innerHTML = '';
+  allEmployees.forEach(emp => {
+    const row = document.createElement('div');
+    row.className = 'emp-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = emp.employee_id;
+    cb.id = 'emp_' + emp.employee_id;
+    cb.checked = selectedIds.includes(emp.employee_id);
+    const label = document.createElement('label');
+    label.htmlFor = 'emp_' + emp.employee_id;
+    label.textContent = emp.full_name;
+    label.style.cursor = 'pointer';
+    row.appendChild(cb);
+    row.appendChild(label);
+    row.onclick = (e) => { if (e.target !== cb) cb.checked = !cb.checked; };
+    container.appendChild(row);
+  });
+}
+
+function getSelectedEmployeeIds() {
+  return Array.from(document.querySelectorAll('#modal-employees input[type=checkbox]:checked'))
+    .map(cb => parseInt(cb.value));
+}
+
+async function submitFolderModal() {
+  const name      = document.getElementById('modal-name').value.trim();
+  const isShared  = document.getElementById('modal-shared').checked;
+  const parentId  = parseInt(document.getElementById('modal-parent').value) || 0;
+  const allowedIds = isShared ? [] : getSelectedEmployeeIds();
+
+  if (!name) { showToast('Введите название папки', 'error'); return; }
+
+  try {
+    if (modalMode === 'create') {
+      const res = await fetch(`${API}/admin/folders/create`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ name, parent_id: parentId, allowed_employee_ids: allowedIds, is_shared: isShared, admin_id: adminId }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { showToast(data.error || 'Ошибка', 'error'); return; }
+      showToast('Папка создана', 'ok');
+    } else {
+      const res = await fetch(`${API}/admin/folders/edit`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ folder_id: selectedFolderId, new_name: name, allowed_employee_ids: allowedIds, is_shared: isShared, admin_id: adminId }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { showToast(data.error || 'Ошибка', 'error'); return; }
+      showToast('Папка обновлена', 'ok');
+    }
+    closeFolderModal();
+    await loadFolders();
+    if (selectedFolderId) selectFolder(selectedFolderId);
+  } catch {
+    showToast('Нет связи с сервером', 'error');
+  }
+}
+
+async function confirmDelete() {
+  const folder = allFolders.find(f => f.folder_id === selectedFolderId);
+  if (!folder) return;
+  if (!confirm(`Удалить папку «${folder.name}» и все её содержимое?`)) return;
+
+  try {
+    const res = await fetch(
+      `${API}/admin/folders/delete?folder_id=${selectedFolderId}&admin_id=${adminId}`,
+      { method: 'DELETE', headers: authHeaders() }
+    );
+    const data = await res.json();
+    if (!res.ok || (data.ok === false)) { showToast(data.error || 'Ошибка', 'error'); return; }
+    showToast('Папка удалена', 'ok');
+    selectedFolderId = null;
+    document.getElementById('content-title').textContent = 'Выберите папку';
+    document.getElementById('content-body').innerHTML = '<div style="color:var(--text-muted);padding:40px 0;text-align:center;">Выберите папку в дереве слева</div>';
+    document.getElementById('btn-edit-folder').style.display   = 'none';
+    document.getElementById('btn-delete-folder').style.display = 'none';
+    await loadFolders();
+  } catch {
+    showToast('Нет связи с сервером', 'error');
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' Б';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+  return (bytes / 1024 / 1024).toFixed(1) + ' МБ';
+}
+</script>
+</body>
+</html>

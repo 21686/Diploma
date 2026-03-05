@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package messenger;
+
+option cc_enable_arenas = true;
+option optimize_for = SPEED;
+
+// Сообщение, отправляемое в чат.
+// sender_id обязателен — FK на Employees(employee_id).
+// Имя и отдел берутся JOIN-ом на стороне сервера при чтении истории.
+message ChatMessage {
+  int64  message_id         = 1;  // Присваивается сервером (BIGSERIAL). При отправке = 0.
+  int32  sender_id          = 2;  // employee_id из таблицы Employees
+  string sender_name        = 3;  // Денормализовано для отображения (Employees.full_name)
+  string department         = 4;  // Денормализовано (Departments.name), может быть пустым
+  string text_content       = 5;  // Текст сообщения (Employees.text_content)
+  string attached_file_path = 6;  // Путь/имя одного прикреплённого файла (VARCHAR 1024)
+  int32  chat_id            = 7;  // FK на Chats(chat_id)
+  int64  sent_at            = 8;  // Unix timestamp (секунды). Заполняется сервером.
+}
+
+// Ответ сервера на отправку сообщения
+message SendMessageResponse {
+  int64 message_id = 1;  // BIGSERIAL ID, присвоенный БД
+  int64 sent_at    = 2;  // Unix timestamp момента сохранения
+}
+
+// Запрос на получение истории чата
+message GetChatHistoryRequest {
+  int32 chat_id       = 1;
+  int32 limit         = 2;  // макс. количество сообщений (default 50)
+  int32 offset        = 3;  // смещение для классической пагинации
+  int64 after_message_id = 4;  // вернуть только сообщения с message_id > N (для polling)
+}
+
+// Ответ с историей чата
+message GetChatHistoryResponse {
+  repeated ChatMessage messages = 1;
+}
+
+// Сервис мессенджера
+service messengerService {
+  // Отправка нового сообщения в чат
+  rpc SendMessage(ChatMessage) returns (SendMessageResponse);
+
+  // Получение истории чата (поддерживает polling через after_message_id)
+  rpc GetChatHistory(GetChatHistoryRequest) returns (GetChatHistoryResponse);
+}
