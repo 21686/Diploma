@@ -6,6 +6,12 @@ import AppSidebar from '@/components/AppSidebar.vue'
 const session = useSessionStore()
 const apiBase = 'http://localhost:50501/api/v1'
 
+const folderPanelCollapsed = ref(localStorage.getItem('fileFolderPanelCollapsed') === 'true')
+function toggleFolderPanel() {
+  folderPanelCollapsed.value = !folderPanelCollapsed.value
+  localStorage.setItem('fileFolderPanelCollapsed', String(folderPanelCollapsed.value))
+}
+
 // ── State ─────────────────────────────────────────────────────────────────────
 
 const folders        = ref([])
@@ -200,20 +206,29 @@ onMounted(() => {
     <div class="fm-layout">
 
       <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
-      <aside class="folders-panel">
-        <div class="panel-title">Папки</div>
+      <aside class="folders-panel" :class="{ collapsed: folderPanelCollapsed }">
+        <div class="panel-header">
+          <span v-if="!folderPanelCollapsed" class="panel-title">Папки</span>
+          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline v-if="folderPanelCollapsed" points="9,18 15,12 9,6"/>
+              <polyline v-else points="15,18 9,12 15,6"/>
+            </svg>
+          </button>
+        </div>
 
         <nav class="folder-list">
           <button
             class="folder-item"
             :class="{ active: !currentFolder }"
+            :title="folderPanelCollapsed ? 'Все папки' : ''"
             @click="goHome"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
               <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
               <polyline points="9 22 9 12 15 12 15 22"/>
             </svg>
-            <span class="folder-name">Все папки</span>
+            <span v-if="!folderPanelCollapsed" class="folder-name">Все папки</span>
           </button>
 
           <button
@@ -221,12 +236,13 @@ onMounted(() => {
             :key="folder.folder_id"
             class="folder-item"
             :class="{ active: currentFolder && currentFolder.folder_id === folder.folder_id }"
+            :title="folderPanelCollapsed ? folder.name : ''"
             @click="openFolder(folder)"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
-            <span class="folder-name">{{ folder.name }}</span>
+            <span v-if="!folderPanelCollapsed" class="folder-name">{{ folder.name }}</span>
           </button>
         </nav>
       </aside>
@@ -392,23 +408,63 @@ onMounted(() => {
 /* ── Folder sidebar ── */
 .folders-panel {
   width: 240px;
+  min-width: 240px;
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: width 0.2s ease, min-width 0.2s ease;
+}
+
+.folders-panel.collapsed {
+  width: 56px;
+  min-width: 56px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  min-height: 44px;
 }
 
 .panel-title {
-  padding: 16px 20px 12px;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.panel-toggle:hover {
+  background: var(--surface-alt, #21253a);
+  color: var(--text);
+}
+
+.folders-panel.collapsed .panel-header {
+  justify-content: center;
 }
 
 .folder-list {
@@ -424,7 +480,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 9px 10px;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -434,6 +490,13 @@ onMounted(() => {
   text-align: left;
   transition: background 0.15s, color 0.15s;
   width: 100%;
+  overflow: hidden;
+}
+
+.folders-panel.collapsed .folder-item {
+  justify-content: center;
+  padding: 9px 0;
+  gap: 0;
 }
 
 .folder-item:hover {
@@ -446,7 +509,6 @@ onMounted(() => {
   color: var(--accent);
 }
 
-.folder-item svg { flex-shrink: 0; }
 .folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Main content ── */

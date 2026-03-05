@@ -65,11 +65,11 @@ std::string readStorageRoot(const std::string& configDir) {
   auto [loader, loadErr] =
       config::ConfigLoader::Load(std::string(configDir) + "/web_config.json");
   if (loadErr) {
-    return "/var/lib/pulse/storage";
+    return "storage";
   }
   auto [root, rootErr] = loader.GetString("storage_root");
   if (rootErr) {
-    return "/var/lib/pulse/storage";
+    return "storage";
   }
   return root;
 }

@@ -197,6 +197,22 @@ add_custom_command(TARGET server POST_BUILD
     COMMENT "Copying admin panel to build directory"
 )
 
+# ── Create storage directory structure ─────────────────────────────────────────
+
+file(WRITE "${CMAKE_BINARY_DIR}/test_storage_file.txt"
+    "Тестовый файл файлового сервера Pulse.\n"
+    "Создан автоматически при сборке проекта.\n"
+)
+
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/storage/Общее"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/storage/Тест"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_BINARY_DIR}/test_storage_file.txt"
+        "$<TARGET_FILE_DIR:server>/storage/Тест/test.txt"
+    COMMENT "Creating storage directory structure"
+)
+
 # =======================================================
 # Standalone gRPC messenger server (отключён — запускается из main.cpp)
 # =======================================================
