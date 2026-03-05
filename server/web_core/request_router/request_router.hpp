@@ -9,6 +9,7 @@
 #include <string>
 
 #include "auth_service.hpp"
+#include "board_service.hpp"
 #include "file_manager_service.hpp"
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
@@ -132,6 +133,47 @@ class RequestRouter {
   /// @brief GET /api/v1/admin/employees
   error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
 
+  /// [Route Handlers — Board]
+
+  /// @brief GET /api/v1/boards?user_id=N
+  error HandleBoardGetBoards(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/boards/get?board_id=N&user_id=N
+  error HandleBoardGetBoard(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/create  body: {name, member_ids, admin_ids, creator_id}
+  error HandleBoardCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/update  body: {board_id, name, member_ids, admin_ids, user_id}
+  error HandleBoardUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/delete?board_id=N&user_id=N
+  error HandleBoardDelete(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/columns/create  body: {board_id, name, user_id}
+  error HandleColumnCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/columns/update  body: {column_id, board_id, name, user_id}
+  error HandleColumnUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/columns/delete?column_id=N&board_id=N&user_id=N
+  error HandleColumnDelete(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/cards/create
+  error HandleCardCreate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/update
+  error HandleCardUpdate(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/move  body: {card_id, board_id, new_column_id, new_position, user_id}
+  error HandleCardMove(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/cards/delete?card_id=N&board_id=N&user_id=N
+  error HandleCardDelete(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/boards/employees
+  error HandleBoardGetEmployees(const crow::request& req, crow::response& res);
+
   /// [Construction & Destruction]
 
 #pragma region RequestRouter::Construct
@@ -190,6 +232,8 @@ class RequestRouter {
   fileMgr::FileManagerServicePtr fileManagerService = nullptr;
   /// @brief Absolute path to file storage root (read from web_config.json)
   std::string storageRoot_;
+  /// @brief Board HTTP→gRPC bridge
+  boardSvc::BoardServicePtr boardService = nullptr;
 };
 
 }  // namespace webCore

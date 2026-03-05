@@ -96,6 +96,20 @@ RequestRouter::RequestRouter(const Config& config) {
     }
   }
 
+  // Initialize board gRPC client
+  auto [boardAddress, boardAddrErr] = grpcLoader.GetString("board_grpc_address");
+  if (boardAddrErr) {
+    logger.Error("Failed to read board_grpc_address: " + boardAddrErr->What());
+  } else {
+    auto [boardSvcInstance, boardErr] =
+        boardSvc::BoardService::Create(boardAddress);
+    if (boardErr) {
+      logger.Error("Failed to create BoardService: " + boardErr->What());
+    } else {
+      this->boardService = std::move(boardSvcInstance);
+    }
+  }
+
   // Load storage root from web config
   auto [webLoader, webLoadErr] =
       config::ConfigLoader::Load(config.webConfigPath);
@@ -1452,6 +1466,575 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
   }
 
   auto [employees, err] = this->fileManagerService->GetEmployees();
+  if (err) {
+    logger.Error("GetEmployees failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["employees"] = employees;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Board: Get Boards
+// ───────────────────────────────────────────────────────
+
+error RequestRouter::HandleBoardGetBoards(const crow::request& req,
+                                           crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardGetBoardsHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id");
+    return nullptr;
+  }
+
+  auto [boards, err] = this->boardService->GetBoards(userId);
+  if (err) {
+    logger.Error("GetBoards failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["boards"] = boards;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Board: Get Board (full contents)
+// ────────────────────────────────────
+
+error RequestRouter::HandleBoardGetBoard(const crow::request& req,
+                                          crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardGetBoardHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  const auto boardIdStr = req.url_params.get("board_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!boardIdStr || !userIdStr) {
+    this->writeError(res, 400, "Missing query parameters: board_id and user_id required");
+    return nullptr;
+  }
+
+  int64_t boardId = 0;
+  int32_t userId = 0;
+  try {
+    boardId = std::stoll(boardIdStr);
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  auto [contents, err] = this->boardService->GetBoard(boardId, userId);
+  if (err) {
+    logger.Error("GetBoard failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, contents);
+  return nullptr;
+}
+
+// ── Board: Create
+// ────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleBoardCreate(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardCreateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("name") || !jsonBody.contains("creator_id")) {
+    this->writeError(res, 400, "Missing required fields: name, creator_id");
+    return nullptr;
+  }
+
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
+
+  std::vector<int32_t> memberIds;
+  std::vector<int32_t> adminIds;
+  if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
+    for (const auto& id : jsonBody["member_ids"]) {
+      memberIds.push_back(id.get<int32_t>());
+    }
+  }
+  if (jsonBody.contains("admin_ids") && jsonBody["admin_ids"].is_array()) {
+    for (const auto& id : jsonBody["admin_ids"]) {
+      adminIds.push_back(id.get<int32_t>());
+    }
+  }
+
+  auto [board, createErr] =
+      this->boardService->CreateBoard(name, memberIds, adminIds, creatorId);
+  if (createErr) {
+    logger.Error("CreateBoard failed: " + createErr->What());
+    this->writeError(res, 500, createErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Board created: " + name);
+  this->writeJson(res, 201, board);
+  return nullptr;
+}
+
+// ── Board: Update
+// ────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleBoardUpdate(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardUpdateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
+      !jsonBody.contains("user_id")) {
+    this->writeError(res, 400, "Missing required fields: board_id, name, user_id");
+    return nullptr;
+  }
+
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+
+  std::vector<int32_t> memberIds;
+  std::vector<int32_t> adminIds;
+  if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
+    for (const auto& id : jsonBody["member_ids"]) {
+      memberIds.push_back(id.get<int32_t>());
+    }
+  }
+  if (jsonBody.contains("admin_ids") && jsonBody["admin_ids"].is_array()) {
+    for (const auto& id : jsonBody["admin_ids"]) {
+      adminIds.push_back(id.get<int32_t>());
+    }
+  }
+
+  auto [board, updateErr] =
+      this->boardService->UpdateBoard(boardId, name, memberIds, adminIds, userId);
+  if (updateErr) {
+    logger.Error("UpdateBoard failed: " + updateErr->What());
+    this->writeError(res, 403, updateErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, board);
+  return nullptr;
+}
+
+// ── Board: Delete
+// ────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleBoardDelete(const crow::request& req,
+                                        crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardDeleteHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  const auto boardIdStr = req.url_params.get("board_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!boardIdStr || !userIdStr) {
+    this->writeError(res, 400, "Missing query parameters: board_id and user_id required");
+    return nullptr;
+  }
+
+  int64_t boardId = 0;
+  int32_t userId = 0;
+  try {
+    boardId = std::stoll(boardIdStr);
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  const auto err = this->boardService->DeleteBoard(boardId, userId);
+  if (err) {
+    logger.Error("DeleteBoard failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Column: Create
+// ───────────────────────────────────────────────────────────
+
+error RequestRouter::HandleColumnCreate(const crow::request& req,
+                                         crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "ColumnCreateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
+      !jsonBody.contains("user_id")) {
+    this->writeError(res, 400, "Missing required fields: board_id, name, user_id");
+    return nullptr;
+  }
+
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+
+  auto [column, createErr] =
+      this->boardService->CreateColumn(boardId, name, userId);
+  if (createErr) {
+    logger.Error("CreateColumn failed: " + createErr->What());
+    this->writeError(res, 403, createErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 201, column);
+  return nullptr;
+}
+
+// ── Column: Update
+// ───────────────────────────────────────────────────────────
+
+error RequestRouter::HandleColumnUpdate(const crow::request& req,
+                                         crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "ColumnUpdateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("column_id") || !jsonBody.contains("board_id") ||
+      !jsonBody.contains("name") || !jsonBody.contains("user_id")) {
+    this->writeError(res, 400, "Missing required fields");
+    return nullptr;
+  }
+
+  const auto columnId = jsonBody["column_id"].get<int64_t>();
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto name = jsonBody["name"].get<std::string>();
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+
+  auto [column, updateErr] =
+      this->boardService->UpdateColumn(columnId, boardId, name, userId);
+  if (updateErr) {
+    logger.Error("UpdateColumn failed: " + updateErr->What());
+    this->writeError(res, 403, updateErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, column);
+  return nullptr;
+}
+
+// ── Column: Delete
+// ───────────────────────────────────────────────────────────
+
+error RequestRouter::HandleColumnDelete(const crow::request& req,
+                                         crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "ColumnDeleteHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  const auto columnIdStr = req.url_params.get("column_id");
+  const auto boardIdStr = req.url_params.get("board_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!columnIdStr || !boardIdStr || !userIdStr) {
+    this->writeError(res, 400, "Missing query parameters: column_id, board_id, user_id required");
+    return nullptr;
+  }
+
+  int64_t columnId = 0;
+  int64_t boardId = 0;
+  int32_t userId = 0;
+  try {
+    columnId = std::stoll(columnIdStr);
+    boardId = std::stoll(boardIdStr);
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  const auto err = this->boardService->DeleteColumn(columnId, boardId, userId);
+  if (err) {
+    logger.Error("DeleteColumn failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Card: Create
+// ─────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleCardCreate(const crow::request& req,
+                                       crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CardCreateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("column_id") || !jsonBody.contains("board_id") ||
+      !jsonBody.contains("title") || !jsonBody.contains("creator_id")) {
+    this->writeError(res, 400, "Missing required fields: column_id, board_id, title, creator_id");
+    return nullptr;
+  }
+
+  const auto columnId = jsonBody["column_id"].get<int64_t>();
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto title = jsonBody["title"].get<std::string>();
+  const auto description =
+      jsonBody.value("description", std::string{});
+  const auto priority = jsonBody.value("priority", std::string{"medium"});
+  const auto deadline = jsonBody.value("deadline", int64_t{0});
+  const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
+  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
+
+  auto [card, createErr] = this->boardService->CreateCard(
+      columnId, boardId, title, description, priority, deadline, assigneeId,
+      creatorId);
+  if (createErr) {
+    logger.Error("CreateCard failed: " + createErr->What());
+    this->writeError(res, 403, createErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 201, card);
+  return nullptr;
+}
+
+// ── Card: Update
+// ─────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleCardUpdate(const crow::request& req,
+                                       crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CardUpdateHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
+      !jsonBody.contains("title") || !jsonBody.contains("user_id")) {
+    this->writeError(res, 400, "Missing required fields: card_id, board_id, title, user_id");
+    return nullptr;
+  }
+
+  const auto cardId = jsonBody["card_id"].get<int64_t>();
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto title = jsonBody["title"].get<std::string>();
+  const auto description = jsonBody.value("description", std::string{});
+  const auto priority = jsonBody.value("priority", std::string{"medium"});
+  const auto deadline = jsonBody.value("deadline", int64_t{0});
+  const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+
+  auto [card, updateErr] = this->boardService->UpdateCard(
+      cardId, boardId, title, description, priority, deadline, assigneeId,
+      userId);
+  if (updateErr) {
+    logger.Error("UpdateCard failed: " + updateErr->What());
+    this->writeError(res, 403, updateErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, card);
+  return nullptr;
+}
+
+// ── Card: Move
+// ───────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleCardMove(const crow::request& req,
+                                     crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CardMoveHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
+      !jsonBody.contains("new_column_id") || !jsonBody.contains("user_id")) {
+    this->writeError(res, 400, "Missing required fields: card_id, board_id, new_column_id, user_id");
+    return nullptr;
+  }
+
+  const auto cardId = jsonBody["card_id"].get<int64_t>();
+  const auto boardId = jsonBody["board_id"].get<int64_t>();
+  const auto newColumnId = jsonBody["new_column_id"].get<int64_t>();
+  const auto newPosition = jsonBody.value("new_position", int32_t{0});
+  const auto userId = jsonBody["user_id"].get<int32_t>();
+
+  auto [card, moveErr] = this->boardService->MoveCard(cardId, boardId,
+                                                       newColumnId, newPosition,
+                                                       userId);
+  if (moveErr) {
+    logger.Error("MoveCard failed: " + moveErr->What());
+    this->writeError(res, 403, moveErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, card);
+  return nullptr;
+}
+
+// ── Card: Delete
+// ─────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleCardDelete(const crow::request& req,
+                                       crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CardDeleteHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  const auto cardIdStr = req.url_params.get("card_id");
+  const auto boardIdStr = req.url_params.get("board_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!cardIdStr || !boardIdStr || !userIdStr) {
+    this->writeError(res, 400, "Missing query parameters: card_id, board_id, user_id required");
+    return nullptr;
+  }
+
+  int64_t cardId = 0;
+  int64_t boardId = 0;
+  int32_t userId = 0;
+  try {
+    cardId = std::stoll(cardIdStr);
+    boardId = std::stoll(boardIdStr);
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  const auto err = this->boardService->DeleteCard(cardId, boardId, userId);
+  if (err) {
+    logger.Error("DeleteCard failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Board: Get Employees
+// ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
+                                              crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "BoardEmployeesHandler");
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [employees, err] = this->boardService->GetEmployees();
   if (err) {
     logger.Error("GetEmployees failed: " + err->What());
     this->writeError(res, 500, err->What());

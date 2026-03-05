@@ -2,6 +2,7 @@
 #include <string>
 #include <thread>
 
+#include "board_service.hpp"
 #include "config_loader.hpp"
 #include "errors/errors.hpp"
 #include "file_manager_service.hpp"
@@ -24,6 +25,7 @@ inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
 inline constexpr auto messengerWorkerThreads = 2;
 inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
 inline constexpr auto fileManagerGrpcAddress = "0.0.0.0:50504";
+inline constexpr auto boardGrpcAddress = "0.0.0.0:50505";
 
 }  // namespace policy
 
@@ -82,6 +84,7 @@ std::string readStorageRoot(const std::string& configDir) {
 ///   Рабочий 2 → messenger::AsyncMessengerServer (gRPC  :50502, async CQ)
 ///   Рабочий 3 → mailSvc::RunMailServer          (gRPC  :50503, sync)
 ///   Рабочий 4 → fileMgr::RunFileManagerServer   (gRPC  :50504, sync)
+///   Рабочий 5 → boardSvc::RunBoardServer        (gRPC  :50505, sync)
 ///
 error StartServers() {
   // Читаем строку подключения к БД один раз
@@ -162,6 +165,22 @@ error StartServers() {
   std::println("[INFO] File manager gRPC server starting on {}",
                policy::fileManagerGrpcAddress);
 
+  // ── Рабочий 5: синхронный gRPC-сервер досок задач ────────────────────
+
+  auto boardThread = std::thread([dbConnectionString]() {
+    const auto err = boardSvc::RunBoardServer(policy::boardGrpcAddress,
+                                              dbConnectionString,
+                                              server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Board gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Board gRPC server starting on {}",
+               policy::boardGrpcAddress);
+
   // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
 
   const auto err = server::Run();
@@ -177,6 +196,9 @@ error StartServers() {
   }
   if (fileManagerThread.joinable()) {
     fileManagerThread.join();
+  }
+  if (boardThread.joinable()) {
+    boardThread.join();
   }
 
   return err;

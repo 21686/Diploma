@@ -244,6 +244,99 @@ void WebServer::setupRoutes() {
         this->router_->HandleAdminGetEmployees(req, res);
         return res;
       });
+
+  // ── Board ────────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetBoards(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/get")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetBoard(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/columns/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleColumnDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardCreate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdate(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/move")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardMove(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardDelete(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/employees")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleBoardGetEmployees(req, res);
+        return res;
+      });
 }
 
 // ── Start / Stop
