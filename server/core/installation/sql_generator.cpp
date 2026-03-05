@@ -277,6 +277,67 @@ CREATE TABLE IF NOT EXISTS AdminAuditLog (
 CREATE INDEX IF NOT EXISTS idx_adminaudit_admin  ON AdminAuditLog(admin_id);
 CREATE INDEX IF NOT EXISTS idx_adminaudit_logged ON AdminAuditLog(logged_at);
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Task Board
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Table: Boards
+CREATE TABLE IF NOT EXISTS Boards (
+    board_id   BIGSERIAL PRIMARY KEY,
+    name       VARCHAR(255) NOT NULL,
+    member_ids JSONB NOT NULL DEFAULT '[]',
+    admin_ids  JSONB NOT NULL DEFAULT '[]',
+    created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boards_members ON Boards USING GIN (member_ids);
+CREATE INDEX IF NOT EXISTS idx_boards_admins  ON Boards USING GIN (admin_ids);
+
+-- Table: BoardColumns
+CREATE TABLE IF NOT EXISTS BoardColumns (
+    column_id  BIGSERIAL PRIMARY KEY,
+    board_id   BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    name       VARCHAR(255) NOT NULL,
+    position   INT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardcolumns_board ON BoardColumns(board_id);
+
+-- Table: BoardCards
+CREATE TABLE IF NOT EXISTS BoardCards (
+    card_id     BIGSERIAL PRIMARY KEY,
+    column_id   BIGINT NOT NULL REFERENCES BoardColumns(column_id) ON DELETE CASCADE,
+    board_id    BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    title       VARCHAR(500) NOT NULL,
+    description TEXT,
+    priority    VARCHAR(20) NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high')),
+    deadline    BIGINT,
+    assignee_id INT REFERENCES Employees(employee_id) ON DELETE SET NULL,
+    creator_id  INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    position    INT NOT NULL DEFAULT 0,
+    created_at  BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardcards_column   ON BoardCards(column_id);
+CREATE INDEX IF NOT EXISTS idx_boardcards_board    ON BoardCards(board_id);
+CREATE INDEX IF NOT EXISTS idx_boardcards_assignee ON BoardCards(assignee_id);
+
+-- Table: BoardAuditLog
+CREATE TABLE IF NOT EXISTS BoardAuditLog (
+    log_id      BIGSERIAL PRIMARY KEY,
+    board_id    BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    employee_id INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    action      VARCHAR(64) NOT NULL,
+    entity_type VARCHAR(32) NOT NULL,
+    entity_id   BIGINT,
+    details     TEXT,
+    logged_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardaudit_board    ON BoardAuditLog(board_id);
+CREATE INDEX IF NOT EXISTS idx_boardaudit_employee ON BoardAuditLog(employee_id);
+CREATE INDEX IF NOT EXISTS idx_boardaudit_logged   ON BoardAuditLog(logged_at);
+
 -- Grant privileges to 'admin' user on schema objects
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
