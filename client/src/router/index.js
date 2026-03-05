@@ -38,6 +38,11 @@ const routes = [
         component: () => import('../views/FileView.vue'),
     },
     {
+        path: '/boards',
+        name: 'boards',
+        component: () => import('../views/BoardView.vue'),
+    },
+    {
         path: '/:pathMatch(.*)*',
         redirect: '/auth',
     },
