@@ -59,6 +59,10 @@ onMounted(async () => {
 async function loadFolders() {
   try {
     const response = await fetch(`${apiBase}/mail/folders?user_id=${session.userId}`)
+    if (!response.ok) {
+      showToast('Ошибка загрузки папок', 'error')
+      return
+    }
     const data = await response.json()
     folders.value = data.folders || []
     if (folders.value.length > 0) {
@@ -86,6 +90,10 @@ async function loadMails(folderId) {
     if (folderId) params.set('folder_id', folderId)
 
     const response = await fetch(`${apiBase}/mail/list?${params}`)
+    if (!response.ok) {
+      showToast('Ошибка загрузки писем', 'error')
+      return
+    }
     const data = await response.json()
     mails.value = data.mails || []
     viewMode.value = 'list'
@@ -228,11 +236,15 @@ const renameValue    = ref('')
 async function createFolder() {
   if (!newFolderName.value.trim()) return
   try {
-    await fetch(`${apiBase}/mail/folders/create`, {
+    const response = await fetch(`${apiBase}/mail/folders/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: session.userId, name: newFolderName.value }),
     })
+    if (!response.ok) {
+      showToast('Ошибка создания папки', 'error')
+      return
+    }
     newFolderName.value = ''
     showFolderInput.value = false
     await loadFolders()
