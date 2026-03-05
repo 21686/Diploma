@@ -127,3 +127,33 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
 -- INSERT INTO Admins (full_name, email, password_hash)
 -- VALUES ('Системный администратор', 'admin@pulse.local', 'ЗАМЕНИТЕ_НА_ХЭШ')
 -- ON CONFLICT (email) DO NOTHING;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Начальные данные файлового сервера
+-- Очищает таблицы папок и файлов, затем загружает структуру хранилища.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ── Очистка таблиц ────────────────────────────────────────────────────────────
+
+TRUNCATE FileServerAuditLog;
+TRUNCATE AdminAuditLog;
+TRUNCATE FileServerFiles;
+TRUNCATE FileServerFolders RESTART IDENTITY CASCADE;
+
+-- ── Корневая папка хранилища ──────────────────────────────────────────────────
+
+INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
+VALUES ('storage', NULL, 'storage', '[]', TRUE);
+
+-- ── Подпапки корневой папки ───────────────────────────────────────────────────
+
+INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
+VALUES
+    ('Общее',  1, 'storage/Общее', '[]', TRUE),
+    ('Тест',   1, 'storage/Тест',  '[]', TRUE);
+
+-- ── Тестовый файл в папке Тест ───────────────────────────────────────────────
+-- uploaded_by ссылается на Employees(employee_id); используется id=1 (первый сотрудник)
+
+INSERT INTO FileServerFiles (folder_id, name, fs_path, size_bytes, uploaded_by)
+VALUES (3, 'test.txt', 'storage/Тест/test.txt', 78, 1);

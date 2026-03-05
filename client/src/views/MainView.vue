@@ -43,10 +43,21 @@
               <span class="qc-icon">📧</span>
               Почта
             </router-link>
-            <a href="#" class="quick-card">
+            <router-link to="/files" class="quick-card">
               <span class="qc-icon">📁</span>
               Файлы
-            </a>
+            </router-link>
+            <router-link to="/boards" class="quick-card">
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="9" rx="1"/>
+                  <rect x="14" y="3" width="7" height="5" rx="1"/>
+                  <rect x="14" y="12" width="7" height="9" rx="1"/>
+                  <rect x="3" y="16" width="7" height="5" rx="1"/>
+                </svg>
+              </span>
+              Доски задач
+            </router-link>
             <router-link to="/profile" class="quick-card">
               <span class="qc-icon">👤</span>
               Профиль

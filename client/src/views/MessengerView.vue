@@ -395,7 +395,7 @@ onUnmounted(() => {
 
 /* ── Панель чатов ── */
 .chat-list-panel {
-  width: 280px;
+  width: 240px;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;

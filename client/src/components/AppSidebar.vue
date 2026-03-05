@@ -1,5 +1,5 @@
 <template>
-    <div class="sidebar">
+    <div class="sidebar" :class="{ collapsed }">
         <div class="sidebar-logo" title="Pulse">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                 stroke-linecap="round" stroke-linejoin="round">
@@ -12,9 +12,9 @@
                 v-for="item in navItems"
                 :key="item.to"
                 :to="item.to"
-                class="sidebar-icon"
+                class="sidebar-item"
                 :class="{ active: $route.path === item.to }"
-                :title="item.title"
+                :title="collapsed ? item.title : ''"
             >
                 <svg v-if="item.name === 'main'" width="20" height="20" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -41,28 +41,46 @@
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
+                <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
             </router-link>
         </nav>
 
-        <!-- Профиль — прибит к низу -->
         <div class="sidebar-bottom">
             <router-link
                 to="/profile"
-                class="sidebar-icon"
+                class="sidebar-item"
                 :class="{ active: $route.path === '/profile' }"
-                title="Профиль"
+                :title="collapsed ? 'Профиль' : ''"
             >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                     <circle cx="12" cy="7" r="4"/>
                 </svg>
+                <span v-if="!collapsed" class="nav-label">Профиль</span>
             </router-link>
+
+            <button class="toggle-btn" @click="toggleSidebar" :title="collapsed ? 'Развернуть' : 'Свернуть'">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline v-if="collapsed" points="9,18 15,12 9,6"/>
+                    <polyline v-else points="15,18 9,12 15,6"/>
+                </svg>
+            </button>
         </div>
     </div>
 </template>
 
 <script setup>
+import { ref } from 'vue'
+
+const collapsed = ref(localStorage.getItem('sidebarCollapsed') === 'true')
+
+function toggleSidebar() {
+    collapsed.value = !collapsed.value
+    localStorage.setItem('sidebarCollapsed', String(collapsed.value))
+}
+
 const navItems = [
     { to: '/main',      name: 'main',      title: 'Главная'    },
     { to: '/mail',      name: 'mail',      title: 'Почта'      },
@@ -74,14 +92,22 @@ const navItems = [
 
 <style scoped>
 .sidebar {
-    width: 72px;
+    width: 220px;
+    min-width: 220px;
     background: var(--sidebar-bg);
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
     padding: 16px 0;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
+    transition: width 0.2s ease, min-width 0.2s ease;
+    overflow: hidden;
+}
+
+.sidebar.collapsed {
+    width: 72px;
+    min-width: 72px;
 }
 
 .sidebar-logo {
@@ -92,7 +118,7 @@ const navItems = [
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 16px;
+    margin: 0 auto 16px;
     box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);
     flex-shrink: 0;
 }
@@ -106,39 +132,76 @@ const navItems = [
 .sidebar-nav {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    width: 100%;
-    padding: 0 12px;
+    gap: 2px;
     flex: 1;
+    padding: 0 10px;
+    overflow: hidden;
 }
 
 .sidebar-bottom {
-    width: 100%;
-    padding: 0 12px;
+    padding: 0 10px;
     border-top: 1px solid rgba(255, 255, 255, 0.07);
     padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
-.sidebar-icon {
-    width: 100%;
-    height: 48px;
-    border-radius: 10px;
+.sidebar-item {
     display: flex;
     align-items: center;
-    justify-content: center;
+    gap: 12px;
+    height: 44px;
+    padding: 0 10px;
+    border-radius: 10px;
     text-decoration: none;
     color: #94a3b8;
     transition: background var(--transition), color var(--transition);
+    white-space: nowrap;
+    overflow: hidden;
+    flex-shrink: 0;
 }
 
-.sidebar-icon:hover {
+.sidebar.collapsed .sidebar-item {
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+}
+
+.sidebar-item:hover {
     background: rgba(255, 255, 255, 0.08);
     color: white;
 }
 
-.sidebar-icon.active {
+.sidebar-item.active {
     background: var(--sidebar-act);
     color: white;
     box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3);
+}
+
+.nav-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.toggle-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    width: 100%;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: background var(--transition), color var(--transition);
+}
+
+.toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: white;
 }
 </style>
