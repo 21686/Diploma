@@ -1,124 +1,224 @@
-#include <atomic>
-#include <csignal>
-#include <iostream>
-#include <memory>
 #include <print>
 #include <string>
 #include <thread>
 
-#include "web_server.hpp"
-
-// #include "desktop_api_server.hpp"  // Порт 50502 — API для desktop-клиента
+#include "board_service.hpp"
+#include "config_loader.hpp"
+#include "errors/errors.hpp"
+#include "file_manager_service.hpp"
 #include "installation/sql_generator.hpp"
-#include "web_initialize.hpp"  // Порт 50501 — включение веб-сервера
+#include "mail_service.hpp"
+#include "messenger_service.hpp"
+#include "server_manager/server_manager.hpp"
 #include "web_server.hpp"
 
-/**
- * @brief Global flag for graceful shutdown.
- */
-std::atomic<bool> shutdownRequested{false};
+// ── Константы
+// ─────────────────────────────────────────────────────────────────
 
-/**
- * @brief Signal handler for SIGINT (Ctrl+C).
- */
-void signal_handler(int signal) {
-  if (signal == SIGINT) {
-    std::println("[INFO] Shutdown signal received. Stopping all services...");
-    shutdownRequested.store(true);
-  }
-}
+namespace policy {
 
-/**
- * @brief Starts the main server (gRPC + HTTP API on port 50502).
- * @return error
- */
-error ServerRun() {
-  //   std::signal(SIGINT, signal_handler);
+// Директория с конфигами (db_config.json, web_config.json, grpc_config.json).
+// CMakeLists POST_BUILD копирует их рядом с исполняемым файлом.
+inline constexpr auto configDir = ".";
+inline constexpr auto webServerPort = uint16_t{50501};
+inline constexpr auto messengerGrpcAddress = "0.0.0.0:50502";
+inline constexpr auto messengerWorkerThreads = 2;
+inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
+inline constexpr auto fileManagerGrpcAddress = "0.0.0.0:50504";
+inline constexpr auto boardGrpcAddress = "0.0.0.0:50505";
 
-  //   // Reset shutdown flag before starting
-  //   shutdownRequested.store(false);
+}  // namespace policy
 
-  //   // Start HTTP server for desktop API
-  //   auto desktopServer = desktopApi::WebServer::Create(50502);
-  //   auto desktopErr = desktopServer->Start();
-  //   if (desktopErr) {
-  //     std::println("[ERROR] Failed to start desktop API server: {}",
-  //                  desktopErr->What());
-  //     return desktopErr;
-  //   }
+// ── Чтение строки подключения к БД из конфига
+// ─────────────────────────────────────────────
 
-  //   std::println("[INFO] Desktop API server started on port 50502");
-
-  //   // Start gRPC server (blocking call)
-  //   auto grpcErr = server::Run();
-
-  //   // Stop HTTP server after gRPC finishes
-  //   desktopServer->Stop();
-
-  //   if (grpcErr) {
-  //     std::println("[ERROR] gRPC server failed: {}", grpcErr->What());
-  //     return grpcErr;
-  //   }
-
-  //   std::println("[INFO] Server stopped gracefully.");
-  return nullptr;
-}
-
-/**
- * @brief Runs web server on port 50501 (implementation in web_main.cpp).
- * @return error
- */
-error WebMain() {
-  auto authServer = webCore::WebServer::Create(50501);
-  auto authErr = authServer->Start();
-  if (authErr) {
-    std::println("[ERROR] Failed to start auth server: {}", authErr->What());
-    return authErr;
+std::tuple<std::string, error> readDbConnectionString(
+    const std::string& configDir) {
+  auto [loader, loadErr] =
+      config::ConfigLoader::Load(std::string(configDir) + "/db_config.json");
+  if (loadErr) {
+    return {"", errors::Wrap(loadErr, "Failed to load db_config.json")};
   }
 
-  std::println("[INFO] Auth server started on port 50501");
-  std::println(
-      "[INFO] Press Ctrl+C or select 'Shutdown' in another terminal to stop.");
+  auto [host, hostErr] = loader.GetString("host");
+  auto [dbname, dbErr] = loader.GetString("dbname");
+  auto [user, userErr] = loader.GetString("user");
+  auto [password, passErr] = loader.GetString("password");
+  auto [port, portErr] = loader.GetInt("port");
 
-  // БЛОКИРУЕМ ВЫПОЛНЕНИЕ, пока сервер работает
-  while (!shutdownRequested.load()) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto fieldErr = errors::Join(hostErr, dbErr, userErr, passErr, portErr);
+  if (fieldErr) {
+    return {"", errors::Wrap(fieldErr, "DB config missing required fields")};
   }
 
-  authServer->Stop();
-  return nullptr;
+  const auto connectionString =
+      "host=" + host + " port=" + std::to_string(port) + " dbname=" + dbname +
+      " user=" + user + " password=" + password;
+
+  return {connectionString, nullptr};
 }
 
-/**
- * @brief Shuts down all running services gracefully.
- * @return error
- */
-error Shutdown() {
-  std::println("[INFO] Initiating graceful shutdown...");
-  shutdownRequested.store(true);
+// ── Чтение корня хранилища из web_config.json
+// ────────────────────────────────────────────
 
-  // Allow some time for services to stop gracefully
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-  std::println("[INFO] All services stopped.");
-  return nullptr;
+std::string readStorageRoot(const std::string& configDir) {
+  auto [loader, loadErr] =
+      config::ConfigLoader::Load(std::string(configDir) + "/web_config.json");
+  if (loadErr) {
+    return "/var/lib/pulse/storage";
+  }
+  auto [root, rootErr] = loader.GetString("storage_root");
+  if (rootErr) {
+    return "/var/lib/pulse/storage";
+  }
+  return root;
 }
 
-/**
- * @brief Displays the control panel menu and handles user choices.
- */
+// ── StartServers
+// ─────────────────────────────────────────────────────────────────
+
+///
+/// @brief
+/// Запускает рабочие потоки:
+///   Рабочий 1 → webCore::WebServer             (HTTP  :50501)
+///   Рабочий 2 → messenger::AsyncMessengerServer (gRPC  :50502, async CQ)
+///   Рабочий 3 → mailSvc::RunMailServer          (gRPC  :50503, sync)
+///   Рабочий 4 → fileMgr::RunFileManagerServer   (gRPC  :50504, sync)
+///   Рабочий 5 → boardSvc::RunBoardServer        (gRPC  :50505, sync)
+///
+error StartServers() {
+  // Читаем строку подключения к БД один раз
+  auto [dbConnectionString, dbErr] = readDbConnectionString(policy::configDir);
+  if (dbErr) {
+    std::println("[WARN] {}", dbErr->What());
+    std::println("[WARN] gRPC servers will not have DB access.");
+  }
+
+  const auto storageRoot = readStorageRoot(policy::configDir);
+  std::println("[INFO] File storage root: {}", storageRoot);
+
+  // ── Рабочий 1: HTTP веб-сервер ─────────────────────────────────────────
+
+  auto webThread = std::thread([]() {
+    const auto webServer =
+        webCore::WebServer::Create(policy::webServerPort, policy::configDir);
+
+    const auto err = webServer->Start();
+    if (err) {
+      std::println("[ERROR] Web server failed to start: {}", err->What());
+      server::RequestShutdown();
+      return;
+    }
+
+    while (!server::IsShutdownRequested()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+
+    webServer->Stop();
+    std::println("[INFO] Web server stopped.");
+  });
+
+  // ── Рабочий 2: async gRPC-сервер мессенджера ──────────────────────────
+
+  auto messengerThread = std::thread([dbConnectionString]() {
+    const auto err = messenger::RunAsyncMessengerServer(
+        policy::messengerGrpcAddress, policy::messengerWorkerThreads,
+        dbConnectionString, server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Messenger gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Messenger gRPC server starting on {}",
+               policy::messengerGrpcAddress);
+
+  // ── Рабочий 3: синхронный gRPC-сервер почты ──────────────────────────
+
+  auto mailThread = std::thread([dbConnectionString]() {
+    const auto err = mailSvc::RunMailServer(
+        policy::mailGrpcAddress, dbConnectionString, server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Mail gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Mail gRPC server starting on {}",
+               policy::mailGrpcAddress);
+
+  // ── Рабочий 4: синхронный gRPC-сервер файлового менеджера ────────────
+
+  auto fileManagerThread = std::thread([dbConnectionString, storageRoot]() {
+    const auto err = fileMgr::RunFileManagerServer(
+        policy::fileManagerGrpcAddress, dbConnectionString, storageRoot,
+        server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] File manager gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] File manager gRPC server starting on {}",
+               policy::fileManagerGrpcAddress);
+
+  // ── Рабочий 5: синхронный gRPC-сервер досок задач ────────────────────
+
+  auto boardThread = std::thread([dbConnectionString]() {
+    const auto err = boardSvc::RunBoardServer(policy::boardGrpcAddress,
+                                              dbConnectionString,
+                                              server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Board gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Board gRPC server starting on {}",
+               policy::boardGrpcAddress);
+
+  // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
+
+  const auto err = server::Run();
+
+  if (webThread.joinable()) {
+    webThread.join();
+  }
+  if (messengerThread.joinable()) {
+    messengerThread.join();
+  }
+  if (mailThread.joinable()) {
+    mailThread.join();
+  }
+  if (fileManagerThread.joinable()) {
+    fileManagerThread.join();
+  }
+  if (boardThread.joinable()) {
+    boardThread.join();
+  }
+
+  return err;
+}
+
+// ── Menu
+// ─────────────────────────────────────────────────────────────────────────
+
 void Menu() {
   while (true) {
-    std::println("\n=== Corporate Messenger - Control Panel ===");
-    std::println("1. Install (generate database schema)");
-    std::println("2. Start main server (port 50502)");
-    std::println("3. Start web server (port 50501)");
-    std::println("4. Shutdown all services");
-    std::println("5. Exit");
-    std::println("=============================================");
-    std::print("Choose an option (1-5): ");
+    std::println("\n=== Corporate Messenger — Control Panel ===");
+    std::println("1. Install  (generate database schema)");
+    std::println("2. Start    (web :{} + messenger :50502 + mail :50503 + files :50504)",
+                 policy::webServerPort);
+    std::println("3. Shutdown (stop all services)");
+    std::println("4. Exit");
+    std::println("===========================================");
+    std::print("Choose an option (1-4): ");
 
-    int choice;
+    int choice = 0;
     if (!(std::cin >> choice)) {
       std::cin.clear();
       std::cin.ignore(10000, '\n');
@@ -137,50 +237,43 @@ void Menu() {
         std::getline(std::cin >> std::ws, outputPath);
 
         sqlgen::SqlGenerator generator(configPath, outputPath);
-        auto err = generator.Generate();
+        const auto err = generator.Generate();
         if (err) {
           std::println("[ERROR] {}", err->What());
         } else {
-          std::println("[DONE] SQL schema generated successfully!");
+          std::println("[DONE] SQL schema generated successfully.");
         }
         break;
       }
 
       case 2: {
-        auto err = ServerRun();
+        const auto err = StartServers();
         if (err) {
-          std::println("[ERROR] Failed to start main server: {}", err->What());
+          std::println("[ERROR] Server error: {}", err->What());
         }
         break;
       }
 
       case 3: {
-        auto err = WebMain();
-        if (err) {
-          std::println("[ERROR] Failed to start web server: {}", err->What());
-        }
+        server::RequestShutdown();
+        std::println("[INFO] Shutdown requested.");
         break;
       }
 
       case 4: {
-        auto err = Shutdown();
-        if (err) {
-          std::println("[ERROR] Shutdown failed: {}", err->What());
-        }
-        break;
-      }
-
-      case 5: {
-        std::println("[INFO] Exiting application.");
+        std::println("[INFO] Exiting.");
         return;
       }
 
       default:
-        std::println("[WARN] Please select option 1, 2, 3, 4, or 5.");
+        std::println("[WARN] Please select 1, 2, 3, or 4.");
         break;
     }
   }
 }
+
+// ── Entry point
+// ──────────────────────────────────────────────────────────────────
 
 int main() {
   Menu();

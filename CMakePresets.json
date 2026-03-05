@@ -8,7 +8,7 @@
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
                 "CMAKE_INSTALL_PREFIX": "${sourceDir}/install/${presetName}",
-                "VCPKG_OVERLAY_PORTS": "/home/kirill/vcpkg-ports"
+                "VCPKG_OVERLAY_PORTS": "/home/kirill/Desktop/Diploma/ports"
             }
         },
         {
@@ -45,6 +45,42 @@
                 "CMAKE_BUILD_TYPE": "Debug",
                 "BUILD_TESTS": "OFF",
                 "BUILD_SAMPLES": "OFF"
+            }
+        },
+        {
+            "name": "amd64-windows-release",
+            "displayName": "AMD64 Windows Release",
+            "inherits": [
+                "base"
+            ],
+            "generator": "Visual Studio 17 2022",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_COMPILER": "cl",
+                "CMAKE_CXX_COMPILER": "cl"
+            }
+        },
+        {
+            "name": "amd64-windows-debug",
+            "displayName": "AMD64 Windows Debug",
+            "inherits": [
+                "base"
+            ],
+            "generator": "Visual Studio 17 2022",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "BUILD_TESTS": "OFF",
+                "BUILD_SAMPLES": "OFF",
+                "CMAKE_C_COMPILER": "cl",
+                "CMAKE_CXX_COMPILER": "cl"
             }
         }
     ]

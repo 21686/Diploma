@@ -12,7 +12,7 @@
         },
         {
             "kind": "filesystem",
-            "path": "/home/kirill/vcpkg-ports",
+            "path": "ports",
             "packages": [
                 "errors",
                 "kvalog"

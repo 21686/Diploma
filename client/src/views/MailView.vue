@@ -1,0 +1,1092 @@
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { useSessionStore } from '@/stores/session'
+import AppSidebar from '@/components/AppSidebar.vue'
+
+const router = useRouter()
+const session = useSessionStore()
+const apiBase = 'http://localhost:50501/api/v1'
+
+// ── State ────────────────────────────────────────────────────────────
+const folders        = ref([])
+const mails          = ref([])
+const selectedMail   = ref(null)
+const activeFolderId = ref(null)
+const userPosition   = ref('')
+
+// Режимы: 'list' | 'view' | 'compose' | 'reply'
+const viewMode = ref('list')
+
+const compose = ref({
+  to: '',
+  subject: '',
+  body: '',
+  signature: '',
+  attachedFiles: [], // массив File-объектов
+})
+
+const replyTo = ref(null) // письмо, на которое отвечаем
+
+const isDragOver   = ref(false)
+const fileInputRef = ref(null)
+const toast        = ref({ show: false, message: '', type: 'success' })
+
+// ── Computed ─────────────────────────────────────────────────────────
+const activeFolderName = computed(() => {
+  if (!activeFolderId.value) return 'Все письма'
+  const f = folders.value.find(f => f.folder_id === activeFolderId.value)
+  return f ? f.name : 'Письма'
+})
+
+const unreadCount = computed(() =>
+  mails.value.filter(m => !m.is_read).length
+)
+
+// ── Init ─────────────────────────────────────────────────────────────
+onMounted(async () => {
+  await loadFolders()
+  await loadUserPosition()
+})
+
+async function loadFolders() {
+  try {
+    const response = await fetch(`${apiBase}/mail/folders?user_id=${session.userId}`)
+    const data = await response.json()
+    folders.value = data.folders || []
+    if (folders.value.length > 0) {
+      activeFolderId.value = null
+      await loadMails(null)
+    }
+  } catch (e) {
+    showToast('Ошибка загрузки папок', 'error')
+  }
+}
+
+async function loadUserPosition() {
+  if (!session.userId) return
+  try {
+    const response = await fetch(`${apiBase}/profile?user_id=${session.userId}`)
+    const data = await response.json()
+    userPosition.value = data.position || ''
+  } catch (_) {}
+}
+
+async function loadMails(folderId) {
+  activeFolderId.value = folderId
+  try {
+    const params = new URLSearchParams({ user_id: session.userId, limit: 100 })
+    if (folderId) params.set('folder_id', folderId)
+
+    const response = await fetch(`${apiBase}/mail/list?${params}`)
+    const data = await response.json()
+    mails.value = data.mails || []
+    viewMode.value = 'list'
+    selectedMail.value = null
+  } catch (e) {
+    showToast('Ошибка загрузки писем', 'error')
+  }
+}
+
+// ── Mail actions ─────────────────────────────────────────────────────
+async function openMail(mail) {
+  selectedMail.value = mail
+  viewMode.value = 'view'
+  if (!mail.is_read) {
+    await markRead(mail)
+  }
+}
+
+async function markRead(mail) {
+  try {
+    await fetch(`${apiBase}/mail/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mail_id: mail.mail_id }),
+    })
+    mail.is_read = true
+  } catch (_) {}
+}
+
+async function deleteMail(mailId) {
+  try {
+    await fetch(`${apiBase}/mail/delete?mail_id=${mailId}`, { method: 'DELETE' })
+    mails.value = mails.value.filter(m => m.mail_id !== mailId)
+    viewMode.value = 'list'
+    selectedMail.value = null
+    showToast('Письмо удалено')
+  } catch (_) {
+    showToast('Ошибка удаления', 'error')
+  }
+}
+
+// ── Reply ─────────────────────────────────────────────────────────────
+function openReply(mail) {
+  replyTo.value = mail
+  compose.value = {
+    to: mail.sender_email,
+    subject: mail.subject.startsWith('Re:') ? mail.subject : 'Re: ' + mail.subject,
+    body: '',
+    signature: buildSignature(),
+    attachedFiles: [],
+  }
+  viewMode.value = 'reply'
+}
+
+// ── Compose ───────────────────────────────────────────────────────────
+function openCompose() {
+  replyTo.value = null
+  compose.value = { to: '', subject: '', body: '', signature: buildSignature(), attachedFiles: [] }
+  viewMode.value = 'compose'
+}
+
+function buildSignature() {
+  const lines = ['С уважением,', session.userName]
+  if (userPosition.value) lines.push(userPosition.value)
+  return lines.join('\n')
+}
+
+async function sendMail() {
+  if (!compose.value.to.trim()) {
+    showToast('Укажите получателя', 'error')
+    return
+  }
+
+  const sig = compose.value.signature ? '\n\n' + compose.value.signature : ''
+  const bodyWithSig = compose.value.body + sig
+
+  const fileNames = compose.value.attachedFiles.map(f => f.name)
+
+  const payload = {
+    sender_id:      session.userId,
+    sender_email:   session.userEmail,
+    sender_name:    session.userName,
+    receiver_email: compose.value.to.trim(),
+    subject:        compose.value.subject,
+    body:           bodyWithSig,
+    attached_files: fileNames, // массив — нормализуется в request_router
+  }
+
+  try {
+    const response = await fetch(`${apiBase}/mail/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+
+    if (!response.ok) {
+      const err = await response.json()
+      showToast(err.error || 'Ошибка отправки', 'error')
+      return
+    }
+
+    showToast('Письмо отправлено')
+    viewMode.value = 'list'
+    replyTo.value = null
+    await loadFolders()
+  } catch (_) {
+    showToast('Ошибка сети', 'error')
+  }
+}
+
+// ── File upload ───────────────────────────────────────────────────────
+function triggerFileInput() {
+  fileInputRef.value?.click()
+}
+
+function handleDrop(event) {
+  isDragOver.value = false
+  applyFiles(Array.from(event.dataTransfer.files))
+}
+
+function handleFileSelect(event) {
+  applyFiles(Array.from(event.target.files))
+  event.target.value = ''
+}
+
+function applyFiles(files) {
+  compose.value.attachedFiles = [...compose.value.attachedFiles, ...files]
+}
+
+function removeFile(index) {
+  compose.value.attachedFiles.splice(index, 1)
+}
+
+// ── Folder management ─────────────────────────────────────────────────
+const newFolderName  = ref('')
+const showFolderInput = ref(false)
+const renamingFolder = ref(null)
+const renameValue    = ref('')
+
+async function createFolder() {
+  if (!newFolderName.value.trim()) return
+  try {
+    await fetch(`${apiBase}/mail/folders/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: session.userId, name: newFolderName.value }),
+    })
+    newFolderName.value = ''
+    showFolderInput.value = false
+    await loadFolders()
+  } catch (_) {
+    showToast('Ошибка создания папки', 'error')
+  }
+}
+
+async function renameFolder(folder) {
+  if (!renameValue.value.trim()) return
+  try {
+    await fetch(`${apiBase}/mail/folders/rename`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder_id: folder.folder_id, new_name: renameValue.value }),
+    })
+    renamingFolder.value = null
+    renameValue.value = ''
+    await loadFolders()
+  } catch (_) {
+    showToast('Ошибка переименования', 'error')
+  }
+}
+
+async function deleteFolder(folderId) {
+  try {
+    await fetch(`${apiBase}/mail/folders/delete?folder_id=${folderId}`, { method: 'DELETE' })
+    await loadFolders()
+  } catch (_) {
+    showToast('Ошибка удаления папки', 'error')
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────
+function formatDate(ts) {
+  if (!ts) return ''
+  return new Date(ts * 1000).toLocaleString('ru-RU', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+}
+
+function showToast(message, type = 'success') {
+  toast.value = { show: true, message, type }
+  setTimeout(() => { toast.value.show = false }, 3000)
+}
+</script>
+
+<template>
+  <div class="page-layout">
+    <AppSidebar />
+
+    <div class="mail-layout">
+
+      <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
+      <aside class="folders-panel">
+        <button class="compose-btn" @click="openCompose">Написать</button>
+
+        <nav class="folder-list">
+          <!-- Псевдопапка «Все письма» -->
+          <button
+            class="folder-item"
+            :class="{ active: activeFolderId === null }"
+            @click="loadMails(null)"
+          >
+            <span class="folder-name">Все письма</span>
+            <span v-if="unreadCount" class="badge">{{ unreadCount }}</span>
+          </button>
+
+          <!-- Реальные папки из БД -->
+          <button
+            v-for="folder in folders"
+            :key="folder.folder_id"
+            class="folder-item"
+            :class="{ active: activeFolderId === folder.folder_id }"
+            @click="loadMails(folder.folder_id)"
+          >
+            <span class="folder-name">{{ folder.name }}</span>
+
+            <!-- Кнопки управления пользовательскими папками -->
+            <span v-if="!folder.is_system" class="folder-actions" @click.stop>
+              <button
+                class="icon-btn"
+                title="Переименовать"
+                @click="renamingFolder = folder; renameValue = folder.name"
+              >✎</button>
+              <button
+                class="icon-btn danger"
+                title="Удалить"
+                @click="deleteFolder(folder.folder_id)"
+              >✕</button>
+            </span>
+          </button>
+        </nav>
+
+        <!-- Форма переименования папки -->
+        <div v-if="renamingFolder" class="rename-form">
+          <input v-model="renameValue" class="input-sm" placeholder="Новое имя" />
+          <button class="btn-sm" @click="renameFolder(renamingFolder)">OK</button>
+          <button class="btn-sm secondary" @click="renamingFolder = null">✕</button>
+        </div>
+
+        <!-- Создание новой папки -->
+        <div class="new-folder">
+          <button v-if="!showFolderInput" class="btn-sm folder-add-btn" title="Создать папку" @click="showFolderInput = true">+</button>
+          <template v-else>
+            <input
+              v-model="newFolderName"
+              class="input-sm"
+              placeholder="Название папки"
+              @keyup.enter="createFolder"
+              @keyup.esc="showFolderInput = false; newFolderName = ''"
+            />
+            <button class="btn-sm" @click="createFolder">OK</button>
+            <button class="btn-sm secondary" @click="showFolderInput = false; newFolderName = ''">✕</button>
+          </template>
+        </div>
+      </aside>
+
+      <!-- ── Основная область ────────────────────────────────────────── -->
+      <main class="mail-main">
+
+        <!-- Список писем -->
+        <div v-if="viewMode === 'list'" class="mail-list-view">
+          <div class="mail-list-header">
+            <h2>{{ activeFolderName }}</h2>
+          </div>
+
+          <div v-if="mails.length === 0" class="empty-state">
+            <div>Нет писем в этой папке</div>
+          </div>
+
+          <div
+            v-for="mail in mails"
+            :key="mail.mail_id"
+            class="mail-row"
+            :class="{ unread: !mail.is_read }"
+            @click="openMail(mail)"
+          >
+            <div class="mail-row-from">{{ mail.sender_name || mail.sender_email }}</div>
+            <div class="mail-row-subject">{{ mail.subject || '(без темы)' }}</div>
+            <div class="mail-row-meta">
+              <span v-if="mail.attached_files && mail.attached_files.length" class="attach-marker">вл.</span>
+              {{ formatDate(mail.sent_at) }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Просмотр письма -->
+        <div v-else-if="viewMode === 'view'" class="mail-view">
+          <div class="mail-view-toolbar">
+            <button class="btn-back" @click="viewMode = 'list'">← Назад</button>
+            <button class="btn-reply" @click="openReply(selectedMail)">↩ Ответить</button>
+            <button class="btn-danger" @click="deleteMail(selectedMail.mail_id)">Удалить</button>
+          </div>
+
+          <div class="mail-view-header">
+            <h2>{{ selectedMail.subject || '(без темы)' }}</h2>
+            <div class="mail-meta-row">
+              <span>
+                От: <b>{{ selectedMail.sender_name }}</b>
+                &lt;{{ selectedMail.sender_email }}&gt;
+              </span>
+              <span>Кому: {{ selectedMail.receiver_email }}</span>
+              <span>{{ formatDate(selectedMail.sent_at) }}</span>
+            </div>
+          </div>
+
+          <div class="mail-view-body">{{ selectedMail.body }}</div>
+
+          <!-- Вложения -->
+          <div
+            v-if="selectedMail.attached_files && selectedMail.attached_files.length"
+            class="mail-attachments"
+          >
+            <div class="attachments-label">Вложения:</div>
+            <a
+              v-for="(file, idx) in selectedMail.attached_files"
+              :key="idx"
+              class="attachment-chip attachment-download"
+              :href="`${apiBase}/files/rawdownload?path=${encodeURIComponent(file)}&user_id=${session.userId}`"
+              :download="file.split('/').pop()"
+              target="_blank"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              {{ file.split('/').pop() }}
+            </a>
+          </div>
+        </div>
+
+        <!-- Написание / Ответ -->
+        <div v-else-if="viewMode === 'compose' || viewMode === 'reply'" class="compose-view">
+          <div class="compose-toolbar">
+            <button class="btn-back" @click="viewMode = 'list'">← Отмена</button>
+            <span class="compose-title">
+              {{ viewMode === 'reply' ? 'Ответить на письмо' : 'Новое письмо' }}
+            </span>
+          </div>
+
+          <!-- Цитата оригинального письма (только при ответе) -->
+          <div v-if="viewMode === 'reply' && replyTo" class="quoted-message">
+            <div class="quoted-header">
+              <span class="quoted-tag">Оригинальное письмо</span>
+              <span>{{ replyTo.sender_name }} &lt;{{ replyTo.sender_email }}&gt;</span>
+              <span>{{ formatDate(replyTo.sent_at) }}</span>
+            </div>
+            <div class="quoted-body">{{ replyTo.body }}</div>
+          </div>
+
+          <!-- Поля формы -->
+          <div class="compose-fields">
+            <div class="field-row">
+              <label>Кому</label>
+              <input
+                v-model="compose.to"
+                class="field-input"
+                placeholder="email@example.com"
+                type="email"
+              />
+            </div>
+            <div class="field-row">
+              <label>Тема</label>
+              <input
+                v-model="compose.subject"
+                class="field-input"
+                placeholder="Тема письма"
+              />
+            </div>
+            <div class="field-row stretch">
+              <label>Текст</label>
+              <textarea
+                v-model="compose.body"
+                class="field-textarea"
+                rows="10"
+                placeholder="Введите текст письма…"
+              />
+            </div>
+
+            <!-- Подпись -->
+            <div class="signature-section">
+              <div class="signature-divider" />
+              <div class="field-row stretch">
+                <label>Подпись</label>
+                <textarea
+                  v-model="compose.signature"
+                  class="field-textarea signature-area"
+                  rows="3"
+                  placeholder="С уважением"
+                />
+              </div>
+            </div>
+
+            <!-- Зона прикрепления файлов -->
+            <div class="field-row">
+              <label>Файлы</label>
+              <div
+                class="drop-zone"
+                :class="{ 'drag-over': isDragOver }"
+                @dragover.prevent="isDragOver = true"
+                @dragleave.prevent="isDragOver = false"
+                @drop.prevent="handleDrop"
+                @click="triggerFileInput"
+              >
+                <span v-if="compose.attachedFiles.length === 0" class="drop-hint">
+                  Перетащите файлы сюда или нажмите для выбора
+                </span>
+                <div v-else class="file-chips">
+                  <span
+                    v-for="(file, idx) in compose.attachedFiles"
+                    :key="idx"
+                    class="file-chip"
+                  >
+                    {{ file.name }}
+                    <button class="chip-remove" @click.stop="removeFile(idx)">✕</button>
+                  </span>
+                </div>
+              </div>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                class="hidden-input"
+                @change="handleFileSelect"
+              />
+            </div>
+
+            <div class="compose-actions">
+              <button class="btn-send" @click="sendMail">Отправить</button>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+    <!-- Toast-уведомление -->
+    <transition name="toast-slide">
+      <div v-if="toast.show" class="toast" :class="toast.type">
+        {{ toast.message }}
+      </div>
+    </transition>
+  </div>
+</template>
+
+<style scoped>
+/* ── Корневой макет ── */
+.page-layout {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg, #181825);
+  color: var(--text, #cdd6f4);
+}
+
+.mail-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Панель папок
+   ═══════════════════════════════════════════════════════════ */
+.folders-panel {
+  width: 230px;
+  min-width: 230px;
+  background: var(--surface, #1e1e2e);
+  border-right: 1px solid var(--border, #2a2a3d);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.compose-btn {
+  background: var(--accent, #7c6af7);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+  transition: opacity 0.15s;
+}
+.compose-btn:hover { opacity: 0.88; }
+
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.folder-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text, #cdd6f4);
+  cursor: pointer;
+  font-size: 0.875rem;
+  width: 100%;
+  text-align: left;
+  transition: background 0.15s;
+}
+.folder-item:hover  { background: rgba(255, 255, 255, 0.06); }
+.folder-item.active {
+  background: rgba(124, 106, 247, 0.22);
+  color: var(--accent, #7c6af7);
+  font-weight: 600;
+}
+
+.folder-icon { font-size: 1rem; flex-shrink: 0; }
+.folder-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.folder-actions {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.badge {
+  background: var(--accent, #7c6af7);
+  color: #fff;
+  border-radius: 10px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 3px;
+  font-size: 0.78rem;
+  opacity: 0.55;
+  border-radius: 4px;
+  transition: opacity 0.15s;
+}
+.icon-btn:hover        { opacity: 1; }
+.icon-btn.danger:hover { color: #f38ba8; opacity: 1; }
+
+.rename-form,
+.new-folder {
+  display: flex;
+  gap: 5px;
+  padding-top: 6px;
+}
+
+.input-sm {
+  flex: 1;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2a2a3d);
+  background: var(--bg, #181825);
+  color: var(--text, #cdd6f4);
+  font-size: 0.8rem;
+  outline: none;
+}
+.input-sm:focus { border-color: var(--accent, #7c6af7); }
+
+.btn-sm {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent, #7c6af7);
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  transition: opacity 0.15s;
+}
+.btn-sm:hover           { opacity: 0.85; }
+.btn-sm.secondary       { background: var(--border, #2a2a3d); color: var(--text, #cdd6f4); }
+
+/* ═══════════════════════════════════════════════════════════
+   Основная область
+   ═══════════════════════════════════════════════════════════ */
+.mail-main {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--bg, #181825);
+}
+
+/* ── Список писем ── */
+.mail-list-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.mail-list-header {
+  padding: 20px 26px 14px;
+  border-bottom: 1px solid var(--border, #2a2a3d);
+  flex-shrink: 0;
+}
+.mail-list-header h2 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 80px 40px;
+  color: var(--text-muted, #888);
+  font-size: 0.95rem;
+}
+.empty-icon { display: none; }
+
+.mail-row {
+  display: grid;
+  grid-template-columns: 190px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 13px 26px;
+  border-bottom: 1px solid var(--border, #2a2a3d);
+  cursor: pointer;
+  transition: background 0.12s;
+  user-select: none;
+}
+.mail-row:hover { background: rgba(255, 255, 255, 0.04); }
+
+.mail-row.unread .mail-row-from,
+.mail-row.unread .mail-row-subject { font-weight: 700; }
+
+.mail-row-from {
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-row-subject {
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted, #aaa);
+}
+.mail-row.unread .mail-row-subject { color: var(--text, #cdd6f4); }
+
+.mail-row-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted, #888);
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.attach-icon { font-size: 0.8rem; }  /* unused, kept for compat */
+
+/* ── Просмотр письма ── */
+.mail-view {
+  padding: 26px 30px;
+  max-width: 860px;
+}
+
+.mail-view-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.btn-back {
+  padding: 7px 16px;
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text, #cdd6f4);
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: background 0.15s;
+}
+.btn-back:hover { background: rgba(255, 255, 255, 0.06); }
+
+.btn-reply {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 7px;
+  background: var(--accent, #7c6af7);
+  color: #fff;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: opacity 0.15s;
+}
+.btn-reply:hover { opacity: 0.85; }
+
+.btn-danger {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(243, 139, 168, 0.2);
+  color: #f38ba8;
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: background 0.15s;
+}
+.btn-danger:hover { background: rgba(243, 139, 168, 0.35); }
+
+.mail-view-header { margin-bottom: 20px; }
+.mail-view-header h2 {
+  margin: 0 0 10px;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mail-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 0.83rem;
+  color: var(--text-muted, #888);
+  padding: 10px 14px;
+  background: var(--surface, #1e1e2e);
+  border-radius: 8px;
+}
+
+.mail-view-body {
+  background: var(--surface, #1e1e2e);
+  border-radius: 10px;
+  padding: 22px 24px;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  font-size: 0.925rem;
+}
+
+.mail-attachments {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.attachments-label {
+  font-size: 0.83rem;
+  color: var(--text-muted, #888);
+  width: 100%;
+  margin-bottom: 4px;
+}
+.attachment-chip {
+  background: var(--surface, #1e1e2e);
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 20px;
+  padding: 5px 14px;
+  font-size: 0.8rem;
+}
+.attachment-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent, #0284c7);
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.attachment-download:hover {
+  opacity: 0.8;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Форма написания / ответа
+   ═══════════════════════════════════════════════════════════ */
+.compose-view {
+  padding: 26px 30px;
+  max-width: 820px;
+}
+
+.compose-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.compose-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+/* Цитата оригинального письма */
+.quoted-message {
+  background: var(--surface, #1e1e2e);
+  border-left: 3px solid var(--accent, #7c6af7);
+  border-radius: 0 10px 10px 0;
+  padding: 14px 18px;
+  margin-bottom: 22px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.quoted-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted, #888);
+  margin-bottom: 10px;
+  align-items: center;
+}
+.quoted-tag {
+  background: rgba(124, 106, 247, 0.2);
+  color: var(--accent, #7c6af7);
+  border-radius: 4px;
+  padding: 1px 8px;
+  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+.quoted-body {
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  line-height: 1.55;
+  color: var(--text, #cdd6f4);
+  opacity: 0.7;
+}
+
+/* Поля формы */
+.compose-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.field-row.stretch { align-items: stretch; }
+
+.field-row label {
+  padding-top: 9px;
+  font-size: 0.83rem;
+  color: var(--text-muted, #888);
+  white-space: nowrap;
+}
+
+.field-input {
+  padding: 9px 13px;
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 7px;
+  background: var(--surface, #1e1e2e);
+  color: var(--text, #cdd6f4);
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.field-input:focus { border-color: var(--accent, #7c6af7); }
+
+.field-textarea {
+  padding: 10px 13px;
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 7px;
+  background: var(--surface, #1e1e2e);
+  color: var(--text, #cdd6f4);
+  font-size: 0.9rem;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.6;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.field-textarea:focus { border-color: var(--accent, #7c6af7); }
+
+/* Зона перетаскивания */
+.drop-zone {
+  padding: 16px 18px;
+  border: 2px dashed var(--border, #2a2a3d);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+  min-height: 62px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.drop-zone:hover,
+.drop-zone.drag-over {
+  border-color: var(--accent, #7c6af7);
+  background: rgba(124, 106, 247, 0.07);
+}
+
+.drop-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted, #888);
+}
+
+.file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(124, 106, 247, 0.15);
+  border: 1px solid rgba(124, 106, 247, 0.45);
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  color: var(--text, #cdd6f4);
+}
+
+.chip-remove {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  padding: 0;
+  font-size: 0.75rem;
+  opacity: 0.6;
+  line-height: 1;
+  transition: opacity 0.15s;
+}
+.chip-remove:hover { opacity: 1; }
+
+.hidden-input { display: none; }
+
+/* Подпись */
+.signature-section {
+  border-top: 1px solid var(--border, #2a2a3d);
+  padding-top: 10px;
+}
+
+.signature-divider { display: none; }
+
+.signature-area {
+  font-size: 0.85rem;
+  color: var(--text-muted, #aaa);
+  resize: vertical;
+}
+
+/* Кнопка добавления папки */
+.folder-add-btn {
+  align-self: flex-start;
+  padding: 4px 10px;
+}
+
+/* Маркер вложения в строке письма */
+.attach-marker {
+  font-size: 0.7rem;
+  color: var(--text-muted, #888);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.btn-send {
+  padding: 10px 28px;
+  background: var(--accent, #7c6af7);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: opacity 0.15s;
+}
+.btn-send:hover { opacity: 0.88; }
+
+/* ═══════════════════════════════════════════════════════════
+   Toast
+   ═══════════════════════════════════════════════════════════ */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  padding: 12px 22px;
+  border-radius: 9px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  z-index: 1000;
+  background: #a6e3a1;
+  color: #1e1e2e;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+.toast.error { background: #f38ba8; }
+
+.toast-slide-enter-active,
+.toast-slide-leave-active { transition: all 0.3s ease; }
+.toast-slide-enter-from,
+.toast-slide-leave-to    { opacity: 0; transform: translateY(10px); }
+</style>
