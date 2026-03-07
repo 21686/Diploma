@@ -3,6 +3,7 @@
 #include <thread>
 
 #include "board_service.hpp"
+#include "calendar_service.hpp"
 #include "config_loader.hpp"
 #include "errors/errors.hpp"
 #include "file_manager_service.hpp"
@@ -26,6 +27,7 @@ inline constexpr auto messengerWorkerThreads = 2;
 inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
 inline constexpr auto fileManagerGrpcAddress = "0.0.0.0:50504";
 inline constexpr auto boardGrpcAddress = "0.0.0.0:50505";
+inline constexpr auto calendarGrpcAddress = "0.0.0.0:50506";
 
 }  // namespace policy
 
@@ -85,6 +87,7 @@ std::string readStorageRoot(const std::string& configDir) {
 ///   Рабочий 3 → mailSvc::RunMailServer          (gRPC  :50503, sync)
 ///   Рабочий 4 → fileMgr::RunFileManagerServer   (gRPC  :50504, sync)
 ///   Рабочий 5 → boardSvc::RunBoardServer        (gRPC  :50505, sync)
+///   Рабочий 6 → calendarSvc::RunCalendarServer  (gRPC  :50506, sync)
 ///
 error StartServers() {
   // Читаем строку подключения к БД один раз
@@ -181,6 +184,21 @@ error StartServers() {
   std::println("[INFO] Board gRPC server starting on {}",
                policy::boardGrpcAddress);
 
+  // ── Рабочий 6: синхронный gRPC-сервер календаря ──────────────────────
+
+  auto calendarThread = std::thread([dbConnectionString]() {
+    const auto err = calendarSvc::RunCalendarServer(
+        policy::calendarGrpcAddress, dbConnectionString, server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Calendar gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Calendar gRPC server starting on {}",
+               policy::calendarGrpcAddress);
+
   // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
 
   const auto err = server::Run();
@@ -199,6 +217,9 @@ error StartServers() {
   }
   if (boardThread.joinable()) {
     boardThread.join();
+  }
+  if (calendarThread.joinable()) {
+    calendarThread.join();
   }
 
   return err;
