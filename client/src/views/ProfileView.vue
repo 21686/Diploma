@@ -147,6 +147,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
+import { API_BASE } from '../api.js'
 
 const router  = useRouter()
 const session = useSessionStore()
@@ -167,7 +168,7 @@ const avatarLetters = computed(() => {
 async function loadProfile() {
   if (!session.userId) { isLoading.value = false; return }
   try {
-    const res = await fetch(`http://localhost:50501/api/v1/profile?user_id=${session.userId}`)
+    const res = await fetch(`${API_BASE}/profile?user_id=${session.userId}`)
     if (!res.ok) { throw new Error('Ошибка загрузки профиля') }
     profile.value = await res.json()
   } catch (err) {

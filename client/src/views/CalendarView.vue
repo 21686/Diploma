@@ -23,6 +23,18 @@
                         </svg>
                     </button>
                 </div>
+
+                <!-- Легенда -->
+                <div class="cal-legend">
+                    <span class="legend-dot personal"></span><span class="legend-label">Событие</span>
+                    <span class="legend-dot dept"></span><span class="legend-label">Отдел</span>
+                    <span class="legend-pulse">
+                        <svg width="12" height="8" viewBox="0 0 24 16" fill="none" stroke="currentColor"
+                             stroke-width="2.5" stroke-linecap="round">
+                            <polyline points="0,8 4,8 6,0 8,16 10,6 12,10 14,8 18,8"/>
+                        </svg>
+                    </span><span class="legend-label">Дедлайн задачи</span>
+                </div>
             </div>
 
             <!-- ── Calendar grid ──────────────────────────────────── -->
@@ -38,47 +50,55 @@
                         :class="{
                             'other-month': !cell.currentMonth,
                             'today': cell.isToday,
-                            'has-events': cell.events.length > 0,
+                            'has-items': cell.events.length > 0 || cell.cards.length > 0,
                             'selected': cell.dateStr === selectedDateStr
                         }"
                         @click="selectDay(cell)"
                     >
                         <span class="cell-num">{{ cell.day }}</span>
-                        <div class="event-dots">
+                        <div class="cell-indicators">
+                            <!-- Точки событий календаря -->
                             <span
-                                v-for="ev in cell.events.slice(0, 3)"
-                                :key="ev.event_id"
+                                v-for="ev in cell.events.slice(0, 2)"
+                                :key="'e' + ev.event_id"
                                 class="event-dot"
                                 :class="ev.department_id > 0 ? 'dept' : 'personal'"
                             ></span>
+                            <!-- Значок пульса для задач с дедлайнами -->
+                            <span v-if="cell.cards.length > 0" class="pulse-indicator" :title="`${cell.cards.length} задач с дедлайном`">
+                                <svg width="14" height="9" viewBox="0 0 24 16" fill="none"
+                                     stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="0,8 4,8 6,0 8,16 10,6 12,10 14,8 24,8"/>
+                                </svg>
+                                <span v-if="cell.cards.length > 1" class="pulse-count">{{ cell.cards.length }}</span>
+                            </span>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- ── Selected day events ────────────────────────────── -->
+            <!-- ── Selected day panel ─────────────────────────────── -->
             <div v-if="selectedDateStr" class="day-panel">
                 <div class="day-panel-header">
                     <span>{{ selectedDayLabel }}</span>
-                    <button class="btn-primary" @click="openCreateModal">
-                        + Событие
-                    </button>
+                    <button class="btn-primary" @click="openCreateModal">+ Событие</button>
                 </div>
 
-                <div v-if="selectedDayEvents.length === 0" class="no-events">
-                    Нет событий
+                <div v-if="selectedDayEvents.length === 0 && selectedDayCards.length === 0" class="no-events">
+                    Нет событий и задач
                 </div>
 
+                <!-- Календарные события -->
                 <div
                     v-for="ev in selectedDayEvents"
-                    :key="ev.event_id"
+                    :key="'ev-' + ev.event_id"
                     class="event-item"
                     :class="ev.department_id > 0 ? 'ev-dept' : 'ev-personal'"
                 >
                     <div class="ev-time">{{ ev.event_time }}</div>
                     <div class="ev-body">
                         <div class="ev-title">{{ ev.title }}</div>
-                        <div v-if="ev.department_id > 0" class="ev-badge">Для отдела</div>
+                        <div v-if="ev.department_id > 0" class="ev-badge dept-badge">Для отдела</div>
                     </div>
                     <button
                         v-if="ev.user_id === session.userId"
@@ -92,6 +112,30 @@
                             <path d="M19 6l-1 14H6L5 6"/>
                         </svg>
                     </button>
+                </div>
+
+                <!-- Задачи с дедлайнами (из досок) -->
+                <div
+                    v-for="card in selectedDayCards"
+                    :key="'card-' + card.card_id"
+                    class="event-item ev-card"
+                >
+                    <!-- Значок пульса -->
+                    <div class="ev-pulse-icon">
+                        <svg width="16" height="10" viewBox="0 0 24 16" fill="none"
+                             stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="0,8 4,8 6,0 8,16 10,6 12,10 14,8 24,8"/>
+                        </svg>
+                    </div>
+                    <div class="ev-body">
+                        <div class="ev-title">{{ card.title }}</div>
+                        <div class="ev-badge card-badge">
+                            {{ card.board_name }} · Дедлайн
+                            <span class="priority-tag" :class="'prio-' + card.priority">
+                                {{ priorityLabel(card.priority) }}
+                            </span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -111,18 +155,10 @@
                 </div>
                 <div class="modal-body">
                     <label class="field-label">Название</label>
-                    <input
-                        v-model="newEvent.title"
-                        class="field-input"
-                        placeholder="Название события"
-                    />
+                    <input v-model="newEvent.title" class="field-input" placeholder="Название события"/>
 
                     <label class="field-label">Время</label>
-                    <input
-                        v-model="newEvent.time"
-                        type="time"
-                        class="field-input"
-                    />
+                    <input v-model="newEvent.time" type="time" class="field-input"/>
 
                     <template v-if="isDeptHead">
                         <label class="field-label">Видимость</label>
@@ -147,64 +183,61 @@
 import { ref, computed, onMounted } from 'vue'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
+import { API_BASE } from '../api.js'
 
 const session = useSessionStore()
-const API = 'http://localhost:50501/api/v1'
+const API = API_BASE
 
-// ── State
+// ── State ─────────────────────────────────────────────────────────────────────
 const today = new Date()
 today.setHours(0, 0, 0, 0)
 
-const viewYear = ref(today.getFullYear())
-const viewMonth = ref(today.getMonth()) // 0-indexed
+const viewYear  = ref(today.getFullYear())
+const viewMonth = ref(today.getMonth())  // 0-indexed
 
-const events = ref([])         // all events for the current month view
+const events    = ref([])   // события календаря за текущий месяц
+const boardCards = ref([])  // задачи с дедлайнами за текущий месяц
+
 const selectedDateStr = ref(null)
-const showCreate = ref(false)
-const creating = ref(false)
-const isDeptHead = ref(false)
-const myDeptId = ref(0)
+const showCreate  = ref(false)
+const creating    = ref(false)
+const isDeptHead  = ref(false)
+const myDeptId    = ref(0)
 
 const newEvent = ref({ title: '', time: '09:00', departmentId: 0 })
 
-// ── Computed
+// ── Константы ─────────────────────────────────────────────────────────────────
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 
-const todayFormatted = computed(() => {
-    return today.toLocaleDateString('ru-RU', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-})
+const PRIORITY_LABEL = { low: 'Низкий', medium: 'Средний', high: 'Высокий' }
+function priorityLabel(p) { return PRIORITY_LABEL[p] || p }
+
+// ── Computed ──────────────────────────────────────────────────────────────────
+const todayFormatted = computed(() =>
+    today.toLocaleDateString('ru-RU', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+)
 
 const monthTitle = computed(() => {
     const d = new Date(viewYear.value, viewMonth.value, 1)
     return d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
 })
 
-// Build calendar cells (including leading/trailing days from adjacent months)
 const calendarCells = computed(() => {
-    const year = viewYear.value
+    const year  = viewYear.value
     const month = viewMonth.value
 
-    const firstDay = new Date(year, month, 1)
-    const lastDay = new Date(year, month + 1, 0)
-
-    // Monday = 0, so shift Sunday from 0 to 6
-    let startDow = (firstDay.getDay() + 6) % 7  // Mon=0..Sun=6
-    const totalDays = lastDay.getDate()
+    const firstDay  = new Date(year, month, 1)
+    const totalDays = new Date(year, month + 1, 0).getDate()
+    const startDow  = (firstDay.getDay() + 6) % 7  // Mon=0..Sun=6
 
     const cells = []
 
-    // Leading days from previous month
     for (let i = startDow - 1; i >= 0; i--) {
-        const d = new Date(year, month, -i)
-        cells.push(makeCell(d, false))
+        cells.push(makeCell(new Date(year, month, -i), false))
     }
-
-    // Current month days
     for (let d = 1; d <= totalDays; d++) {
         cells.push(makeCell(new Date(year, month, d), true))
     }
-
-    // Trailing days to fill 6 rows
     const remaining = 42 - cells.length
     for (let d = 1; d <= remaining; d++) {
         cells.push(makeCell(new Date(year, month + 1, d), false))
@@ -214,13 +247,18 @@ const calendarCells = computed(() => {
 })
 
 function makeCell(date, currentMonth) {
-    const dateStr = toDateStr(date)
-    const isToday = dateStr === toDateStr(today)
+    const dateStr  = toDateStr(date)
+    const isToday  = dateStr === toDateStr(today)
+
     const dayEvents = events.value.filter(e => {
-        const ed = new Date(e.event_date * 1000)
-        return toDateStr(ed) === dateStr
+        return toDateStr(new Date(e.event_date * 1000)) === dateStr
     })
-    return { day: date.getDate(), dateStr, currentMonth, isToday, events: dayEvents }
+    const dayCards = boardCards.value.filter(c => {
+        if (!c.deadline) return false
+        return toDateStr(new Date(c.deadline * 1000)) === dateStr
+    })
+
+    return { day: date.getDate(), dateStr, currentMonth, isToday, events: dayEvents, cards: dayCards }
 }
 
 function toDateStr(d) {
@@ -229,55 +267,91 @@ function toDateStr(d) {
 
 const selectedDayEvents = computed(() => {
     if (!selectedDateStr.value) return []
-    return events.value.filter(e => {
-        const ed = new Date(e.event_date * 1000)
-        return toDateStr(ed) === selectedDateStr.value
-    }).sort((a, b) => a.event_time.localeCompare(b.event_time))
+    return events.value
+        .filter(e => toDateStr(new Date(e.event_date * 1000)) === selectedDateStr.value)
+        .sort((a, b) => a.event_time.localeCompare(b.event_time))
+})
+
+const selectedDayCards = computed(() => {
+    if (!selectedDateStr.value) return []
+    return boardCards.value.filter(c => {
+        if (!c.deadline) return false
+        return toDateStr(new Date(c.deadline * 1000)) === selectedDateStr.value
+    })
 })
 
 const selectedDayLabel = computed(() => {
     if (!selectedDateStr.value) return ''
     const [y, m, d] = selectedDateStr.value.split('-').map(Number)
     return new Date(y, m - 1, d).toLocaleDateString('ru-RU', {
-        weekday: 'long', day: 'numeric', month: 'long'
+        weekday: 'long', day: 'numeric', month: 'long',
     })
 })
 
-// ── Navigation
+// ── Навигация ─────────────────────────────────────────────────────────────────
 function prevMonth() {
-    if (viewMonth.value === 0) {
-        viewMonth.value = 11
-        viewYear.value--
-    } else {
-        viewMonth.value--
-    }
-    loadEvents()
+    if (viewMonth.value === 0) { viewMonth.value = 11; viewYear.value-- }
+    else { viewMonth.value-- }
+    loadAll()
 }
 
 function nextMonth() {
-    if (viewMonth.value === 11) {
-        viewMonth.value = 0
-        viewYear.value++
-    } else {
-        viewMonth.value++
-    }
-    loadEvents()
+    if (viewMonth.value === 11) { viewMonth.value = 0; viewYear.value++ }
+    else { viewMonth.value++ }
+    loadAll()
 }
 
-// ── Data loading
-async function loadEvents() {
-    const year = viewYear.value
-    const month = viewMonth.value
-    const dateFrom = Math.floor(new Date(year, month, 1).getTime() / 1000)
-    const dateTo = Math.floor(new Date(year, month + 1, 0, 23, 59, 59).getTime() / 1000)
+// ── Загрузка данных ───────────────────────────────────────────────────────────
+function monthRange() {
+    const y = viewYear.value
+    const m = viewMonth.value
+    return {
+        dateFrom: Math.floor(new Date(y, m, 1).getTime() / 1000),
+        dateTo:   Math.floor(new Date(y, m + 1, 0, 23, 59, 59).getTime() / 1000),
+    }
+}
 
+async function loadEvents() {
+    const { dateFrom, dateTo } = monthRange()
     try {
         const r = await fetch(`${API}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
         const data = await r.json()
         events.value = data.events || []
     } catch (e) {
-        console.error('Failed to load events', e)
+        console.error('Failed to load calendar events', e)
     }
+}
+
+async function loadBoardCards() {
+    if (!session.userId) return
+    try {
+        const r = await fetch(`${API}/boards?user_id=${session.userId}`)
+        const data = await r.json()
+        const boards = data.boards || []
+
+        const { dateFrom, dateTo } = monthRange()
+        const cards = []
+
+        for (const board of boards) {
+            try {
+                const br = await fetch(`${API}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+                const bd = await br.json()
+                for (const card of (bd.cards || [])) {
+                    if (card.deadline && card.deadline >= dateFrom && card.deadline <= dateTo) {
+                        cards.push({ ...card, board_name: board.name })
+                    }
+                }
+            } catch { /* пропускаем недоступную доску */ }
+        }
+
+        boardCards.value = cards
+    } catch (e) {
+        console.error('Failed to load board cards', e)
+    }
+}
+
+async function loadAll() {
+    await Promise.all([loadEvents(), loadBoardCards()])
 }
 
 async function loadDeptHeadStatus() {
@@ -285,13 +359,13 @@ async function loadDeptHeadStatus() {
         const r = await fetch(`${API}/calendar/department-head?user_id=${session.userId}`)
         const data = await r.json()
         isDeptHead.value = data.is_head || false
-        myDeptId.value = data.department_id || 0
+        myDeptId.value   = data.department_id || 0
     } catch (e) {
         console.error('Failed to check dept head status', e)
     }
 }
 
-// ── Actions
+// ── Действия ──────────────────────────────────────────────────────────────────
 function selectDay(cell) {
     selectedDateStr.value = cell.dateStr
 }
@@ -313,17 +387,15 @@ async function createEvent() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                user_id: session.userId,
-                title: newEvent.value.title.trim(),
-                event_date: eventDate,
-                event_time: newEvent.value.time,
-                department_id: newEvent.value.departmentId
-            })
+                user_id:       session.userId,
+                title:         newEvent.value.title.trim(),
+                event_date:    eventDate,
+                event_time:    newEvent.value.time,
+                department_id: newEvent.value.departmentId,
+            }),
         })
         const data = await r.json()
-        if (data.event_id) {
-            events.value.push(data)
-        }
+        if (data.event_id) events.value.push(data)
         showCreate.value = false
     } catch (e) {
         console.error('Failed to create event', e)
@@ -335,7 +407,7 @@ async function createEvent() {
 async function deleteEvent(ev) {
     try {
         await fetch(`${API}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
-            method: 'DELETE'
+            method: 'DELETE',
         })
         events.value = events.value.filter(e => e.event_id !== ev.event_id)
     } catch (e) {
@@ -344,10 +416,8 @@ async function deleteEvent(ev) {
 }
 
 onMounted(async () => {
-    await loadEvents()
-    await loadDeptHeadStatus()
-    // Select today by default
     selectedDateStr.value = toDateStr(today)
+    await Promise.all([loadAll(), loadDeptHeadStatus()])
 })
 </script>
 
@@ -369,11 +439,10 @@ onMounted(async () => {
     min-width: 0;
 }
 
-/* ── Header */
+/* ── Header ──────────────────────────────────────────────────────────────── */
 .cal-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px;
 }
@@ -381,6 +450,7 @@ onMounted(async () => {
 .cal-today-label {
     font-size: 1rem;
     color: var(--text-muted);
+    flex: 1;
 }
 
 .cal-today-label strong {
@@ -417,11 +487,35 @@ onMounted(async () => {
     transition: background var(--transition);
 }
 
-.nav-btn:hover {
-    background: var(--surface-alt);
+.nav-btn:hover { background: var(--surface-alt); }
+
+/* Легенда */
+.cal-legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
 }
 
-/* ── Calendar grid */
+.legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.legend-dot.personal { background: var(--accent); }
+.legend-dot.dept     { background: #f59e0b; }
+
+.legend-pulse {
+    display: flex;
+    align-items: center;
+    color: #10b981;
+}
+
+.legend-label { margin-right: 8px; }
+
+/* ── Calendar grid ───────────────────────────────────────────────────────── */
 .cal-grid-wrap {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -462,17 +556,9 @@ onMounted(async () => {
     gap: 4px;
 }
 
-.cal-cell:nth-child(7n) {
-    border-right: none;
-}
-
-.cal-cell:hover {
-    background: var(--surface-alt);
-}
-
-.cal-cell.other-month {
-    opacity: 0.35;
-}
+.cal-cell:nth-child(7n) { border-right: none; }
+.cal-cell:hover { background: var(--surface-alt); }
+.cal-cell.other-month { opacity: 0.35; }
 
 .cal-cell.today .cell-num {
     background: var(--accent);
@@ -502,8 +588,9 @@ onMounted(async () => {
     justify-content: center;
 }
 
-.event-dots {
+.cell-indicators {
     display: flex;
+    align-items: center;
     gap: 3px;
     flex-wrap: wrap;
 }
@@ -512,17 +599,29 @@ onMounted(async () => {
     width: 7px;
     height: 7px;
     border-radius: 50%;
+    flex-shrink: 0;
 }
 
-.event-dot.personal {
-    background: var(--accent);
+.event-dot.personal { background: var(--accent); }
+.event-dot.dept     { background: #f59e0b; }
+
+/* Значок пульса в ячейке */
+.pulse-indicator {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: #10b981;
+    flex-shrink: 0;
 }
 
-.event-dot.dept {
-    background: #f59e0b;
+.pulse-count {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #10b981;
+    line-height: 1;
 }
 
-/* ── Day panel */
+/* ── Day panel ───────────────────────────────────────────────────────────── */
 .day-panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -558,9 +657,8 @@ onMounted(async () => {
     background: var(--surface-alt);
 }
 
-.event-item.ev-dept {
-    border-left-color: #f59e0b;
-}
+.event-item.ev-dept    { border-left-color: #f59e0b; }
+.event-item.ev-card    { border-left-color: #10b981; }
 
 .ev-time {
     font-size: 0.85rem;
@@ -569,14 +667,17 @@ onMounted(async () => {
     min-width: 44px;
 }
 
-.ev-dept .ev-time {
-    color: #f59e0b;
+.ev-dept .ev-time { color: #f59e0b; }
+
+/* Пульс-иконка задачи */
+.ev-pulse-icon {
+    display: flex;
+    align-items: center;
+    color: #10b981;
+    min-width: 20px;
 }
 
-.ev-body {
-    flex: 1;
-    min-width: 0;
-}
+.ev-body { flex: 1; min-width: 0; }
 
 .ev-title {
     font-size: 0.9rem;
@@ -588,9 +689,25 @@ onMounted(async () => {
 
 .ev-badge {
     font-size: 0.72rem;
-    color: #f59e0b;
     margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
+
+.dept-badge { color: #f59e0b; }
+.card-badge { color: #10b981; }
+
+.priority-tag {
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+}
+
+.prio-high   { background: rgba(220, 38, 38, 0.15);  color: #dc2626; }
+.prio-medium { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+.prio-low    { background: rgba(16, 185, 129, 0.15); color: #10b981; }
 
 .ev-delete {
     background: none;
@@ -609,7 +726,7 @@ onMounted(async () => {
     background: rgba(220, 38, 38, 0.1);
 }
 
-/* ── Buttons */
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
 .btn-primary {
     background: var(--accent);
     color: var(--accent-fg);
@@ -622,14 +739,8 @@ onMounted(async () => {
     transition: background var(--transition);
 }
 
-.btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .btn-outline {
     background: transparent;
@@ -643,9 +754,7 @@ onMounted(async () => {
     transition: background var(--transition);
 }
 
-.btn-outline:hover {
-    background: var(--surface-alt);
-}
+.btn-outline:hover { background: var(--surface-alt); }
 
 .btn-icon {
     background: none;
@@ -659,11 +768,9 @@ onMounted(async () => {
     transition: color var(--transition);
 }
 
-.btn-icon:hover {
-    color: var(--text);
-}
+.btn-icon:hover { color: var(--text); }
 
-/* ── Modal */
+/* ── Modal ───────────────────────────────────────────────────────────────── */
 .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -723,9 +830,7 @@ onMounted(async () => {
     transition: border-color var(--transition);
 }
 
-.field-input:focus {
-    border-color: var(--accent);
-}
+.field-input:focus { border-color: var(--accent); }
 
 .modal-footer {
     display: flex;

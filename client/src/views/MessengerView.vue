@@ -74,7 +74,7 @@
                 <a
                   v-if="msg.attached_file_path"
                   class="attach-chip attach-download"
-                  :href="`http://localhost:50501/api/v1/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
+                  :href="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
                   :download="msg.attached_file_path.split('/').pop()"
                   target="_blank"
                 >
@@ -128,10 +128,10 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
+import { API_BASE } from '../api.js'
 
 const session = useSessionStore()
 
-const API_BASE = 'http://localhost:50501/api/v1'
 const POLL_INTERVAL = 3000
 
 // ── Данные чатов ─────────────────────────────────────────────────────────────

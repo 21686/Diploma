@@ -187,8 +187,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
 
+import { API_BASE } from '@/api.js'
 const session = useSessionStore()
-const apiBase = 'http://localhost:50501/api/v1'
+const apiBase = API_BASE
 
 // ── State ─────────────────────────────────────────────────────────────────────
 const boards        = ref([])

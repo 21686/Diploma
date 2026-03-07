@@ -4,10 +4,11 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
+import { API_BASE } from '@/api.js'
 
 const router = useRouter()
 const session = useSessionStore()
-const apiBase = 'http://localhost:50501/api/v1'
+const apiBase = API_BASE
 
 const folderPanelCollapsed = ref(localStorage.getItem('mailFolderPanelCollapsed') === 'true')
 function toggleFolderPanel() {
