@@ -337,6 +337,50 @@ void WebServer::setupRoutes() {
         this->router_->HandleBoardGetEmployees(req, res);
         return res;
       });
+
+  // ── Calendar ─────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarCreateEvent(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarGetEvents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/upcoming")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarUpcoming(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/read")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarMarkRead(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarDeleteEvent(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/department-head")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarDeptHead(req, res);
+        return res;
+      });
 }
 
 // ── Start / Stop

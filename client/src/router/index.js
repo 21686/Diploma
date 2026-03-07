@@ -43,6 +43,11 @@ const routes = [
         component: () => import('../views/BoardView.vue'),
     },
     {
+        path: '/calendar',
+        name: 'calendar',
+        component: () => import('../views/CalendarView.vue'),
+    },
+    {
         path: '/:pathMatch(.*)*',
         redirect: '/auth',
     },

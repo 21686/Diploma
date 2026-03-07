@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package calendar;
+
+// ── Common ───────────────────────────────────────────────────────────────────
+
+message EmptyRequest {}
+
+message StatusResponse {
+    bool   ok    = 1;
+    string error = 2;
+}
+
+// ── Domain models ────────────────────────────────────────────────────────────
+
+message EventInfo {
+    int64  event_id      = 1;
+    int32  user_id       = 2;
+    string title         = 3;
+    int64  event_date    = 4;
+    string event_time    = 5;
+    int32  department_id = 6;
+    bool   is_read       = 7;
+    int64  created_at    = 8;
+}
+
+// ── Request / response messages ──────────────────────────────────────────────
+
+message CreateEventRequest {
+    int32  user_id       = 1;
+    string title         = 2;
+    int64  event_date    = 3;
+    string event_time    = 4;
+    int32  department_id = 5;
+}
+
+message GetEventsRequest {
+    int32 user_id = 1;
+    int64 date_from = 2;
+    int64 date_to   = 3;
+}
+
+message GetUpcomingRequest {
+    int32 user_id = 1;
+    int32 days    = 2;
+}
+
+message MarkReadRequest {
+    int64 event_id = 1;
+    int32 user_id  = 2;
+}
+
+message DeleteEventRequest {
+    int64 event_id = 1;
+    int32 user_id  = 2;
+}
+
+message DepartmentHeadResponse {
+    bool  is_head       = 1;
+    int32 department_id = 2;
+    string error        = 3;
+}
+
+message DepartmentHeadRequest {
+    int32 user_id = 1;
+}
+
+message EventList {
+    repeated EventInfo events = 1;
+    string             error  = 2;
+}
+
+message EventResponse {
+    EventInfo event = 1;
+    string    error = 2;
+}
+
+// ── Service ──────────────────────────────────────────────────────────────────
+
+service CalendarService {
+
+    /// Creates a new event
+    rpc CreateEvent      (CreateEventRequest)    returns (EventResponse);
+
+    /// Returns events visible to the user in the given date range
+    rpc GetEvents        (GetEventsRequest)      returns (EventList);
+
+    /// Returns events in the next N days for the bell notification
+    rpc GetUpcomingEvents(GetUpcomingRequest)    returns (EventList);
+
+    /// Marks an event as read
+    rpc MarkEventRead    (MarkReadRequest)       returns (StatusResponse);
+
+    /// Deletes an event (creator only)
+    rpc DeleteEvent      (DeleteEventRequest)    returns (StatusResponse);
+
+    /// Checks if user is a department head, returns department_id
+    rpc IsUserDepartmentHead (DepartmentHeadRequest) returns (DepartmentHeadResponse);
+}
