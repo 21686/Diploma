@@ -55,6 +55,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
+import { API_BASE } from '../api.js'
 
 const router  = useRouter()
 const session = useSessionStore()
@@ -82,7 +83,7 @@ async function login() {
 
   loading.value = true
   try {
-    const response = await fetch('http://localhost:50501/api/v1/auth/login', {
+    const response = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
