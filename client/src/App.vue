@@ -66,10 +66,92 @@ body {
   background: var(--bg);
   color: var(--text);
   transition: background var(--transition), color var(--transition);
+  /* Отключаем bounce-scroll на iOS (фон не «просвечивает» за края) */
+  overscroll-behavior: none;
 }
 
 /* ── Общие стили для скроллбаров ── */
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px) — глобальные правки
+══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  /* Убираем голубую подсветку тапа на iOS/Android */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* font-size ≥ 16px — предотвращает авто-зум на iOS при фокусе на input */
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+
+  /* ── Высота на всю область видимости ──
+     100vh на iOS Safari НЕ учитывает адресную строку.
+     100dvh (dynamic viewport height) — правильное значение.
+     Fallback: 100vh для браузеров без поддержки dvh. */
+  .app-layout,
+  .page-layout,
+  .layout {
+    height: 100vh;            /* fallback */
+    height: 100dvh;           /* современные браузеры + iOS 15.4+ */
+    flex-direction: row;
+  }
+
+  /* ── Единый мобильный хедер (все вью) ──
+     Отступ слева под гамбургер-кнопку */
+  .header,
+  .chat-header,
+  .cal-header,
+  .kanban-header,
+  .board-menu-header,
+  .profile-header,
+  .breadcrumb-bar,
+  .mail-list-header {
+    padding-left: 68px !important;
+  }
+}
+
+/* ── iPhone safe-area (notch / Dynamic Island / домашняя полоска) ──
+   Применяется всегда когда viewport-fit=cover */
+@supports (padding: env(safe-area-inset-top)) {
+  /* Гамбургер-кнопка: не перекрывается чёлкой */
+  .mobile-menu-btn {
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+  }
+
+  /* Нижние элементы ввода: над домашней полоской */
+  .chat-input-area {
+    padding-bottom: max(14px, calc(env(safe-area-inset-bottom) + 6px));
+  }
+
+  /* Сайдбар: полная высота с учётом выреза */
+  .sidebar {
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  /* Хедеры: отступ от вырезки сверху */
+  @media (max-width: 768px) {
+    .header,
+    .chat-header,
+    .cal-header,
+    .kanban-header,
+    .board-menu-header,
+    .profile-header,
+    .breadcrumb-bar,
+    .mail-list-header {
+      padding-top: max(12px, calc(env(safe-area-inset-top) + 4px)) !important;
+    }
+
+    /* Гамбургер под safe-area */
+    .mobile-menu-btn {
+      top: max(14px, env(safe-area-inset-top));
+    }
+  }
+}
 </style>

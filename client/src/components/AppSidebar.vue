@@ -1,5 +1,18 @@
 <template>
-    <div class="sidebar" :class="{ collapsed }">
+    <!-- Гамбургер-кнопка (только мобайл, когда сайдбар закрыт) -->
+    <button v-if="isMobile && !mobileOpen" class="mobile-menu-btn" @click="openMobileSidebar" aria-label="Открыть меню">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+    </button>
+
+    <!-- Затемнение фона (мобайл) -->
+    <div v-if="isMobile && mobileOpen" class="sidebar-backdrop" @click="closeMobileSidebar"></div>
+
+    <div class="sidebar" :class="{ collapsed: isCollapsed, 'mobile-open': mobileOpen }" :style="sidebarDragStyle">
         <div class="sidebar-logo" title="Pulse">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                 stroke-linecap="round" stroke-linejoin="round">
@@ -8,10 +21,10 @@
         </div>
 
         <!-- Bell notification button -->
-        <div class="bell-wrap" :class="{ collapsed }">
+        <div class="bell-wrap" :class="{ collapsed: isCollapsed }">
             <button
                 class="bell-btn"
-                :title="collapsed ? 'Уведомления' : ''"
+                :title="isCollapsed ? 'Уведомления' : ''"
                 @click="toggleBell"
             >
                 <span class="bell-icon-wrap">
@@ -22,7 +35,7 @@
                     </svg>
                     <span v-if="hasUnread" class="bell-dot"></span>
                 </span>
-                <span v-if="!collapsed" class="nav-label">Уведомления</span>
+                <span v-if="!isCollapsed" class="nav-label">Уведомления</span>
             </button>
 
             <!-- Dropdown -->
@@ -45,9 +58,7 @@
                     :class="{ unread: !notif.isRead }"
                     @click="markRead(notif)"
                 >
-                    <!-- Иконка типа -->
                     <div class="bell-ev-icon" :class="notif.type">
-                        <!-- Событие календаря -->
                         <svg v-if="notif.type === 'event'" width="14" height="14" viewBox="0 0 24 24"
                              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                             <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -55,7 +66,6 @@
                             <line x1="8" y1="2" x2="8" y2="6"/>
                             <line x1="3" y1="10" x2="21" y2="10"/>
                         </svg>
-                        <!-- Задача (пульс) -->
                         <svg v-else width="14" height="14" viewBox="0 0 24 24"
                              fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
                             <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"/>
@@ -87,7 +97,7 @@
                 :to="item.to"
                 class="sidebar-item"
                 :class="{ active: $route.path === item.to }"
-                :title="collapsed ? item.title : ''"
+                :title="isCollapsed ? item.title : ''"
             >
                 <svg v-if="item.name === 'main'" width="20" height="20" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -121,7 +131,7 @@
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
-                <span v-if="!collapsed" class="nav-label">{{ item.title }}</span>
+                <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
             </router-link>
         </nav>
 
@@ -130,20 +140,20 @@
                 to="/profile"
                 class="sidebar-item"
                 :class="{ active: $route.path === '/profile' }"
-                :title="collapsed ? 'Профиль' : ''"
+                :title="isCollapsed ? 'Профиль' : ''"
             >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                     <circle cx="12" cy="7" r="4"/>
                 </svg>
-                <span v-if="!collapsed" class="nav-label">Профиль</span>
+                <span v-if="!isCollapsed" class="nav-label">Профиль</span>
             </router-link>
 
-            <button class="toggle-btn" @click="toggleSidebar" :title="collapsed ? 'Развернуть' : 'Свернуть'">
+            <button v-if="!isMobile" class="toggle-btn" @click="toggleSidebar" :title="isCollapsed ? 'Развернуть' : 'Свернуть'">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline v-if="collapsed" points="9,18 15,12 9,6"/>
+                    <polyline v-if="isCollapsed" points="9,18 15,12 9,6"/>
                     <polyline v-else points="15,18 9,12 15,6"/>
                 </svg>
             </button>
@@ -152,21 +162,127 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
 import { API_BASE } from '../api.js'
 
 const session = useSessionStore()
-const API = API_BASE
+const route   = useRoute()
+const API     = API_BASE
 
+// ── Состояние сайдбара ────────────────────────────────────────────────────────
 const collapsed  = ref(localStorage.getItem('sidebarCollapsed') === 'true')
 const showBell   = ref(false)
 
-// ── Данные уведомлений ────────────────────────────────────────────────────────
-const upcomingEvents   = ref([])   // события календаря (is_read — серверный)
-const cardNotifications = ref([])  // задачи с дедлайнами (_read — localStorage)
+// ── Мобайл ───────────────────────────────────────────────────────────────────
+const isMobile  = ref(window.innerWidth <= 768)
+const mobileOpen = ref(false)
 
-// ── Объединённый список уведомлений ───────────────────────────────────────────
+// На мобайле collapsed не применяется — сайдбар всегда развёрнутый
+const isCollapsed = computed(() => collapsed.value && !isMobile.value)
+
+function openMobileSidebar()  { mobileOpen.value = true }
+function closeMobileSidebar() { mobileOpen.value = false; dragOffset.value = null }
+
+// Закрывать при смене страницы
+watch(() => route.path, () => {
+    if (isMobile.value) closeMobileSidebar()
+})
+
+// ── Свайп пальцем ─────────────────────────────────────────────────────────────
+const SIDEBAR_W = 220       // ширина сайдбара на мобайле
+const EDGE_ZONE = 50        // зона от левого края для открытия
+const SNAP_THRESHOLD = 80   // минимальный свайп для открытия/закрытия
+
+const dragOffset  = ref(null)   // null = без перетаскивания; число = текущий offset px
+let _touchStartX  = 0
+let _touchStartY  = 0
+let _touchCurrX   = 0
+let _isTracking   = false
+let _trackingDir  = null        // 'h' | 'v' | null
+
+// Вычисляемый inline-style для сайдбара
+const sidebarDragStyle = computed(() => {
+    if (!isMobile.value || dragOffset.value === null) return {}
+    return {
+        transform: `translateX(${dragOffset.value}px)`,
+        transition: 'none',
+    }
+})
+
+function onTouchStart(e) {
+    if (!isMobile.value) return
+    const x = e.touches[0].clientX
+    const y = e.touches[0].clientY
+    _touchStartX = x
+    _touchStartY = y
+    _touchCurrX  = x
+    _trackingDir = null
+
+    if (!mobileOpen.value && x < EDGE_ZONE) {
+        _isTracking = true
+    } else if (mobileOpen.value && x < SIDEBAR_W) {
+        _isTracking = true
+    } else {
+        _isTracking = false
+    }
+}
+
+function onTouchMove(e) {
+    if (!isMobile.value || !_isTracking) return
+
+    _touchCurrX   = e.touches[0].clientX
+    const dx      = _touchCurrX - _touchStartX
+    const dy      = Math.abs(e.touches[0].clientY - _touchStartY)
+
+    // Определяем направление при первом движении
+    if (_trackingDir === null && (Math.abs(dx) > 6 || dy > 6)) {
+        _trackingDir = Math.abs(dx) >= dy ? 'h' : 'v'
+    }
+
+    if (_trackingDir === 'v') {
+        _isTracking = false
+        return
+    }
+    if (_trackingDir !== 'h') return
+
+    // Предотвращаем вертикальный скролл при горизонтальном свайпе
+    e.preventDefault()
+
+    if (!mobileOpen.value) {
+        // Открытие: сайдбар едет вправо от -SIDEBAR_W до 0
+        dragOffset.value = Math.max(-SIDEBAR_W, Math.min(0, dx - SIDEBAR_W))
+    } else {
+        // Закрытие: сайдбар едет влево от 0 до -SIDEBAR_W
+        dragOffset.value = Math.max(-SIDEBAR_W, Math.min(0, dx))
+    }
+}
+
+function onTouchEnd() {
+    if (!isMobile.value || !_isTracking) return
+    _isTracking = false
+
+    const dx = _touchCurrX - _touchStartX
+
+    if (!mobileOpen.value) {
+        mobileOpen.value = dx > SNAP_THRESHOLD
+    } else {
+        mobileOpen.value = dx > -SNAP_THRESHOLD
+    }
+    dragOffset.value = null
+}
+
+function onResize() {
+    const wasDesktop = !isMobile.value
+    isMobile.value   = window.innerWidth <= 768
+    if (wasDesktop && isMobile.value) mobileOpen.value = false
+}
+
+// ── Данные уведомлений ────────────────────────────────────────────────────────
+const upcomingEvents    = ref([])
+const cardNotifications = ref([])
+
 const allNotifications = computed(() => {
     const evItems = upcomingEvents.value.map(e => ({
         type: 'event',
@@ -177,7 +293,6 @@ const allNotifications = computed(() => {
         isRead: e.is_read,
         raw: e,
     }))
-
     const cardItems = cardNotifications.value.map(c => ({
         type: 'card',
         id: `c-${c.card_id}`,
@@ -188,7 +303,6 @@ const allNotifications = computed(() => {
         isRead: c._read,
         raw: c,
     }))
-
     return [...evItems, ...cardItems].sort((a, b) => a.date - b.date)
 })
 
@@ -205,7 +319,7 @@ function toggleBell() {
     if (showBell.value) loadUpcoming()
 }
 
-// ── Загрузка событий календаря ────────────────────────────────────────────────
+// ── Загрузка событий ──────────────────────────────────────────────────────────
 async function loadCalendarEvents() {
     if (!session.userId) return
     try {
@@ -217,20 +331,15 @@ async function loadCalendarEvents() {
     }
 }
 
-// ── Загрузка задач с ближайшими дедлайнами ────────────────────────────────────
 async function loadUpcomingCards() {
     if (!session.userId) return
     try {
         const r = await fetch(`${API}/boards?user_id=${session.userId}`)
         const data = await r.json()
         const boards = data.boards || []
-
         const now   = Math.floor(Date.now() / 1000)
         const until = now + 3 * 86400
-
-        // Прочитанные card_id из localStorage
         const readIds = new Set(JSON.parse(localStorage.getItem('readCardIds') || '[]'))
-
         const cards = []
         for (const board of boards) {
             try {
@@ -238,11 +347,7 @@ async function loadUpcomingCards() {
                 const bd = await br.json()
                 for (const card of (bd.cards || [])) {
                     if (card.deadline && card.deadline >= now && card.deadline <= until) {
-                        cards.push({
-                            ...card,
-                            board_name: board.name,
-                            _read: readIds.has(card.card_id),
-                        })
+                        cards.push({ ...card, board_name: board.name, _read: readIds.has(card.card_id) })
                     }
                 }
             } catch { /* пропускаем недоступную доску */ }
@@ -257,7 +362,6 @@ async function loadUpcoming() {
     await Promise.all([loadCalendarEvents(), loadUpcomingCards()])
 }
 
-// ── Пометить как прочитанное ──────────────────────────────────────────────────
 async function markRead(notif) {
     if (notif.type === 'event') {
         if (notif.raw.is_read) return
@@ -282,23 +386,30 @@ async function markRead(notif) {
     }
 }
 
-// ── Форматирование даты ───────────────────────────────────────────────────────
 function formatDate(ts) {
     return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 }
 
-// ── Закрытие по клику снаружи ─────────────────────────────────────────────────
 function onDocClick(e) {
     if (!e.target.closest('.bell-wrap')) showBell.value = false
 }
 
 onMounted(() => {
     document.addEventListener('click', onDocClick)
+    document.addEventListener('touchstart', onTouchStart, { passive: true })
+    document.addEventListener('touchmove', onTouchMove, { passive: false })
+    document.addEventListener('touchend', onTouchEnd, { passive: true })
+    window.addEventListener('resize', onResize)
+
     loadUpcoming()
     const interval = setInterval(loadUpcoming, 60000)
     onUnmounted(() => {
         clearInterval(interval)
         document.removeEventListener('click', onDocClick)
+        document.removeEventListener('touchstart', onTouchStart)
+        document.removeEventListener('touchmove', onTouchMove)
+        document.removeEventListener('touchend', onTouchEnd)
+        window.removeEventListener('resize', onResize)
     })
 })
 
@@ -313,6 +424,36 @@ const navItems = [
 </script>
 
 <style scoped>
+/* ── Гамбургер (мобайл) ───────────────────────────────────────────────────── */
+.mobile-menu-btn {
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1100;
+    width: 40px;
+    height: 40px;
+    border: none;
+    border-radius: 10px;
+    background: var(--sidebar-bg);
+    color: #94a3b8;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+
+/* ── Затемнение ───────────────────────────────────────────────────────────── */
+.sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 999;
+    backdrop-filter: blur(2px);
+}
+
+/* ── Сайдбар ─────────────────────────────────────────────────────────────── */
 .sidebar {
     width: 220px;
     min-width: 220px;
@@ -323,7 +464,7 @@ const navItems = [
     padding: 16px 0;
     gap: 4px;
     flex-shrink: 0;
-    transition: width 0.2s ease, min-width 0.2s ease;
+    transition: width 0.2s ease, min-width 0.2s ease, transform 0.3s ease;
     overflow: hidden;
 }
 
@@ -424,7 +565,7 @@ const navItems = [
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-    z-index: 500;
+    z-index: 1200;
     overflow: hidden;
     max-height: 480px;
     overflow-y: auto;
@@ -519,7 +660,7 @@ const navItems = [
     gap: 2px;
 }
 
-.bell-ev-date { color: var(--accent); font-weight: 600; }
+.bell-ev-date  { color: var(--accent); font-weight: 600; }
 .bell-ev-board { color: #10b981; }
 
 .bell-new-dot {
@@ -605,5 +746,58 @@ const navItems = [
 .toggle-btn:hover {
     background: rgba(255, 255, 255, 0.08);
     color: white;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    .mobile-menu-btn {
+        display: flex;
+    }
+
+    .sidebar-backdrop {
+        display: block;
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 100dvh;
+        z-index: 1000;
+        /* Всегда развёрнутый на мобайле */
+        width: 220px !important;
+        min-width: 220px !important;
+        /* Скрыт по умолчанию */
+        transform: translateX(-100%);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Открыт */
+    .sidebar.mobile-open {
+        transform: translateX(0);
+    }
+
+    /* Иконки всегда слева (не центрированы) на мобайле */
+    .sidebar .sidebar-item {
+        justify-content: flex-start;
+        padding: 0 10px;
+        gap: 12px;
+    }
+
+    /* Bell dropdown — bottom sheet */
+    .bell-dropdown {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: auto;
+        width: 100%;
+        max-height: 60dvh;
+        border-radius: var(--radius) var(--radius) 0 0;
+        border-bottom: none;
+        z-index: 1300;
+    }
 }
 </style>

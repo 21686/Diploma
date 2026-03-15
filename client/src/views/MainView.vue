@@ -78,7 +78,8 @@ const session = useSessionStore()
 
 <style scoped>
 .app-layout {
-  height: 100vh;
+  height: 100vh;     /* fallback */
+  height: 100dvh;    /* iOS Safari: dynamic viewport height (без адресной строки) */
   display: flex;
   overflow: hidden;
 }
@@ -224,5 +225,21 @@ const session = useSessionStore()
   border-color: var(--accent);
   box-shadow: 0 4px 16px var(--accent-glow);
   transform: translateY(-2px);
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .center-area { padding: 20px 16px; align-items: flex-start; }
+  .welcome-block { text-align: center; width: 100%; max-width: 100%; }
+  .pulse-title { font-size: 1.8rem; }
+  .pulse-subtitle { font-size: 0.875rem; margin-bottom: 24px; }
+  .pulse-monitor { width: 150px; height: 60px; margin-bottom: 20px; }
+
+  /* Карточки быстрого доступа: 2 в ряд */
+  .quick-links { gap: 10px; }
+  .quick-card  { padding: 14px 12px; min-width: calc(50% - 5px); flex: 1 1 calc(50% - 5px); font-size: 0.8rem; }
+  .qc-icon     { font-size: 22px; }
 }
 </style>
