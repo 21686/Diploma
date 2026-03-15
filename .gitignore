@@ -44,3 +44,5 @@ client/node_modules/
 server/generated/
 generated/
 client/.vite/
+installer/server
+installer/server.exe
