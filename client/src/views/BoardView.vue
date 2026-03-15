@@ -563,6 +563,7 @@ function showToast(message, type = 'success') {
 .layout {
     display: flex;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     background: var(--bg, #1a1b2e);
 }
@@ -1024,5 +1025,55 @@ function showToast(message, type = 'success') {
 @keyframes fadeIn {
     from { opacity: 0; transform: translateY(8px); }
     to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    /* Заголовок меню досок */
+    .board-menu-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 14px 16px 14px 68px;
+    }
+    .board-menu-header h1 { font-size: 1.3rem; }
+
+    /* Сетка досок: 1 колонка */
+    .boards-grid {
+        grid-template-columns: 1fr;
+        padding: 0 16px 16px;
+    }
+
+    /* Kanban: горизонтальный скролл */
+    .kanban-header {
+        padding: 14px 16px;
+        gap: 8px;
+    }
+    .kanban-title { font-size: 1rem; }
+
+    .kanban-board {
+        overflow-x: auto;
+        padding: 0 16px 20px;
+        gap: 12px;
+        /* Останавливаем вертикальный скролл при горизонтальном свайпе */
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .kanban-column {
+        min-width: calc(100vw - 80px);
+        max-width: calc(100vw - 80px);
+        scroll-snap-align: start;
+        flex-shrink: 0;
+    }
+
+    /* Модалки на всю ширину */
+    .modal {
+        min-width: unset;
+        margin: 16px;
+        width: calc(100% - 32px);
+    }
 }
 </style>

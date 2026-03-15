@@ -425,6 +425,7 @@ onMounted(async () => {
 .layout {
     display: flex;
     height: 100vh;
+    height: 100dvh;
     background: var(--bg);
     overflow: hidden;
 }
@@ -838,5 +839,37 @@ onMounted(async () => {
     gap: 8px;
     padding: 12px 20px 16px;
     border-top: 1px solid var(--border);
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    .calendar-root { padding: 10px 8px 16px; gap: 12px; }
+
+    /* Хедер: вертикальный стек */
+    .cal-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px 8px 68px;
+        min-height: auto;
+    }
+    .cal-legend { display: none; }
+    .cal-today-label { font-size: 0.8rem; }
+
+    /* Ячейки: компактнее */
+    .cal-cell { min-height: 52px; padding: 4px; gap: 2px; }
+    .cell-num { font-size: 0.75rem; width: 22px; height: 22px; }
+    .cal-wday { font-size: 0.65rem; padding: 6px 0; }
+
+    /* Точки событий меньше */
+    .event-dot { width: 5px; height: 5px; }
+    .cell-indicators { gap: 2px; }
+    .pulse-indicator svg { width: 10px; height: 6px; }
+
+    /* Сетка и панель дня — без паддинга */
+    .cal-grid-wrap { margin: 0 8px; border-radius: var(--radius-sm); }
+    .day-panel { margin: 8px 8px 16px; }
 }
 </style>

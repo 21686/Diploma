@@ -10,7 +10,9 @@ const router = useRouter()
 const session = useSessionStore()
 const apiBase = API_BASE
 
-const folderPanelCollapsed = ref(localStorage.getItem('mailFolderPanelCollapsed') === 'true')
+const folderPanelCollapsed = ref(
+  window.innerWidth <= 768 ? true : localStorage.getItem('mailFolderPanelCollapsed') === 'true'
+)
 function toggleFolderPanel() {
   folderPanelCollapsed.value = !folderPanelCollapsed.value
   localStorage.setItem('mailFolderPanelCollapsed', String(folderPanelCollapsed.value))
@@ -586,6 +588,7 @@ function showToast(message, type = 'success') {
 .page-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg, #181825);
   color: var(--text, #cdd6f4);
@@ -1196,4 +1199,49 @@ function showToast(message, type = 'success') {
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to    { opacity: 0; transform: translateY(10px); }
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .page-layout { position: relative; }
+
+  /* Панель папок — floating overlay над контентом */
+  .folders-panel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 50;
+    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
+  }
+  /* Когда свёрнута — иконочная полоска 56px, не перекрывает текст */
+  .folders-panel.collapsed {
+    box-shadow: none;
+  }
+
+  /* Основная область всегда 100% ширины */
+  .mail-main { width: 100%; }
+
+  /* Строка письма: 2 строки вместо 3 колонок */
+  .mail-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 10px 16px 10px 76px; /* отступ слева, чтобы не перекрывала иконочная панель */
+  }
+  .mail-row-from   { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
+  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
+  .mail-row-meta   { flex-shrink: 0; font-size: 0.7rem; }
+
+  /* Письмо + форма написания — меньше паддинги */
+  .mail-view,
+  .compose-view { padding: 16px; }
+
+  /* Поля формы: убираем колонку с лейблами */
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .field-row label { padding-top: 0; font-size: 0.8rem; }
+}
 </style>

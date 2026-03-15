@@ -7,7 +7,9 @@ import { API_BASE } from '@/api.js'
 const session = useSessionStore()
 const apiBase = API_BASE
 
-const folderPanelCollapsed = ref(localStorage.getItem('fileFolderPanelCollapsed') === 'true')
+const folderPanelCollapsed = ref(
+  window.innerWidth <= 768 ? true : localStorage.getItem('fileFolderPanelCollapsed') === 'true'
+)
 function toggleFolderPanel() {
   folderPanelCollapsed.value = !folderPanelCollapsed.value
   localStorage.setItem('fileFolderPanelCollapsed', String(folderPanelCollapsed.value))
@@ -397,6 +399,7 @@ onMounted(() => {
 .page-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -688,4 +691,46 @@ onMounted(() => {
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to { opacity: 0; transform: translateX(-50%) translateY(10px); }
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .page-layout { position: relative; }
+
+  /* Панель папок — floating overlay */
+  .folders-panel {
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    z-index: 50;
+    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
+  }
+  .folders-panel.collapsed { box-shadow: none; }
+
+  .fm-main { width: 100%; }
+
+  /* Хлебные крошки + контент: левый отступ под иконки папок */
+  .breadcrumb-bar { padding-left: 76px !important; }
+  .fm-home,
+  .fm-contents { padding: 14px 14px 14px 76px; }
+
+  /* Grid папок — меньше колонки */
+  .folders-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+
+  /* Строка файла: убираем дату, размер компактнее */
+  .file-row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 4px 10px;
+    padding: 10px 12px;
+  }
+  .file-row-name   { grid-column: 1 / -1; }
+  .file-row-size   { grid-column: 1; grid-row: 2; font-size: 0.72rem; }
+  .file-row-date   { display: none; }
+  .file-row-actions { grid-column: 2; grid-row: 2; }
+
+  /* Upload zone полная ширина */
+  .section-header { flex-wrap: wrap; }
+  .upload-zone { width: 100%; }
+}
 </style>

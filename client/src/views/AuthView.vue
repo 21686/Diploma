@@ -141,6 +141,7 @@ async function login() {
 <style scoped>
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -288,5 +289,14 @@ input::placeholder { color: var(--text-muted); opacity: 0.7; }
 @keyframes pulseTrace {
   0%   { stroke-dashoffset: 400; }
   100% { stroke-dashoffset: 0; }
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .auth-card { padding: 32px 24px; border-radius: var(--radius-sm); }
+  .logo h1   { font-size: 1.3rem; }
+  .logo-icon { width: 48px; height: 48px; border-radius: 12px; }
 }
 </style>
