@@ -113,6 +113,11 @@
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                 </svg>
+                <svg v-else-if="item.name === 'telemost'" width="20" height="20" viewBox="0 0 24 24"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M23 7l-7 5 7 5V7z"/>
+                    <rect x="1" y="5" width="15" height="14" rx="2"/>
+                </svg>
                 <svg v-else-if="item.name === 'boards'" width="20" height="20" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <rect x="3" y="3" width="7" height="9" rx="1"/>
@@ -417,6 +422,7 @@ const navItems = [
     { to: '/main',      name: 'main',      title: 'Главная'    },
     { to: '/mail',      name: 'mail',      title: 'Почта'      },
     { to: '/messenger', name: 'messenger', title: 'Мессенджер' },
+    { to: '/telemost',  name: 'telemost',  title: 'Телемост'   },
     { to: '/files',     name: 'files',     title: 'Файлы'      },
     { to: '/boards',    name: 'boards',    title: 'Доски задач' },
     { to: '/calendar',  name: 'calendar',  title: 'Календарь'  },

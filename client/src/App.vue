@@ -105,12 +105,15 @@ body {
      Отступ слева под гамбургер-кнопку */
   .header,
   .chat-header,
+  .chat-list-header,
   .cal-header,
   .kanban-header,
   .board-menu-header,
   .profile-header,
   .breadcrumb-bar,
-  .mail-list-header {
+  .mail-list-header,
+  .tm-panel-header,
+  .tm-main-header {
     padding-left: 68px !important;
   }
 }
@@ -139,12 +142,15 @@ body {
   @media (max-width: 768px) {
     .header,
     .chat-header,
+    .chat-list-header,
     .cal-header,
     .kanban-header,
     .board-menu-header,
     .profile-header,
     .breadcrumb-bar,
-    .mail-list-header {
+    .mail-list-header,
+    .tm-panel-header,
+    .tm-main-header {
       padding-top: max(12px, calc(env(safe-area-inset-top) + 4px)) !important;
     }
 

@@ -1,10 +1,47 @@
 {
+    /**
+     * @brief Аргументы конфигурации CMake.
+     * Передаются при генерации файлов сборки (аналог вызова cmake -D...).
+     */
     "cmake.configureArgs": [
+        /** @note Путь к файлу-тулчейну vcpkg для интеграции менеджера зависимостей в CMake. */
         "-DCMAKE_TOOLCHAIN_FILE=/home/kirill/vcpkg/scripts/buildsystems/vcpkg.cmake",
-        //"-DVCPKG_OVERLAY_PORTS=/home/kirill/vcpkg-ports"
+        /** @note Указывает vcpkg искать кастомные порты (рецепты) в локальной директории пользователя. */
+        "-DVCPKG_OVERLAY_PORTS=/home/kirill/ports",
+        /** @note Явное указание пути к компилятору C (версия 14) для обеспечения воспроизводимости сборки. */
+        "-DCMAKE_C_COMPILER=/usr/bin/gcc-14",
+        /** @note Явное указание пути к компилятору C++ (версия 14). */
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++-14",
+        /** @note Принудительное включение режима манифеста (авто-установка зависимостей из vcpkg.json). */
+        "-DVCPKG_MANIFEST_INSTALL=ON"
     ],
-    "cmake.buildArgs": [
-        "--parallel",
-        "1"
-    ]
+    /** 
+     * @brief Режим использования пресетов. 
+     * @details "always" заставляет расширение всегда искать файл CMakePresets.json для выбора конфигураций. 
+     */
+    "cmake.useCMakePresets": "always",
+    /** 
+     * @brief Выбор генератора сборки. 
+     * @details Ninja — современная и быстрая замена Make, минимизирует время пересборки. 
+     */
+    "cmake.generator": "Ninja",
+    /** 
+     * @brief Переменные окружения для этапа конфигурации. 
+     * @param VCPKG_MAX_CONCURRENCY Ограничивает количество ядер (4) при сборке библиотек vcpkg, чтобы не перегрузить RAM. 
+     */
+    "cmake.configureEnvironment": {
+        "VCPKG_MAX_CONCURRENCY": "2"
+    },
+    /** 
+     * @brief Переменные окружения для этапа компиляции самого проекта. 
+     * @details Дублирует ограничение ядер, чтобы параллельная сборка вашего кода не вызвала зависание системы. 
+     */
+    "cmake.buildEnvironment": {
+        "VCPKG_MAX_CONCURRENCY": "2"
+    },
+    /** 
+     * @brief Глобальное поведение при удалении файлов. 
+     * @details При значении true файлы из проводника VS Code будут перемещаться в корзину, а не стираться навсегда. 
+     */
+    "files.enableTrash": true
 }
