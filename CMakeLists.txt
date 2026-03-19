@@ -131,6 +131,23 @@ if(PROTO_GENERATION_TARGETS)
     add_dependencies(server ${PROTO_GENERATION_TARGETS})
 endif()
 
+# ── Снижение пика оперативной памяти при компиляции ───────────────────────────
+# -pipe: GCC использует каналы вместо временных файлов (меньше I/O overhead)
+target_compile_options(server PRIVATE -pipe)
+
+# Файлы с тяжёлыми header-only зависимостями (Crow, gRPC generated) компилируются
+# без оптимизации — это резко снижает пик RAM при компиляции.
+# Для финального Release-бинарника это не имеет значения: горячий путь — рантайм, не compile time.
+set(MEMORY_HEAVY_SOURCES
+    ${GENERATED_SOURCES}
+    ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service/web_initialize.cpp
+)
+set_source_files_properties(${MEMORY_HEAVY_SOURCES} PROPERTIES
+    COMPILE_FLAGS "-O0"
+)
+
 target_include_directories(server PRIVATE
     # Core
     ${CMAKE_SOURCE_DIR}/server/core
