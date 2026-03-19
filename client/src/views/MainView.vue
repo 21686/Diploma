@@ -35,16 +35,38 @@
 
           <!-- Быстрый доступ -->
           <div class="quick-links">
-            <router-link to="/messenger" class="quick-card">
-              <span class="qc-icon">💬</span>
-              Мессенджер
-            </router-link>
             <router-link to="/mail" class="quick-card">
-              <span class="qc-icon">📧</span>
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                  <polyline points="22,6 12,13 2,6"/>
+                </svg>
+              </span>
               Почта
             </router-link>
+            <router-link to="/messenger" class="quick-card">
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
+              Мессенджер
+            </router-link>
+            <router-link to="/telemost" class="quick-card">
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 7l-7 5 7 5V7z"/>
+                  <rect x="1" y="5" width="15" height="14" rx="2"/>
+                </svg>
+              </span>
+              Телемост
+            </router-link>
             <router-link to="/files" class="quick-card">
-              <span class="qc-icon">📁</span>
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
               Файлы
             </router-link>
             <router-link to="/boards" class="quick-card">
@@ -58,8 +80,24 @@
               </span>
               Доски задач
             </router-link>
+            <router-link to="/calendar" class="quick-card">
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2"/>
+                  <line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/>
+                  <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+              </span>
+              Календарь
+            </router-link>
             <router-link to="/profile" class="quick-card">
-              <span class="qc-icon">👤</span>
+              <span class="qc-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                  <circle cx="12" cy="7" r="4"/>
+                </svg>
+              </span>
               Профиль
             </router-link>
           </div>
@@ -237,9 +275,9 @@ const session = useSessionStore()
   .pulse-subtitle { font-size: 0.875rem; margin-bottom: 24px; }
   .pulse-monitor { width: 150px; height: 60px; margin-bottom: 20px; }
 
-  /* Карточки быстрого доступа: 2 в ряд */
+  /* Карточки быстрого доступа: 3 в ряд */
   .quick-links { gap: 10px; }
-  .quick-card  { padding: 14px 12px; min-width: calc(50% - 5px); flex: 1 1 calc(50% - 5px); font-size: 0.8rem; }
-  .qc-icon     { font-size: 22px; }
+  .quick-card  { padding: 14px 8px; min-width: calc(33.33% - 7px); flex: 1 1 calc(33.33% - 7px); font-size: 0.75rem; }
+  .qc-icon svg { width: 22px; height: 22px; }
 }
 </style>
