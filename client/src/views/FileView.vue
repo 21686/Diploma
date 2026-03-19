@@ -7,12 +7,21 @@ import { API_BASE } from '@/api.js'
 const session = useSessionStore()
 const apiBase = API_BASE
 
+const isMobile = ref(window.innerWidth <= 768)
+window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
+
+const mobileFolderOpen = ref(false)
+
 const folderPanelCollapsed = ref(
   window.innerWidth <= 768 ? true : localStorage.getItem('fileFolderPanelCollapsed') === 'true'
 )
 function toggleFolderPanel() {
-  folderPanelCollapsed.value = !folderPanelCollapsed.value
-  localStorage.setItem('fileFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  if (isMobile.value) {
+    mobileFolderOpen.value = !mobileFolderOpen.value
+  } else {
+    folderPanelCollapsed.value = !folderPanelCollapsed.value
+    localStorage.setItem('fileFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  }
 }
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -209,7 +218,8 @@ onMounted(() => {
     <div class="fm-layout">
 
       <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
-      <aside class="folders-panel" :class="{ collapsed: folderPanelCollapsed }">
+      <div v-if="isMobile && mobileFolderOpen" class="mobile-backdrop" @click="mobileFolderOpen = false"></div>
+      <aside class="folders-panel" :class="{ collapsed: !isMobile && folderPanelCollapsed, 'mobile-open': isMobile && mobileFolderOpen }">
         <div class="panel-header">
           <span v-if="!folderPanelCollapsed" class="panel-title">Папки</span>
           <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
@@ -255,6 +265,11 @@ onMounted(() => {
 
         <!-- Breadcrumb -->
         <div class="breadcrumb-bar">
+          <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+          </button>
           <button class="bread-item" @click="goHome">Файловый сервер</button>
           <template v-for="(crumb, idx) in breadcrumb" :key="crumb.folder_id">
             <span class="bread-sep">/</span>
@@ -698,21 +713,57 @@ onMounted(() => {
 @media (max-width: 768px) {
   .page-layout { position: relative; }
 
-  /* Панель папок — floating overlay */
+  /* Панель папок — полностью скрыта, выезжает как оверлей */
   .folders-panel {
-    position: absolute;
+    position: fixed;
     top: 0; left: 0; bottom: 0;
-    z-index: 50;
-    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
+    z-index: 300;
+    width: 260px;
+    min-width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
   }
-  .folders-panel.collapsed { box-shadow: none; }
+
+  .folders-panel.mobile-open {
+    transform: translateX(0);
+  }
+
+  /* Шапка панели — отступ под бургер */
+  .panel-header { padding-top: 64px; }
+
+  /* Кнопку collapse в панели скрываем */
+  .panel-toggle { display: none; }
+
+  /* Бэкдроп */
+  .mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 299;
+  }
+
+  /* Кнопка открытия папок в breadcrumb */
+  .mobile-folder-toggle {
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-right: 4px;
+  }
 
   .fm-main { width: 100%; }
 
-  /* Хлебные крошки + контент: левый отступ под иконки папок */
-  .breadcrumb-bar { padding-left: 76px !important; }
+  /* Контент без отступа под панель (она скрыта) */
   .fm-home,
-  .fm-contents { padding: 14px 14px 14px 76px; }
+  .fm-contents { padding: 14px; }
 
   /* Grid папок — меньше колонки */
   .folders-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }

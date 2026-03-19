@@ -1,21 +1,28 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
 import { API_BASE } from '@/api.js'
 
-const router = useRouter()
 const session = useSessionStore()
 const apiBase = API_BASE
+
+const isMobile = ref(window.innerWidth <= 768)
+window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
+
+const mobileFolderOpen = ref(false)
 
 const folderPanelCollapsed = ref(
   window.innerWidth <= 768 ? true : localStorage.getItem('mailFolderPanelCollapsed') === 'true'
 )
 function toggleFolderPanel() {
-  folderPanelCollapsed.value = !folderPanelCollapsed.value
-  localStorage.setItem('mailFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  if (isMobile.value) {
+    mobileFolderOpen.value = !mobileFolderOpen.value
+  } else {
+    folderPanelCollapsed.value = !folderPanelCollapsed.value
+    localStorage.setItem('mailFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  }
 }
 
 // ── State ────────────────────────────────────────────────────────────
@@ -302,8 +309,21 @@ function showToast(message, type = 'success') {
 
     <div class="mail-layout">
 
+      <!-- Бэкдроп для мобильной панели папок -->
+      <div
+        v-if="isMobile && mobileFolderOpen"
+        class="mobile-backdrop"
+        @click="mobileFolderOpen = false"
+      ></div>
+
       <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
-      <aside class="folders-panel" :class="{ collapsed: folderPanelCollapsed }">
+      <aside
+        class="folders-panel"
+        :class="{
+          collapsed: !isMobile && folderPanelCollapsed,
+          'mobile-open': isMobile && mobileFolderOpen,
+        }"
+      >
         <div class="panel-header">
           <button v-if="!folderPanelCollapsed" class="compose-btn" @click="openCompose">Написать</button>
           <button v-else class="compose-btn compose-btn-icon" title="Написать" @click="openCompose">
@@ -404,7 +424,18 @@ function showToast(message, type = 'success') {
         <!-- Список писем -->
         <div v-if="viewMode === 'list'" class="mail-list-view">
           <div class="mail-list-header">
+            <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+            </button>
             <h2>{{ activeFolderName }}</h2>
+            <button v-if="isMobile" class="mobile-compose-fab" @click="openCompose" title="Написать">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+              </svg>
+            </button>
           </div>
 
           <div v-if="mails.length === 0" class="empty-state">
@@ -1194,6 +1225,126 @@ function showToast(message, type = 'success') {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 .toast.error { background: #f38ba8; }
+
+/* ═══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+
+  /* Папки — скрыты по умолчанию, выезжают как оверлей */
+  .folders-panel {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    z-index: 300;
+    width: 260px;
+    min-width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+  }
+
+  .folders-panel.mobile-open {
+    transform: translateX(0);
+  }
+
+  /* Шапка папок — ниже бургер-кнопки */
+  .panel-header {
+    padding-top: 64px;
+  }
+
+  /* Кнопку collapse в панели на мобиле скрываем — не нужна */
+  .panel-toggle { display: none; }
+
+  /* Бэкдроп под панелью папок */
+  .mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 299;
+    backdrop-filter: blur(2px);
+  }
+
+  /* Хедер списка писем: flex-row с кнопками по краям */
+  .mail-list-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    height: 56px;
+  }
+
+  .mail-list-header h2 {
+    flex: 1;
+    font-size: 1rem;
+  }
+
+  /* Кнопка открытия папок (слева в хедере) */
+  .mobile-folder-toggle {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface-alt, #21253a);
+    color: var(--text-muted, #6e738d);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Кнопка «Написать» (справа в хедере) */
+  .mobile-compose-fab {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent, #7c6af7);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Строки писем — упрощённая сетка */
+  .mail-row {
+    grid-template-columns: 1fr auto;
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .mail-row-subject { display: none; }
+  .mail-row-from    { font-size: 0.875rem; }
+
+  /* Просмотр письма */
+  .mail-view {
+    padding: 16px;
+    max-width: 100%;
+  }
+
+  /* Форма написания — full-width, не налезает на ничего */
+  .compose-view {
+    padding: 16px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Тулбар «← Отмена» — отступ под бургер-кнопку */
+  .compose-toolbar {
+    padding-left: 60px;
+  }
+
+  .field-row {
+    grid-template-columns: 52px 1fr;
+    gap: 8px;
+  }
+
+  .field-textarea { font-size: 0.875rem; }
+
+  /* Скрываем зону drag-n-drop на мобиле — только кнопка выбора */
+  .drop-zone { min-height: 48px; padding: 12px; }
+}
 
 .toast-slide-enter-active,
 .toast-slide-leave-active { transition: all 0.3s ease; }
