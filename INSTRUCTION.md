@@ -569,90 +569,104 @@ ssh -N \
 
 ## 13. Настройка HTTPS через Nginx
 
-HTTPS реализуется через **Nginx как reverse proxy** с SSL-терминацией. Crow продолжает работать на localhost:50501 по обычному HTTP — снаружи он не виден. Nginx принимает HTTPS-запросы на порту 443 и перенаправляет их внутрь.
+HTTPS реализуется через **Nginx как reverse proxy** с SSL-терминацией. Crow продолжает работать на `localhost:50501` по HTTP — снаружи не виден. Nginx принимает HTTPS на порту 443 и перенаправляет запросы внутрь.
 
 ```
 Браузер
-  │
   │  HTTPS :443
   ▼
-[Nginx] ── /api/* ──────────────► Crow HTTP :50501
-  │
-  └── /* (статика) ──────────────► dist/ (Vite build)
+[Nginx] ── /api/* ──► Crow HTTP :50501
+  └──── /*  ──────► /var/www/pulse/ (Vite build)
 ```
 
-Два варианта сертификата:
-- **Let's Encrypt** — бесплатно, автопродление, **требует домен**
-- **Self-signed** — без домена, браузер показывает предупреждение (для демо/диплома приемлемо)
+> **Важно:** nginx запускается от пользователя `www-data` и не имеет доступа
+> к `/home/kirill/...`. Поэтому статику копируем в `/var/www/pulse/`.
 
 ---
 
 ### 13.1 Установка Nginx
 
 ```bash
-sudo apt update
-sudo apt install -y nginx
+sudo apt update && sudo apt install -y nginx
 sudo systemctl enable nginx
 sudo systemctl start nginx
 ```
 
 ---
 
-### 13.2 Сборка клиента (production build)
-
-При HTTPS Vite dev-сервер не нужен — раздаём готовую статику через Nginx.
+### 13.2 Сборка клиента
 
 ```bash
 cd /home/kirill/Desktop/Diploma/client
 
-# Указываем HTTPS-адрес API
-echo 'VITE_API_BASE=https://ВАШ_ДОМЕН_ИЛИ_IP/api/v1' > .env.local
+# Указать HTTPS-адрес API (заменить IP на свой)
+echo 'VITE_API_BASE=https://144.31.98.176/api/v1' > .env.local
 
-npm install
 npm run build
 # Результат: client/dist/
 ```
 
 ---
 
-### 13.3 Вариант A — Let's Encrypt (с доменом)
+### 13.3 Вариант А — Self-signed сертификат (без домена, только IP)
 
-#### Получить сертификат
+Для демонстрации/диплома без домена. Браузер покажет предупреждение — принять исключение.
+
+```bash
+# Создать директорию и сертификат
+sudo mkdir -p /etc/nginx/ssl
+
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/nginx/ssl/pulse.key \
+  -out    /etc/nginx/ssl/pulse.crt \
+  -subj   "/C=RU/ST=Moscow/L=Moscow/O=Pulse/CN=144.31.98.176"
+```
+
+---
+
+### 13.4 Вариант Б — Let's Encrypt (с доменом)
 
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
-
-# Заменить example.com на ваш реальный домен
-sudo certbot --nginx -d example.com
-
-# Certbot сам пропишет SSL в конфиг Nginx и настроит автопродление
+sudo certbot --nginx -d ВАШ_ДОМЕН
+# Certbot сам пропишет SSL и настроит автопродление
 ```
 
-#### Конфиг Nginx (`/etc/nginx/sites-available/pulse`)
+---
 
-```nginx
+### 13.5 Конфиг Nginx
+
+```bash
+# Скопировать статику туда, где nginx имеет доступ
+sudo mkdir -p /var/www/pulse
+sudo cp -r /home/kirill/Desktop/Diploma/client/dist/. /var/www/pulse/
+sudo chown -R www-data:www-data /var/www/pulse
+
+# Отключить дефолтный конфиг
+sudo rm -f /etc/nginx/sites-enabled/default
+
+# Создать конфиг Pulse
+sudo tee /etc/nginx/sites-available/pulse << 'EOF'
 server {
-    listen 80;
-    server_name example.com;
-    # Certbot добавит редирект на HTTPS автоматически
+    listen 80 default_server;
+    listen [::]:80 default_server;
     return 301 https://$host$request_uri;
 }
 
 server {
-    listen 443 ssl;
-    server_name example.com;
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
 
-    # Пути выставляет Certbot — не менять вручную
-    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
-    include             /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam         /etc/letsencrypt/ssl-dhparams.pem;
+    ssl_certificate     /etc/nginx/ssl/pulse.crt;
+    ssl_certificate_key /etc/nginx/ssl/pulse.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
 
-    # Статика Vue-клиента
-    root /home/kirill/Desktop/Diploma/client/dist;
+    root  /var/www/pulse;
     index index.html;
 
-    # SPA: все пути отдаём index.html (Vue Router разберётся сам)
+    # SPA — все пути отдаём index.html
     location / {
         try_files $uri $uri/ /index.html;
     }
@@ -668,52 +682,99 @@ server {
         proxy_read_timeout 60s;
     }
 }
-```
+EOF
 
-```bash
-# Активировать конфиг
-sudo ln -s /etc/nginx/sites-available/pulse /etc/nginx/sites-enabled/
-sudo nginx -t          # проверить синтаксис
-sudo systemctl reload nginx
+# Активировать и применить
+sudo ln -sf /etc/nginx/sites-available/pulse /etc/nginx/sites-enabled/pulse
+sudo nginx -t                  # → должно быть: test is successful
+sudo systemctl restart nginx
 ```
 
 ---
 
-### 13.4 Вариант Б — Self-signed сертификат (без домена, только IP)
-
-Используется когда домена нет, а HTTPS нужен для демонстрации.
-Браузер покажет предупреждение «соединение не защищено» — нужно принять исключение.
+### 13.6 Открытие портов
 
 ```bash
-# Создать самоподписанный сертификат на 365 дней
-sudo mkdir -p /etc/nginx/ssl
-
-sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-  -keyout /etc/nginx/ssl/pulse.key \
-  -out    /etc/nginx/ssl/pulse.crt \
-  -subj   "/C=RU/ST=Moscow/L=Moscow/O=Pulse/CN=pulse.local"
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+# Порт 8000 больше не нужен снаружи — трафик идёт через 443
 ```
 
-#### Конфиг Nginx (`/etc/nginx/sites-available/pulse`)
+---
+
+### 13.7 Запуск
+
+```bash
+# Только backend — Nginx раздаёт статику сам, Vite НЕ нужен
+cd /home/kirill/Desktop/Diploma/build/bin
+./server
+# → выбрать 2 (Start)
+```
+
+Пользователи открывают: `https://144.31.98.176`
+При self-signed сертификате нажать «Дополнительно» → «Перейти на сайт».
+
+---
+
+### 13.8 Обновление клиента после пересборки
+
+```bash
+cd /home/kirill/Desktop/Diploma/client
+npm run build
+sudo cp -r dist/. /var/www/pulse/
+sudo chown -R www-data:www-data /var/www/pulse
+```
+
+---
+
+### 13.9 Проверка
+
+```bash
+# Редирект HTTP → HTTPS
+curl -I http://localhost
+# Ожидается: 301 Moved Permanently
+
+# API через HTTPS
+curl -sk https://localhost/api/v1/auth/login \
+  -X POST -H 'Content-Type: application/json' -d '{}'
+# Ожидается: JSON ({"error":"..."} или подобное)
+
+# Логи если что-то не так
+sudo journalctl -u nginx -n 30 --no-pager
+sudo tail -20 /var/log/nginx/error.log
+```
+
+---
+
+### 13.10 HTTPS + SSH-туннель (AmneziaWG)
+
+Nginx и статика поднимаются **на удалённом сервере**. Backend работает локально, туннели прокидывают трафик.
+
+```bash
+# SSH-туннель с локальной машины (API на порту 8080 сервера)
+ssh -N \
+  -R 0.0.0.0:8080:localhost:50501 \
+  root@<IP_сервера>
+```
+
+Конфиг Nginx на удалённом сервере (`/etc/nginx/sites-available/pulse`):
 
 ```nginx
 server {
-    listen 80;
+    listen 80 default_server;
     return 301 https://$host$request_uri;
 }
 
 server {
-    listen 443 ssl;
-    server_name _;   # принимать любой hostname / IP
+    listen 443 ssl default_server;
+    server_name _;
 
     ssl_certificate     /etc/nginx/ssl/pulse.crt;
     ssl_certificate_key /etc/nginx/ssl/pulse.key;
-
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
 
-    # Статика Vue-клиента
-    root /home/kirill/Desktop/Diploma/client/dist;
+    root  /var/www/pulse;
     index index.html;
 
     location / {
@@ -721,123 +782,26 @@ server {
     }
 
     location /api/ {
-        proxy_pass         http://127.0.0.1:50501;
+        proxy_pass         http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header   Host              $host;
-        proxy_set_header   X-Real-IP         $remote_addr;
-        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_set_header   Host $host;
         proxy_read_timeout 60s;
     }
 }
 ```
 
-```bash
-sudo ln -s /etc/nginx/sites-available/pulse /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
----
-
-### 13.5 Открытие портов
+Статику (`dist/`) копировать на удалённый сервер через `scp`:
 
 ```bash
-sudo ufw allow 80/tcp    # HTTP (редирект на HTTPS)
-sudo ufw allow 443/tcp   # HTTPS
-# Порт 8000 больше не нужен снаружи — всё через Nginx:443
+scp -r /home/kirill/Desktop/Diploma/client/dist/. root@<IP_сервера>:/var/www/pulse/
 ```
 
----
-
-### 13.6 Запуск с HTTPS
-
-```bash
-# Только backend — Nginx раздаёт статику сам
-cd /home/kirill/Desktop/Diploma/build/bin
-./server
-# → выбрать 2 (Start)
-
-# Vite dev-сервер запускать НЕ нужно
-```
-
-Пользователи открывают: `https://ВАШ_ДОМЕН_ИЛИ_IP`
-
----
-
-### 13.7 HTTPS + SSH-туннель (AmneziaWG)
-
-Если сервер недоступен напрямую и используется туннель — Nginx поднимается **на удалённом сервере**, а туннели перенаправляются на него.
-
-```
-Браузер
-  │ HTTPS :443
-  ▼
-[Удалённый сервер]
-  Nginx :443 (SSL) → localhost:8080 (туннель API)
-  Nginx :443 /*     → localhost:8081 (туннель статики, опционально)
-```
-
-**На локальной машине** — собрать клиент и запустить backend как обычно.
-
-**SSH-туннель** (новая версия — API на отдельном порту, не 443):
-
-```bash
-ssh -N \
-  -R 0.0.0.0:8080:localhost:50501 \
-  -R 0.0.0.0:8081:localhost:8000 \
-  root@<IP_сервера>
-```
-
-**Nginx на удалённом сервере** (`/etc/nginx/sites-available/pulse`):
-
-```nginx
-server {
-    listen 80;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    server_name _;
-
-    ssl_certificate     /etc/nginx/ssl/pulse.crt;
-    ssl_certificate_key /etc/nginx/ssl/pulse.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_read_timeout 60s;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:8081;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-    }
-}
-```
-
-**`.env.local` на локальной машине:**
+`.env.local` на локальной машине:
 
 ```bash
 echo 'VITE_API_BASE=https://<IP_сервера>/api/v1' > client/.env.local
-```
-
----
-
-### 13.8 Проверка
-
-```bash
-# Сертификат и редирект
-curl -I http://localhost          # должен вернуть 301
-curl -sk https://localhost/api/v1/auth/login \
-  -X POST -H 'Content-Type: application/json' -d '{}' | head -c 100
-
-# Просмотр сертификата
-echo | openssl s_client -connect localhost:443 2>/dev/null | openssl x509 -noout -dates
+npm run build
+scp -r client/dist/. root@<IP_сервера>:/var/www/pulse/
 ```
 
 ---

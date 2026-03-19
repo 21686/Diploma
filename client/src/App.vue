@@ -48,11 +48,30 @@
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
-.minimal * {
+/* ── Минималистичный режим ── */
+.minimal {
+  --shadow: none;
+  --radius: 4px;
+  --radius-sm: 2px;
+  --accent-glow: transparent;
+  --transition: 0s;
+}
+
+.minimal *,
+.minimal *::before,
+.minimal *::after {
   transition: none !important;
   animation: none !important;
   box-shadow: none !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-image: none !important;
 }
+
+/* Скрыть чисто декоративные элементы */
+.minimal .pulse-monitor { display: none !important; }
+.minimal .auth-decor    { display: none !important; }
 
 /* ── Reset ── */
 *, *::before, *::after {
