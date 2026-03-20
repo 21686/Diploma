@@ -245,6 +245,27 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetLogs(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/client-config")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleGetClientConfig(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/client-config")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminSaveClientConfig(req, res);
+        return res;
+      });
+
   // ── Board ────────────────────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/boards")

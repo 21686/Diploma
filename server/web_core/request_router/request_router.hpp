@@ -134,6 +134,15 @@ class RequestRouter {
   /// @brief GET /api/v1/admin/employees
   error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
 
+  /// @brief GET /api/v1/admin/logs?lines=N
+  error HandleAdminGetLogs(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/client-config (public)
+  error HandleGetClientConfig(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/admin/client-config
+  error HandleAdminSaveClientConfig(const crow::request& req, crow::response& res);
+
   /// [Route Handlers — Board]
 
   /// @brief GET /api/v1/boards?user_id=N

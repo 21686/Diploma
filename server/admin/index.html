@@ -359,11 +359,27 @@
     padding: 10px 16px; border-bottom: 1px solid var(--border);
     font-size: 0.78rem; font-weight: 700; color: var(--text-muted);
     text-transform: uppercase; letter-spacing: .06em;
+    display: flex; align-items: center; justify-content: space-between;
   }
   .log-body {
     flex: 1; overflow-y: auto; padding: 12px 16px;
     font-family: 'JetBrains Mono', monospace; font-size: 0.78rem;
     line-height: 1.65; color: #94a3b8; white-space: pre-wrap; word-break: break-all;
+  }
+  .log-line-info  { color: #94a3b8; }
+  .log-line-warn  { color: #fbbf24; }
+  .log-line-error { color: #f87171; }
+  .log-line-ok    { color: #4ade80; }
+  .logs-panel { flex: 1; display: none; flex-direction: column; overflow: hidden; padding: 24px; gap: 16px; }
+  .logs-panel.active { display: flex; }
+  .logs-full-card {
+    flex: 1; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .logs-full-body {
+    flex: 1; overflow-y: auto; padding: 12px 16px;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.75rem;
+    line-height: 1.7; white-space: pre-wrap; word-break: break-all;
   }
   .nav-active { background: var(--accent-glow) !important; color: #7dd3fc !important; }
 
@@ -500,6 +516,22 @@
           </svg>
           Управление сервером
         </div>
+        <div class="user-nav-item" id="nav-logs" onclick="switchView('logs')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+          Логи сервера
+        </div>
+        <div class="user-nav-item" id="nav-settings" onclick="switchView('settings')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          Настройки
+        </div>
       </div>
       <!-- File tree (shown in files view) -->
       <div class="folder-tree" id="folder-tree"></div>
@@ -518,6 +550,32 @@
           <div style="color:var(--text-muted);padding:40px 0;text-align:center;">
             Выберите папку в дереве слева
           </div>
+        </div>
+      </div>
+
+      <!-- Logs panel -->
+      <div class="logs-panel" id="logs-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <h2 style="margin:0;font-size:1.1rem">Логи сервера</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="logs-lines-select" onchange="refreshServerLogs()" style="padding:5px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.8rem">
+              <option value="100">Последние 100</option>
+              <option value="200" selected>Последние 200</option>
+              <option value="500">Последние 500</option>
+              <option value="1000">Последние 1000</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--text-muted);cursor:pointer">
+              <input type="checkbox" id="logs-autoscroll" checked> Авто-прокрутка
+            </label>
+            <button class="btn btn-outline" onclick="refreshServerLogs()" style="padding:5px 12px;font-size:.8rem">Обновить</button>
+          </div>
+        </div>
+        <div class="logs-full-card">
+          <div class="log-header">
+            <span id="logs-path" style="font-weight:400;font-size:.72rem"></span>
+            <span id="logs-count" style="font-weight:400"></span>
+          </div>
+          <div class="logs-full-body" id="logs-full-body">Загрузка...</div>
         </div>
       </div>
 
@@ -558,6 +616,66 @@
           <div class="log-body" id="srv-log">Загрузка...</div>
         </div>
 
+      </div>
+
+      <!-- Settings panel -->
+      <div class="server-panel" id="settings-panel">
+        <h2 style="font-size:1.1rem;margin-bottom:4px">Настройки подключения</h2>
+        <p style="color:var(--text-muted);font-size:.85rem;margin-bottom:16px">
+          Управление адресом API-сервера для клиентских приложений
+        </p>
+
+        <!-- Current mode -->
+        <div class="status-card" style="margin-bottom:8px">
+          <div style="display:flex;flex-direction:column;gap:4px;width:100%">
+            <div style="font-size:.8rem;color:var(--text-muted)">Текущий API адрес клиентов</div>
+            <div style="font-size:.9rem;font-family:monospace" id="cfg-current-url">Загрузка...</div>
+          </div>
+        </div>
+
+        <!-- Mode selector -->
+        <div style="display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px">
+          <div style="font-size:.875rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;font-size:.75rem">Режим подключения</div>
+
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px;border-radius:var(--radius-sm);border:1.5px solid var(--border)" id="cfg-local-row" onclick="selectCfgMode('local')">
+            <input type="radio" name="cfg-mode" id="cfg-mode-local" value="local" style="accent-color:var(--accent)">
+            <div>
+              <div style="font-size:.875rem;font-weight:500">Локальный</div>
+              <div style="font-size:.78rem;color:var(--text-muted)">http://localhost:50501/api/v1</div>
+            </div>
+          </label>
+
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px;border-radius:var(--radius-sm);border:1.5px solid var(--border)" id="cfg-remote-row" onclick="selectCfgMode('remote')">
+            <input type="radio" name="cfg-mode" id="cfg-mode-remote" value="remote" style="accent-color:var(--accent)">
+            <div style="flex:1">
+              <div style="font-size:.875rem;font-weight:500">Удалённый</div>
+              <div style="font-size:.78rem;color:var(--text-muted);margin-bottom:6px">Укажите IP-адрес или домен сервера</div>
+              <div style="display:flex;gap:8px;align-items:center" id="cfg-remote-inputs" style="display:none">
+                <span style="font-size:.82rem;color:var(--text-muted)">http://</span>
+                <input type="text" id="cfg-remote-ip" placeholder="192.168.1.100 или domain.com"
+                  style="flex:1;padding:6px 10px;background:var(--surface-alt);border:1.5px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.82rem;outline:none;font-family:monospace"
+                  oninput="updateCfgPreview()" />
+                <span style="font-size:.82rem;color:var(--text-muted)">:50501/api/v1</span>
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <!-- Preview -->
+        <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;font-family:monospace;font-size:.82rem;color:var(--text-muted)" id="cfg-preview-line">
+          Выберите режим
+        </div>
+
+        <div style="display:flex;gap:10px">
+          <button class="btn btn-success" onclick="saveCfgSettings()" style="flex:1">Применить</button>
+          <button class="btn btn-outline" onclick="downloadEnvLocal()" style="flex:1">Скачать .env.local</button>
+        </div>
+
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;font-size:.82rem;color:var(--text-muted);line-height:1.6">
+          <strong style="color:var(--text)">Как работает:</strong><br>
+          "Применить" сохраняет конфиг на сервере — клиенты получат новый адрес при следующей загрузке страницы.<br>
+          "Скачать .env.local" — создаёт файл для Vite-разработки. Поместите его в папку <code style="font-size:.8rem">client/</code>.
+        </div>
       </div>
 
     </div>
@@ -983,26 +1101,45 @@ let srvPollTimer = null;
 
 function switchView(view) {
   currentView = view;
-  const filesPanel  = document.getElementById('files-panel');
-  const serverPanel = document.getElementById('server-panel');
-  const folderTree  = document.getElementById('folder-tree');
-  const navFiles    = document.getElementById('nav-files');
-  const navServer   = document.getElementById('nav-server');
+  const filesPanel    = document.getElementById('files-panel');
+  const serverPanel   = document.getElementById('server-panel');
+  const logsPanel     = document.getElementById('logs-panel');
+  const settingsPanel = document.getElementById('settings-panel');
+  const folderTree    = document.getElementById('folder-tree');
+  const navFiles      = document.getElementById('nav-files');
+  const navServer     = document.getElementById('nav-server');
+  const navLogs       = document.getElementById('nav-logs');
+  const navSettings   = document.getElementById('nav-settings');
+
+  // Reset all
+  filesPanel.style.display = 'none';
+  folderTree.style.display = 'none';
+  serverPanel.classList.remove('active');
+  logsPanel.classList.remove('active');
+  settingsPanel.classList.remove('active');
+  navFiles.classList.remove('nav-active');
+  navServer.classList.remove('nav-active');
+  navLogs.classList.remove('nav-active');
+  navSettings.classList.remove('nav-active');
+  stopSrvPoll();
+  stopLogsPoll();
 
   if (view === 'server') {
-    filesPanel.style.display  = 'none';
-    folderTree.style.display  = 'none';
     serverPanel.classList.add('active');
-    navFiles.classList.remove('nav-active');
     navServer.classList.add('nav-active');
     startSrvPoll();
+  } else if (view === 'logs') {
+    logsPanel.classList.add('active');
+    navLogs.classList.add('nav-active');
+    startLogsPoll();
+  } else if (view === 'settings') {
+    settingsPanel.classList.add('active');
+    navSettings.classList.add('nav-active');
+    loadCfgSettings();
   } else {
-    filesPanel.style.display  = '';
-    folderTree.style.display  = '';
-    serverPanel.classList.remove('active');
+    filesPanel.style.display = '';
+    folderTree.style.display = '';
     navFiles.classList.add('nav-active');
-    navServer.classList.remove('nav-active');
-    stopSrvPoll();
   }
 }
 
@@ -1068,6 +1205,45 @@ async function serverAction(action) {
   }
 }
 
+// ── Server logs tab ───────────────────────────────────────────────────────────
+let logsPollTimer = null;
+
+function startLogsPoll() {
+  stopLogsPoll();
+  refreshServerLogs();
+  logsPollTimer = setInterval(refreshServerLogs, 3000);
+}
+function stopLogsPoll() {
+  if (logsPollTimer) { clearInterval(logsPollTimer); logsPollTimer = null; }
+}
+
+function colorizeLogLine(line) {
+  const e = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  if (/\[ERR\]|\[ERROR\]|terminate called|Aborted|error/i.test(line))
+    return `<span class="log-line-error">${e}</span>`;
+  if (/\[WRN\]|\[WARN\]|Warning/i.test(line))
+    return `<span class="log-line-warn">${e}</span>`;
+  if (/\[INF\]|\[INFO\]|started|listening|ready|connected|success/i.test(line))
+    return `<span class="log-line-ok">${e}</span>`;
+  return `<span class="log-line-info">${e}</span>`;
+}
+
+async function refreshServerLogs() {
+  const lines = document.getElementById('logs-lines-select').value;
+  try {
+    const r = await fetch(`${API}/admin/logs?lines=${lines}`, { headers: authHeaders() });
+    if (!r.ok) return;
+    const d = await r.json();
+    const body = document.getElementById('logs-full-body');
+    document.getElementById('logs-path').textContent = d.log_path || '';
+    document.getElementById('logs-count').textContent = `${d.total || 0} строк`;
+    body.innerHTML = (d.lines || []).map(colorizeLogLine).join('\n') || '<span class="log-line-info">(лог пуст)</span>';
+    if (document.getElementById('logs-autoscroll').checked) {
+      body.scrollTop = body.scrollHeight;
+    }
+  } catch {}
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1076,6 +1252,90 @@ function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' Б';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
   return (bytes / 1024 / 1024).toFixed(1) + ' МБ';
+}
+
+// ── Settings (connection config) ──────────────────────────────────────────────
+let _cfgMode = 'local';
+
+async function loadCfgSettings() {
+  try {
+    const res = await fetch(`${API}/client-config`);
+    const d = await res.json();
+    const url = d.api_base || '';
+    document.getElementById('cfg-current-url').textContent = url || '(авто-определение)';
+
+    if (!url || url.includes('localhost') || url.includes('127.0.0.1')) {
+      selectCfgMode('local');
+    } else {
+      const match = url.match(/https?:\/\/([^:/]+)/);
+      if (match) document.getElementById('cfg-remote-ip').value = match[1];
+      selectCfgMode('remote');
+    }
+  } catch {
+    document.getElementById('cfg-current-url').textContent = '(ошибка загрузки)';
+  }
+}
+
+function selectCfgMode(mode) {
+  _cfgMode = mode;
+  const localRow  = document.getElementById('cfg-local-row');
+  const remoteRow = document.getElementById('cfg-remote-row');
+  const remoteInputs = document.getElementById('cfg-remote-inputs');
+
+  document.getElementById('cfg-mode-local').checked  = mode === 'local';
+  document.getElementById('cfg-mode-remote').checked = mode === 'remote';
+
+  localRow.style.borderColor  = mode === 'local'  ? 'var(--accent)' : 'var(--border)';
+  remoteRow.style.borderColor = mode === 'remote' ? 'var(--accent)' : 'var(--border)';
+  remoteInputs.style.display  = mode === 'remote' ? 'flex' : 'none';
+
+  updateCfgPreview();
+}
+
+function getCfgUrl() {
+  if (_cfgMode === 'local') return 'http://localhost:50501/api/v1';
+  const ip = (document.getElementById('cfg-remote-ip').value || '').trim();
+  if (!ip) return '';
+  return `http://${ip}:50501/api/v1`;
+}
+
+function updateCfgPreview() {
+  const url = getCfgUrl();
+  document.getElementById('cfg-preview-line').textContent = url || 'Введите IP-адрес сервера';
+}
+
+async function saveCfgSettings() {
+  const url = getCfgUrl();
+  if (!url) { showToast('Введите IP-адрес сервера', 'error'); return; }
+
+  try {
+    const res = await fetch(`${API}/admin/client-config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ api_base: url })
+    });
+    const d = await res.json();
+    if (d.ok) {
+      document.getElementById('cfg-current-url').textContent = url;
+      showToast('Конфигурация сохранена', 'ok');
+    } else {
+      showToast('Ошибка: ' + (d.error || 'неизвестно'), 'error');
+    }
+  } catch (e) {
+    showToast('Ошибка сети: ' + e.message, 'error');
+  }
+}
+
+function downloadEnvLocal() {
+  const url = getCfgUrl();
+  if (!url) { showToast('Введите IP-адрес сервера', 'error'); return; }
+  const content = `# Pulse client API configuration\nVITE_API_BASE=${url}\n`;
+  const blob = new Blob([content], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '.env.local';
+  a.click();
+  showToast('Файл .env.local скачан', 'ok');
 }
 </script>
 </body>

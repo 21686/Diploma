@@ -36,6 +36,10 @@ if [ -n "$REAL_USER_EARLY" ]; then
         cp "${INSTALL_DIR}/pulse-admin.desktop" "${USER_DESKTOP}/pulse-admin.desktop"
         chmod 755 "${USER_DESKTOP}/pulse-admin.desktop"
         chown "${REAL_USER_EARLY}:${REAL_USER_EARLY}" "${USER_DESKTOP}/pulse-admin.desktop" 2>/dev/null || true
+        # Mark as trusted (GNOME security)
+        su - "$REAL_USER_EARLY" -c \
+            "gio set '${USER_DESKTOP}/pulse-admin.desktop' metadata::trusted true" \
+            2>/dev/null || true
     fi
     chown "${REAL_USER_EARLY}:${REAL_USER_EARLY}" "${APPS_DIR}/pulse-admin.desktop" 2>/dev/null || true
 fi
