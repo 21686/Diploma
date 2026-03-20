@@ -1494,6 +1494,58 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
   return nullptr;
 }
 
+// ── Admin: Get Logs
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetLogs(const crow::request& req,
+                                         crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  int maxLines = 200;
+  const auto linesParam = req.url_params.get("lines");
+  if (linesParam) {
+    try { maxLines = std::stoi(linesParam); } catch (...) {}
+  }
+
+  const auto logPath = std::filesystem::canonical("/proc/self/exe")
+                           .parent_path() / "server.log";
+
+  std::vector<std::string> lines;
+  std::ifstream file(logPath);
+  if (file.is_open()) {
+    std::string line;
+    while (std::getline(file, line)) {
+      lines.push_back(std::move(line));
+    }
+  }
+
+  if (static_cast<int>(lines.size()) > maxLines) {
+    lines.erase(lines.begin(), lines.end() - maxLines);
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["lines"] = lines;
+  response["total"] = static_cast<int>(lines.size());
+  response["log_path"] = logPath.string();
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
 // ── Board: Get Boards
 // ───────────────────────────────────────────────────────
 
@@ -2259,6 +2311,67 @@ error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
   }
 
   this->writeJson(res, 200, result);
+  return nullptr;
+}
+
+// ── Client Config (public GET + admin POST)
+// ─────────────────────────────────────────
+
+error RequestRouter::HandleGetClientConfig(const crow::request& /*req*/,
+                                            crow::response& res) {
+  const auto configPath = std::filesystem::canonical("/proc/self/exe")
+                              .parent_path() / "client_config.json";
+  nlohmann::json config = nlohmann::json::object();
+  std::ifstream f(configPath);
+  if (f.is_open()) {
+    try { config = nlohmann::json::parse(f); } catch (...) {}
+  }
+  if (!config.contains("api_base")) config["api_base"] = "";
+  this->writeJson(res, 200, config);
+  return nullptr;
+}
+
+error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
+                                                   crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try { body = nlohmann::json::parse(req.body); }
+  catch (...) { this->writeError(res, 400, "Invalid JSON"); return nullptr; }
+
+  if (!body.contains("api_base") || !body["api_base"].is_string()) {
+    this->writeError(res, 400, "Missing api_base field");
+    return nullptr;
+  }
+
+  const auto configPath = std::filesystem::canonical("/proc/self/exe")
+                              .parent_path() / "client_config.json";
+  try {
+    if (std::filesystem::exists(configPath)) std::filesystem::remove(configPath);
+    std::ofstream f(configPath);
+    nlohmann::json cfg;
+    cfg["api_base"] = body["api_base"].get<std::string>();
+    f << cfg.dump(2);
+  } catch (const std::exception& e) {
+    this->writeError(res, 500, e.what());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }
 

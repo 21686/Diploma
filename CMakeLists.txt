@@ -379,6 +379,9 @@ install(PROGRAMS "${CMAKE_SOURCE_DIR}/packaging/setup.py"
 install(FILES "${CMAKE_SOURCE_DIR}/packaging/setup.html"
     DESTINATION .
 )
+install(FILES "${CMAKE_SOURCE_DIR}/packaging/pulse-admin.desktop"
+    DESTINATION .
+)
 
 # ── Platform-specific scripts ─────────────────────────────────────────────────
 if(WIN32)
