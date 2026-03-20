@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Pulse — Панель администратора
+Comment=Открыть веб-панель администратора Pulse
+Exec=xdg-open http://localhost:50501/admin
+Icon=/opt/pulse/admin/favicon.ico
+Terminal=false
+Categories=Network;Administration;
+Keywords=pulse;admin;panel;

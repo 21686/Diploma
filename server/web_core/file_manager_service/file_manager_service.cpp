@@ -349,6 +349,7 @@ error FileManagerServiceImpl::Init() {
   }
 
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT folder_id FROM FileServerFolders "
@@ -462,6 +463,7 @@ grpc::Status FileManagerServiceImpl::GetAccessibleFolders(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT folder_id, name, parent_id, fs_path, allowed_employee_ids, "
@@ -488,6 +490,7 @@ grpc::Status FileManagerServiceImpl::GetFolderContents(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
 
     const auto folderRows = tx.exec(
@@ -548,6 +551,7 @@ grpc::Status FileManagerServiceImpl::RegisterUpload(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
 
     const auto folderRows = tx.exec(
@@ -589,6 +593,7 @@ grpc::Status FileManagerServiceImpl::GetFileInfo(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto fileRows = tx.exec(
         "SELECT file_id, name, fs_path, size_bytes, folder_id "
@@ -632,6 +637,7 @@ grpc::Status FileManagerServiceImpl::DeleteFile(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto fileRows = tx.exec(
         "SELECT file_id, name, fs_path, folder_id FROM FileServerFiles "
@@ -683,6 +689,7 @@ grpc::Status FileManagerServiceImpl::LogAction(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto fileIdSql =
         req->file_id() > 0 ? tx.quote(req->file_id()) : std::string("NULL");
@@ -714,6 +721,7 @@ grpc::Status FileManagerServiceImpl::AdminLogin(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT admin_id, full_name FROM Admins WHERE email = " +
@@ -730,9 +738,10 @@ grpc::Status FileManagerServiceImpl::AdminLogin(
     const auto token    = this->generateAdminToken();
 
     tx.exec(
-        "INSERT INTO AdminSessions (admin_id, token, expires_at) VALUES (" +
+        "INSERT INTO AdminSessions (admin_id, token, created_at, expires_at) VALUES (" +
         tx.quote(adminId) + ", " + tx.quote(token) +
-        ", CURRENT_TIMESTAMP + INTERVAL '8 hours')");
+        ", EXTRACT(EPOCH FROM NOW())::bigint"
+        ", EXTRACT(EPOCH FROM NOW() + INTERVAL '8 hours')::bigint)");
     tx.commit();
 
     res->set_admin_id(adminId);
@@ -755,12 +764,13 @@ grpc::Status FileManagerServiceImpl::ValidateAdminToken(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT s.admin_id, a.full_name, s.token "
         "FROM AdminSessions s JOIN Admins a ON a.admin_id = s.admin_id "
         "WHERE s.token = " +
-        tx.quote(req->token()) + " AND s.expires_at > CURRENT_TIMESTAMP");
+        tx.quote(req->token()) + " AND s.expires_at > EXTRACT(EPOCH FROM NOW())::bigint");
     tx.commit();
 
     if (result.empty()) {
@@ -787,6 +797,7 @@ grpc::Status FileManagerServiceImpl::GetAllFolders(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT folder_id, name, parent_id, fs_path, allowed_employee_ids, "
@@ -811,6 +822,7 @@ grpc::Status FileManagerServiceImpl::CreateFolder(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
 
     std::string fsPath;
@@ -877,6 +889,7 @@ grpc::Status FileManagerServiceImpl::EditFolder(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto existing = tx.exec(
         "SELECT folder_id, name, parent_id, fs_path FROM FileServerFolders "
@@ -969,6 +982,7 @@ grpc::Status FileManagerServiceImpl::DeleteFolder(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto existing = tx.exec(
         "SELECT folder_id, name, fs_path FROM FileServerFolders "
@@ -1017,6 +1031,7 @@ grpc::Status FileManagerServiceImpl::GetEmployees(
     return grpc::Status::OK;
   }
   try {
+    std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
     const auto result = tx.exec(
         "SELECT employee_id, full_name FROM Employees "

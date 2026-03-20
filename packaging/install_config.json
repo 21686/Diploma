@@ -1,0 +1,21 @@
+{
+  "employees": [
+    {
+      "fullName": "Иванов Иван Иванович",
+      "email": "1@1.ru",
+      "position": "Системный администратор",
+      "password_hash": "1111",
+      "status": "работает",
+      "accessibleFolders": []
+    }
+  ],
+  "departments": [
+    {
+      "name": "Администрация",
+      "description": "Административный отдел",
+      "head": "Иванов Иван Иванович",
+      "members": []
+    }
+  ],
+  "chats": []
+}
