@@ -506,53 +506,67 @@ npm run dev -- --host --port 8000
 
 ## 12. Подключение через AmneziaWG (SSH-туннель)
 
+Если сервер хостится у провайдера без доступа к панели управления firewall (например, IT Garage),
+а подключение к нему настроено через AmneziaWG — используется SSH reverse tunnel.
 
-Если сервер хостится у провайдера без доступа к панели управления firewall (например, IT Garage), а подключение к нему настроено через AmneziaWG — используй SSH reverse tunnel.
-
-### Требования
-
-- На сервере в `/etc/ssh/sshd_config` должна быть строка `GatewayPorts yes`
-- После изменения: `sudo systemctl restart sshd`
-
-### Настройка
-
-**Шаг 1. Обнови `client/.env.local` на локальной машине:**
-
-```bash
-echo 'VITE_API_BASE=http://<IP_сервера>:443/api/v1' > client/.env.local
-```
-
-**Шаг 2. Запусти backend и frontend на локальной машине:**
-
-```bash
-# Терминал 1
-cd /home/kirill/Desktop/Diploma/build/bin && ./server
-# → выбрать 2 (Start)
-
-# Терминал 2
-cd /home/kirill/Desktop/Diploma/client
-npm run dev -- --host --port 8000
-```
-
-**Шаг 3. Создай SSH reverse tunnel (отдельный терминал):**
-
-```bash
-ssh -N \
-  -R 0.0.0.0:80:localhost:8000 \
-  -R 0.0.0.0:443:localhost:50501 \
-  root@<IP_сервера>
-```
-
-Процесс должен висеть — это нормально. Туннель активен пока SSH-сессия открыта.
-
-**Пользователи открывают:** `http://<IP_сервера>`
+**IP сервера:** `144.31.98.176`
 
 ### Схема
 
 ```
-Браузер → :80  на сервере → SSH-туннель → localhost:8000  (Vite,    локальная машина)
-Браузер → :443 на сервере → SSH-туннель → localhost:50501 (Backend, локальная машина)
+Браузер → :80    на сервере → SSH-туннель → localhost:8000  (Vite,    локальная машина)
+Браузер → :50501 на сервере → SSH-туннель → localhost:50501 (Backend, локальная машина)
 ```
+
+### Полная последовательность запуска
+
+**Шаг 0. Убить старые туннели на удалённом сервере (если висят):**
+
+```bash
+ssh root@144.31.98.176 "fuser -k 80/tcp; fuser -k 50501/tcp" 2>/dev/null; true
+```
+
+**Шаг 1. Запустить Docker с PostgreSQL (если не запущен):**
+
+```bash
+docker compose -f /home/kirill/Desktop/Diploma/build/bin/docker-compose.yml up -d
+# или если используется /opt/pulse:
+docker compose -f /opt/pulse/docker-compose.yml up -d
+```
+
+**Шаг 2. Запустить backend (Терминал 1):**
+
+```bash
+cd /home/kirill/Desktop/Diploma/build/bin
+echo "2" | ./server >> server.log 2>&1
+# или интерактивно:
+./server
+# → выбрать 2 (Start)
+```
+
+**Шаг 3. Настроить и запустить frontend (Терминал 2):**
+
+```bash
+cd /home/kirill/Desktop/Diploma/client
+
+# Настроить API на удалённый сервер
+echo 'VITE_API_BASE=http://144.31.98.176:50501/api/v1' > .env.local
+
+npm run dev -- --port 8000
+```
+
+**Шаг 4. Создать SSH reverse tunnel (Терминал 3):**
+
+```bash
+ssh -N \
+  -R 0.0.0.0:80:localhost:8000 \
+  -R 0.0.0.0:50501:localhost:50501 \
+  root@144.31.98.176
+```
+
+Процесс должен висеть — это нормально. Туннель активен пока SSH-сессия открыта.
+
+**Пользователи открывают:** `http://144.31.98.176`
 
 ### Запуск туннеля в фоне (screen)
 
@@ -560,9 +574,21 @@ ssh -N \
 screen -S tunnel
 ssh -N \
   -R 0.0.0.0:80:localhost:8000 \
-  -R 0.0.0.0:443:localhost:50501 \
-  root@<IP_сервера>
+  -R 0.0.0.0:50501:localhost:50501 \
+  root@144.31.98.176
 # Ctrl+A, затем D — выйти, туннель продолжает работать
+```
+
+### Если порт 80 уже занят на удалённом сервере
+
+```bash
+# Посмотреть кто занимает порт
+ssh root@144.31.98.176 "ss -tlnp | grep ':80 '"
+
+# Убить процесс
+ssh root@144.31.98.176 "fuser -k 80/tcp"
+
+# Затем снова запустить туннель
 ```
 
 ---
