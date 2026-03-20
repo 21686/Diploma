@@ -520,7 +520,7 @@ grpc::Status FileManagerServiceImpl::GetFolderContents(
 
     const auto fileRows = tx.exec(
         "SELECT file_id, folder_id, name, fs_path, size_bytes, uploaded_by, "
-        "EXTRACT(EPOCH FROM uploaded_at)::BIGINT AS uploaded_at "
+        "uploaded_at "
         "FROM FileServerFiles WHERE folder_id = " +
         tx.quote(req->folder_id()) + " ORDER BY name");
 
@@ -864,11 +864,12 @@ grpc::Status FileManagerServiceImpl::CreateFolder(
     }
 
     tx.exec(
-        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details) "
+        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details, logged_at) "
         "VALUES (" +
         tx.quote(req->admin_id()) + ", 'create_folder', " +
         tx.quote(result[0]["folder_id"].as<int64_t>()) + ", " +
-        tx.quote("Created: " + req->name()) + ")");
+        tx.quote("Created: " + req->name()) + ", "
+        "EXTRACT(EPOCH FROM NOW())::bigint)");
 
     tx.commit();
     this->fillFolderInfo(res->mutable_folder(), result[0]);
@@ -946,11 +947,12 @@ grpc::Status FileManagerServiceImpl::EditFolder(
     }
 
     tx.exec(
-        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details) "
+        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details, logged_at) "
         "VALUES (" +
         tx.quote(req->admin_id()) + ", 'edit_folder', " +
         tx.quote(req->folder_id()) + ", " +
-        tx.quote(oldName + " -> " + req->new_name()) + ")");
+        tx.quote(oldName + " -> " + req->new_name()) + ", "
+        "EXTRACT(EPOCH FROM NOW())::bigint)");
 
     tx.commit();
 
@@ -999,11 +1001,12 @@ grpc::Status FileManagerServiceImpl::DeleteFolder(
     const auto name   = std::string(existing[0]["name"].c_str());
 
     tx.exec(
-        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details) "
+        "INSERT INTO AdminAuditLog (admin_id, action, folder_id, details, logged_at) "
         "VALUES (" +
         tx.quote(req->admin_id()) + ", 'delete_folder', " +
         tx.quote(req->folder_id()) + ", " +
-        tx.quote("Deleted: " + name) + ")");
+        tx.quote("Deleted: " + name) + ", "
+        "EXTRACT(EPOCH FROM NOW())::bigint)");
 
     tx.exec("DELETE FROM FileServerFolders WHERE folder_id = " +
             tx.quote(req->folder_id()));

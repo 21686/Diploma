@@ -109,6 +109,12 @@ class RequestRouter {
   /// @brief GET /admin
   error HandleAdminServePanel(const crow::request& req, crow::response& res);
 
+  /// @brief GET /* — SPA catch-all, serves public/index.html
+  error HandleSpaFallback(const crow::request& req, crow::response& res);
+
+  /// @brief GET /assets/<file> — serves static assets with correct MIME type
+  error HandleStaticAsset(const std::string& filePath, crow::response& res);
+
   /// @brief POST /api/v1/admin/login
   error HandleAdminLogin(const crow::request& req, crow::response& res);
 
