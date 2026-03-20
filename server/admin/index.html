@@ -444,62 +444,6 @@
   <!-- Admin main view -->
   <div id="admin-view" style="display:none">
     <div class="sidebar">
-      <!-- User features -->
-      <div class="user-nav">
-        <div class="user-nav-title">Пользователь</div>
-        <a class="user-nav-item" href="/#/main" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
-          </svg>
-          Главная
-        </a>
-        <a class="user-nav-item" href="/#/mail" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
-            <polyline points="22,6 12,13 2,6"/>
-          </svg>
-          Почта
-        </a>
-        <a class="user-nav-item" href="/#/messenger" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-          </svg>
-          Мессенджер
-        </a>
-        <a class="user-nav-item" href="/#/telemost" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
-          </svg>
-          Телемост
-        </a>
-        <a class="user-nav-item" href="/#/files" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-          </svg>
-          Файлы
-        </a>
-        <a class="user-nav-item" href="/#/boards" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/>
-            <rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>
-          </svg>
-          Доски задач
-        </a>
-        <a class="user-nav-item" href="/#/calendar" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <rect x="3" y="4" width="18" height="18" rx="2"/>
-            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
-            <line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
-          Календарь
-        </a>
-        <a class="user-nav-item" href="/#/profile" target="_blank">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
-          </svg>
-          Профиль
-        </a>
-      </div>
       <!-- Admin section nav -->
       <div class="admin-nav">
         <div class="user-nav-title">Администрирование</div>
@@ -736,6 +680,19 @@ function showToast(msg, type = 'ok') {
   el.className = 'toast show ' + type;
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = 'toast'; }, 3200);
+}
+
+// ── Client app link ───────────────────────────────────────────────────────────
+async function openClientLink(path) {
+  let base = window.location.protocol + '//' + window.location.hostname + ':' + window.location.port;
+  try {
+    const r = await fetch('/api/v1/client-config', { signal: AbortSignal.timeout(1500) });
+    if (r.ok) {
+      const d = await r.json();
+      if (d.api_base) base = d.api_base.replace(/\/api\/v1$/, '');
+    }
+  } catch (_) {}
+  window.open(base + '/#' + path, '_blank');
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -1144,43 +1101,34 @@ function switchView(view) {
 }
 
 // ── Server management ─────────────────────────────────────────────────────────
-const SETUP_API = 'http://localhost:50500/api';
 
 function startSrvPoll() {
   stopSrvPoll();
   refreshSrvStatus();
   refreshSrvLog();
-  srvPollTimer = setInterval(() => { refreshSrvStatus(); refreshSrvLog(); }, 3000);
+  srvPollTimer = setInterval(() => { refreshSrvStatus(); refreshSrvLog(); }, 5000);
 }
 function stopSrvPoll() {
   if (srvPollTimer) { clearInterval(srvPollTimer); srvPollTimer = null; }
 }
 
 async function refreshSrvStatus() {
+  // Server is reachable if this page loaded — confirm with a quick ping
   try {
-    const r = await fetch(`${SETUP_API}/status`);
-    const s = await r.json();
-    const dot  = document.getElementById('srv-dot');
-    const txt  = document.getElementById('srv-status-text');
-    const sub  = document.getElementById('srv-status-sub');
-    if (s.server_running) {
-      dot.className = 'status-dot running';
-      txt.textContent = 'Сервер работает';
-      sub.textContent = `Порт ${s.http_port || 50501} · ${s.install_dir || ''}`;
-    } else {
-      dot.className = 'status-dot stopped';
-      txt.textContent = 'Сервер остановлен';
-      sub.textContent = 'Нажмите «Запустить» для запуска';
-    }
+    await fetch('/api/v1/admin/logs?lines=1', { headers: authHeaders() });
+    document.getElementById('srv-dot').className = 'status-dot running';
+    document.getElementById('srv-status-text').textContent = 'Сервер работает';
+    document.getElementById('srv-status-sub').textContent  = 'HTTP :50501 · gRPC :50502–50506';
   } catch {
-    document.getElementById('srv-status-text').textContent = 'Setup-сервер недоступен';
-    document.getElementById('srv-status-sub').textContent  = 'localhost:50500 не отвечает';
+    document.getElementById('srv-dot').className = 'status-dot stopped';
+    document.getElementById('srv-status-text').textContent = 'Нет ответа';
+    document.getElementById('srv-status-sub').textContent  = 'Сервер не отвечает';
   }
 }
 
 async function refreshSrvLog() {
   try {
-    const r = await fetch(`${SETUP_API}/server/log`);
+    const r = await fetch('/api/v1/admin/logs?lines=80', { headers: authHeaders() });
     if (!r.ok) return;
     const d = await r.json();
     const el = document.getElementById('srv-log');
@@ -1189,20 +1137,8 @@ async function refreshSrvLog() {
   } catch {}
 }
 
-async function serverAction(action) {
-  try {
-    const r = await fetch(`${SETUP_API}/server/${action}`, { method: 'POST' });
-    const d = await r.json();
-    if (d.ok === false) { showToast(d.error || 'Ошибка', 'error'); return; }
-    showToast(
-      action === 'start' ? 'Сервер запускается...' :
-      action === 'stop'  ? 'Сервер останавливается...' : 'Перезагрузка...',
-      'ok'
-    );
-    setTimeout(refreshSrvStatus, 1500);
-  } catch {
-    showToast('Нет связи с setup-сервером (порт 50500)', 'error');
-  }
+function serverAction(action) {
+  showToast('Управление процессом сервера доступно только через терминал', 'error');
 }
 
 // ── Server logs tab ───────────────────────────────────────────────────────────
@@ -1336,6 +1272,27 @@ function downloadEnvLocal() {
   a.download = '.env.local';
   a.click();
   showToast('Файл .env.local скачан', 'ok');
+}
+
+// ── Client app navigation ──────────────────────────────────────────────────────
+async function openClientLink(path) {
+  let base = '';
+  try {
+    const res = await fetch(`${API}/client-config`, { signal: AbortSignal.timeout(1500) });
+    const d = await res.json();
+    if (d.api_base) {
+      // Strip /api/v1 suffix to get client app origin
+      base = d.api_base.replace(/\/api\/v1\/?$/, '');
+    }
+  } catch { /* ignore */ }
+
+  if (!base) {
+    // Auto-detect: assume client runs on same host, port 8000 (dev) or 50501 (prod)
+    const { protocol, hostname } = window.location;
+    base = `${protocol}//${hostname}:50501`;
+  }
+
+  window.open(`${base}/#${path}`, '_blank');
 }
 </script>
 </body>

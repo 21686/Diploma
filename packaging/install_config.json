@@ -17,5 +17,9 @@
       "members": []
     }
   ],
-  "chats": []
+  "chats": [
+    { "name": "Общий чат",        "participants": [] },
+    { "name": "Отдел разработки", "participants": [] },
+    { "name": "Маркетинг",        "participants": [] }
+  ]
 }

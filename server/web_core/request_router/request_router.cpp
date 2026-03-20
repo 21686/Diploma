@@ -1119,6 +1119,58 @@ error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
   return nullptr;
 }
 
+// ── SPA Fallback
+// ──────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleSpaFallback(const crow::request& /*req*/,
+                                        crow::response& res) {
+  const auto htmlPath = std::filesystem::path("public") / "index.html";
+
+  std::ifstream inFile(htmlPath);
+  if (!inFile.is_open()) {
+    res.code = 404;
+    res.body = "Not Found";
+    return nullptr;
+  }
+
+  const std::string content{std::istreambuf_iterator<char>(inFile),
+                             std::istreambuf_iterator<char>()};
+  res.code = 200;
+  res.set_header("Content-Type", "text/html; charset=utf-8");
+  res.body = content;
+  return nullptr;
+}
+
+error RequestRouter::HandleStaticAsset(const std::string& filePath,
+                                        crow::response& res) {
+  const auto fullPath = std::filesystem::path("public") / filePath;
+
+  std::ifstream inFile(fullPath, std::ios::binary);
+  if (!inFile.is_open()) {
+    res.code = 404;
+    res.body = "Not Found";
+    return nullptr;
+  }
+
+  const std::string content{std::istreambuf_iterator<char>(inFile),
+                             std::istreambuf_iterator<char>()};
+
+  const auto ext = fullPath.extension().string();
+  std::string mime = "application/octet-stream";
+  if      (ext == ".js")   mime = "application/javascript";
+  else if (ext == ".css")  mime = "text/css";
+  else if (ext == ".svg")  mime = "image/svg+xml";
+  else if (ext == ".png")  mime = "image/png";
+  else if (ext == ".ico")  mime = "image/x-icon";
+  else if (ext == ".woff2") mime = "font/woff2";
+  else if (ext == ".woff") mime = "font/woff";
+
+  res.code = 200;
+  res.set_header("Content-Type", mime);
+  res.body = content;
+  return nullptr;
+}
+
 // ── Admin: Login
 // ─────────────────────────────────────────────────────────────
 

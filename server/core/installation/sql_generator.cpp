@@ -132,6 +132,19 @@ CREATE INDEX IF NOT EXISTS idx_employees_email ON Employees(email);
 CREATE INDEX IF NOT EXISTS idx_employees_status ON Employees(status);
 CREATE INDEX IF NOT EXISTS idx_employees_folders ON Employees USING GIN (accessible_folders);
 
+-- Table: Sessions (client auth tokens)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  SERIAL PRIMARY KEY,
+    employee_id INT NOT NULL,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours'),
+    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
+
 -- Junction table: EmployeeDepartments (many-to-many)
 CREATE TABLE IF NOT EXISTS EmployeeDepartments (
     employee_id INT NOT NULL,
@@ -358,6 +371,19 @@ CREATE TABLE IF NOT EXISTS EventCalendar (
 CREATE INDEX IF NOT EXISTS idx_eventcalendar_user    ON EventCalendar(user_id);
 CREATE INDEX IF NOT EXISTS idx_eventcalendar_date    ON EventCalendar(event_date);
 CREATE INDEX IF NOT EXISTS idx_eventcalendar_dept    ON EventCalendar(department_id);
+
+-- Table: Sessions (user auth sessions)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  BIGSERIAL PRIMARY KEY,
+    employee_id BIGINT NOT NULL REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL,
+    created_at  BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::bigint
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
 
 -- Grant privileges to 'admin' user on schema objects
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;

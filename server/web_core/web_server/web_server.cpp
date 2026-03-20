@@ -402,6 +402,26 @@ void WebServer::setupRoutes() {
         this->router_->HandleCalendarDeptHead(req, res);
         return res;
       });
+
+  // ── Static assets (JS/CSS/fonts/images from public/assets/) ─────────────────
+  CROW_ROUTE((*this->app_), "/assets/<path>")
+      .methods("GET"_method)([this](const crow::request& /*req*/,
+                                    const std::string& path) {
+        crow::response res;
+        this->router_->HandleStaticAsset("assets/" + path, res);
+        return res;
+      });
+
+  // ── SPA catch-all — serve public/index.html for unknown GET routes ──────────
+  CROW_CATCHALL_ROUTE((*this->app_))
+      ([this](const crow::request& req) {
+        if (req.method == crow::HTTPMethod::Get) {
+          crow::response res;
+          this->router_->HandleSpaFallback(req, res);
+          return res;
+        }
+        return crow::response(404);
+      });
 }
 
 // ── Start / Stop
