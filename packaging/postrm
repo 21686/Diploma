@@ -1,0 +1,14 @@
+#!/bin/bash
+# postrm — runs after dpkg removes the package files
+set -e
+
+case "$1" in
+    remove|purge)
+        rm -f /etc/systemd/system/pulse-server.service
+        systemctl daemon-reload 2>/dev/null || true
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    rm -rf /opt/pulse
+fi

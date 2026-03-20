@@ -326,6 +326,47 @@
   .emp-row input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
   .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
+  /* ── Server management ── */
+  .files-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .server-panel { flex: 1; display: none; flex-direction: column; overflow-y: auto; padding: 24px; gap: 20px; }
+  .server-panel.active { display: flex; }
+  .admin-nav { padding: 6px 8px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .status-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px 24px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .status-dot {
+    width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+    transition: background .3s;
+  }
+  .status-dot.running { background: var(--success); box-shadow: 0 0 8px rgba(166,227,161,.5); }
+  .status-dot.stopped { background: var(--danger); }
+  .status-info { flex: 1; }
+  .status-title { font-size: 0.95rem; font-weight: 600; }
+  .status-sub { font-size: 0.78rem; color: var(--text-muted); margin-top: 3px; }
+  .server-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn-success { background: #166534; color: #86efac; border: 1.5px solid #166534; }
+  .btn-success:hover { background: #15803d; }
+  .btn-warn { background: transparent; color: #fbbf24; border: 1.5px solid rgba(251,191,36,.4); }
+  .btn-warn:hover { background: rgba(251,191,36,.1); }
+  .log-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); display: flex; flex-direction: column;
+    min-height: 280px; max-height: 420px;
+  }
+  .log-header {
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    font-size: 0.78rem; font-weight: 700; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: .06em;
+  }
+  .log-body {
+    flex: 1; overflow-y: auto; padding: 12px 16px;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.78rem;
+    line-height: 1.65; color: #94a3b8; white-space: pre-wrap; word-break: break-all;
+  }
+  .nav-active { background: var(--accent-glow) !important; color: #7dd3fc !important; }
+
   /* ── Toast ── */
   .toast {
     position: fixed;
@@ -443,22 +484,82 @@
           Профиль
         </a>
       </div>
-      <!-- Admin file management -->
-      <div class="sidebar-header">Управление файлами</div>
-      <div class="folder-tree" id="folder-tree"></div>
-    </div>
-    <div class="content">
-      <div class="content-header">
-        <h2 id="content-title">Выберите папку</h2>
-        <button class="btn btn-outline" id="btn-create-folder" onclick="openCreateModal()">+ Создать папку</button>
-        <button class="btn btn-outline" id="btn-edit-folder" style="display:none" onclick="openEditModal()">Редактировать</button>
-        <button class="btn btn-danger-outline" id="btn-delete-folder" style="display:none" onclick="confirmDelete()">Удалить папку</button>
-      </div>
-      <div class="content-body" id="content-body">
-        <div style="color:var(--text-muted);padding:40px 0;text-align:center;">
-          Выберите папку в дереве слева
+      <!-- Admin section nav -->
+      <div class="admin-nav">
+        <div class="user-nav-title">Администрирование</div>
+        <div class="user-nav-item nav-active" id="nav-files" onclick="switchView('files')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          Управление файлами
+        </div>
+        <div class="user-nav-item" id="nav-server" onclick="switchView('server')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/>
+            <line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>
+          </svg>
+          Управление сервером
         </div>
       </div>
+      <!-- File tree (shown in files view) -->
+      <div class="folder-tree" id="folder-tree"></div>
+    </div>
+    <div class="content" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
+
+      <!-- Files panel -->
+      <div class="files-panel" id="files-panel">
+        <div class="content-header">
+          <h2 id="content-title">Выберите папку</h2>
+          <button class="btn btn-outline" id="btn-create-folder" onclick="openCreateModal()">+ Создать папку</button>
+          <button class="btn btn-outline" id="btn-edit-folder" style="display:none" onclick="openEditModal()">Редактировать</button>
+          <button class="btn btn-danger-outline" id="btn-delete-folder" style="display:none" onclick="confirmDelete()">Удалить папку</button>
+        </div>
+        <div class="content-body" id="content-body">
+          <div style="color:var(--text-muted);padding:40px 0;text-align:center;">
+            Выберите папку в дереве слева
+          </div>
+        </div>
+      </div>
+
+      <!-- Server management panel -->
+      <div class="server-panel" id="server-panel">
+
+        <!-- Status -->
+        <div class="status-card">
+          <div class="status-dot stopped" id="srv-dot"></div>
+          <div class="status-info">
+            <div class="status-title" id="srv-status-text">Проверка...</div>
+            <div class="status-sub" id="srv-status-sub">Получение статуса сервера</div>
+          </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="server-btns">
+          <button class="btn btn-success" onclick="serverAction('start')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px;vertical-align:middle">
+              <polygon points="5,3 19,12 5,21"/>
+            </svg>Запустить
+          </button>
+          <button class="btn btn-danger-outline" onclick="serverAction('stop')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px;vertical-align:middle">
+              <rect x="4" y="4" width="16" height="16" rx="2"/>
+            </svg>Остановить
+          </button>
+          <button class="btn btn-warn" onclick="serverAction('restart')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:middle">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>Перезагрузить
+          </button>
+        </div>
+
+        <!-- Log viewer -->
+        <div class="log-card">
+          <div class="log-header">Журнал сервера</div>
+          <div class="log-body" id="srv-log">Загрузка...</div>
+        </div>
+
+      </div>
+
     </div>
   </div>
 
@@ -660,7 +761,7 @@ async function selectFolder(id) {
   // Fetch contents
   try {
     const res = await fetch(
-      `${API}/admin/folder-contents?folder_id=${id}`,
+      `${API}/admin/folders/contents?folder_id=${id}`,
       { headers: authHeaders() }
     );
     const data = await res.json();
@@ -873,6 +974,97 @@ async function confirmDelete() {
     await loadFolders();
   } catch {
     showToast('Нет связи с сервером', 'error');
+  }
+}
+
+// ── View switching ────────────────────────────────────────────────────────────
+let currentView = 'files';
+let srvPollTimer = null;
+
+function switchView(view) {
+  currentView = view;
+  const filesPanel  = document.getElementById('files-panel');
+  const serverPanel = document.getElementById('server-panel');
+  const folderTree  = document.getElementById('folder-tree');
+  const navFiles    = document.getElementById('nav-files');
+  const navServer   = document.getElementById('nav-server');
+
+  if (view === 'server') {
+    filesPanel.style.display  = 'none';
+    folderTree.style.display  = 'none';
+    serverPanel.classList.add('active');
+    navFiles.classList.remove('nav-active');
+    navServer.classList.add('nav-active');
+    startSrvPoll();
+  } else {
+    filesPanel.style.display  = '';
+    folderTree.style.display  = '';
+    serverPanel.classList.remove('active');
+    navFiles.classList.add('nav-active');
+    navServer.classList.remove('nav-active');
+    stopSrvPoll();
+  }
+}
+
+// ── Server management ─────────────────────────────────────────────────────────
+const SETUP_API = 'http://localhost:50500/api';
+
+function startSrvPoll() {
+  stopSrvPoll();
+  refreshSrvStatus();
+  refreshSrvLog();
+  srvPollTimer = setInterval(() => { refreshSrvStatus(); refreshSrvLog(); }, 3000);
+}
+function stopSrvPoll() {
+  if (srvPollTimer) { clearInterval(srvPollTimer); srvPollTimer = null; }
+}
+
+async function refreshSrvStatus() {
+  try {
+    const r = await fetch(`${SETUP_API}/status`);
+    const s = await r.json();
+    const dot  = document.getElementById('srv-dot');
+    const txt  = document.getElementById('srv-status-text');
+    const sub  = document.getElementById('srv-status-sub');
+    if (s.server_running) {
+      dot.className = 'status-dot running';
+      txt.textContent = 'Сервер работает';
+      sub.textContent = `Порт ${s.http_port || 50501} · ${s.install_dir || ''}`;
+    } else {
+      dot.className = 'status-dot stopped';
+      txt.textContent = 'Сервер остановлен';
+      sub.textContent = 'Нажмите «Запустить» для запуска';
+    }
+  } catch {
+    document.getElementById('srv-status-text').textContent = 'Setup-сервер недоступен';
+    document.getElementById('srv-status-sub').textContent  = 'localhost:50500 не отвечает';
+  }
+}
+
+async function refreshSrvLog() {
+  try {
+    const r = await fetch(`${SETUP_API}/server/log`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const el = document.getElementById('srv-log');
+    el.textContent = (d.lines || []).join('\n') || '(лог пуст)';
+    el.scrollTop = el.scrollHeight;
+  } catch {}
+}
+
+async function serverAction(action) {
+  try {
+    const r = await fetch(`${SETUP_API}/server/${action}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ok === false) { showToast(d.error || 'Ошибка', 'error'); return; }
+    showToast(
+      action === 'start' ? 'Сервер запускается...' :
+      action === 'stop'  ? 'Сервер останавливается...' : 'Перезагрузка...',
+      'ok'
+    );
+    setTimeout(refreshSrvStatus, 1500);
+  } catch {
+    showToast('Нет связи с setup-сервером (порт 50500)', 'error');
   }
 }
 

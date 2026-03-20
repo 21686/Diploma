@@ -1,0 +1,84 @@
+#!/bin/bash
+# postinst — runs after dpkg installs the package files
+set -e
+
+INSTALL_DIR="/opt/pulse"
+
+# ── Storage directories ────────────────────────────────────────────────────────
+mkdir -p "${INSTALL_DIR}/storage/Общее"
+mkdir -p "${INSTALL_DIR}/storage/Тест"
+mkdir -p "${INSTALL_DIR}/storage/Вложения"
+
+# ── Permissions ───────────────────────────────────────────────────────────────
+chmod 755 "${INSTALL_DIR}/bin/server"
+chmod 755 "${INSTALL_DIR}/start.sh" "${INSTALL_DIR}/stop.sh" 2>/dev/null || true
+chmod 755 "${INSTALL_DIR}/setup.py" 2>/dev/null || true
+chmod 644 "${INSTALL_DIR}/setup.html" 2>/dev/null || true
+
+# Config files must be writable by non-root (setup wizard runs as user)
+chmod 666 "${INSTALL_DIR}/db_config.json" \
+          "${INSTALL_DIR}/web_config.json" \
+          "${INSTALL_DIR}/grpc_config.json" 2>/dev/null || true
+# Install dir must be writable so setup.py can create new files
+chmod 777 "${INSTALL_DIR}" 2>/dev/null || true
+
+# ── Desktop shortcuts ─────────────────────────────────────────────────────────
+REAL_USER_EARLY="${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}}"
+if [ -n "$REAL_USER_EARLY" ]; then
+    USER_DESKTOP="/home/${REAL_USER_EARLY}/Desktop"
+    APPS_DIR="/home/${REAL_USER_EARLY}/.local/share/applications"
+    mkdir -p "$APPS_DIR"
+    # Admin panel shortcut
+    cp "${INSTALL_DIR}/pulse-admin.desktop" "${APPS_DIR}/pulse-admin.desktop"
+    chmod 644 "${APPS_DIR}/pulse-admin.desktop"
+    # Also put on Desktop if it exists
+    if [ -d "$USER_DESKTOP" ]; then
+        cp "${INSTALL_DIR}/pulse-admin.desktop" "${USER_DESKTOP}/pulse-admin.desktop"
+        chmod 755 "${USER_DESKTOP}/pulse-admin.desktop"
+        chown "${REAL_USER_EARLY}:${REAL_USER_EARLY}" "${USER_DESKTOP}/pulse-admin.desktop" 2>/dev/null || true
+    fi
+    chown "${REAL_USER_EARLY}:${REAL_USER_EARLY}" "${APPS_DIR}/pulse-admin.desktop" 2>/dev/null || true
+fi
+
+# ── systemd unit ──────────────────────────────────────────────────────────────
+if [ -d /etc/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    ln -sf "${INSTALL_DIR}/systemd/pulse-server.service" \
+           /etc/systemd/system/pulse-server.service
+    systemctl daemon-reload   2>/dev/null || true
+    systemctl enable pulse-server 2>/dev/null || true
+fi
+
+# ── Launch setup wizard ───────────────────────────────────────────────────────
+# Find the real user (not root) who invoked sudo/dpkg
+REAL_USER="${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}}"
+
+if [ -n "$REAL_USER" ] && command -v python3 >/dev/null 2>&1; then
+    # Start setup server as the real user
+    su - "$REAL_USER" -c "python3 ${INSTALL_DIR}/setup.py &" 2>/dev/null || true
+    sleep 1
+    # Open browser as the real user
+    if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+        su - "$REAL_USER" -c \
+            "DISPLAY=${DISPLAY:-:0} xdg-open http://localhost:50500" \
+            2>/dev/null || true
+    fi
+fi
+
+# ── Post-install message ──────────────────────────────────────────────────────
+cat <<MSG
+
+╔══════════════════════════════════════════════════════════╗
+║          Pulse Server успешно установлен                 ║
+╚══════════════════════════════════════════════════════════╝
+
+Мастер настройки запущен: http://localhost:50500
+
+Если браузер не открылся автоматически:
+  1. Откройте: http://localhost:50500
+  2. Заполните конфигурацию в веб-интерфейсе
+  3. Нажмите «Установить» для инициализации базы данных
+
+После настройки запускайте сервер командой:
+  ${INSTALL_DIR}/start.sh
+
+MSG
