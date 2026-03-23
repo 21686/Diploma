@@ -147,6 +147,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
+import { API_BASE } from '../api.js'
 
 const router  = useRouter()
 const session = useSessionStore()
@@ -167,7 +168,7 @@ const avatarLetters = computed(() => {
 async function loadProfile() {
   if (!session.userId) { isLoading.value = false; return }
   try {
-    const res = await fetch(`http://localhost:50501/api/v1/profile?user_id=${session.userId}`)
+    const res = await fetch(`${API_BASE}/profile?user_id=${session.userId}`)
     if (!res.ok) { throw new Error('Ошибка загрузки профиля') }
     profile.value = await res.json()
   } catch (err) {
@@ -189,6 +190,7 @@ onMounted(loadProfile)
 .page-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
 }
@@ -419,5 +421,29 @@ onMounted(loadProfile)
 }
 .logout-btn:hover {
   background: rgba(220,38,38,0.08);
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .profile-content { padding: 16px; max-width: 100%; }
+
+  /* Шапка: меньше паддинг + место под гамбургер */
+  .profile-header { padding: 14px 16px 12px 68px; gap: 12px; }
+  .profile-title  { font-size: 1rem; }
+
+  /* Карточка профиля: вертикально на маленьком экране */
+  .profile-card { flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 16px; }
+
+  /* Настройки: кнопки темы в столбец на очень маленьком */
+  .setting-row { flex-wrap: wrap; gap: 8px; }
+  .theme-toggle { width: 100%; gap: 8px; }
+  .theme-btn { flex: 1; justify-content: center; }
+
+  /* Секции: меньше паддинг */
+  .info-section,
+  .settings-section,
+  .danger-section { padding: 14px 16px; }
 }
 </style>

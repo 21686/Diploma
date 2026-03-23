@@ -184,10 +184,10 @@ bool SendMessageCallState::Proceed(bool ok) {
   if (err) {
     this->response.set_message_id(0);
     this->response.set_sent_at(0);
+    this->phase = Phase::finish;
     this->responder.Finish(
         this->response,
         grpc::Status(grpc::StatusCode::INVALID_ARGUMENT, err->What()), this);
-    this->phase = Phase::finish;
     return true;
   }
 
@@ -198,17 +198,17 @@ bool SendMessageCallState::Proceed(bool ok) {
   if (err) {
     this->response.set_message_id(0);
     this->response.set_sent_at(0);
+    this->phase = Phase::finish;
     this->responder.Finish(
         this->response, grpc::Status(grpc::StatusCode::INTERNAL, err->What()),
         this);
-    this->phase = Phase::finish;
     return true;
   }
 
   this->response.set_message_id(messageId);
   this->response.set_sent_at(sentAt);
-  this->responder.Finish(this->response, grpc::Status::OK, this);
   this->phase = Phase::finish;
+  this->responder.Finish(this->response, grpc::Status::OK, this);
   return true;
 }
 
@@ -292,11 +292,11 @@ bool GetChatHistoryCallState::Proceed(bool ok) {
                               this->dbConnectionString);
 
   if (this->request.chat_id() <= 0) {
+    this->phase = Phase::finish;
     this->responder.Finish(this->response,
                            grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
                                         "chat_id must be positive"),
                            this);
-    this->phase = Phase::finish;
     return true;
   }
 
@@ -304,10 +304,10 @@ bool GetChatHistoryCallState::Proceed(bool ok) {
   std::vector<ChatMessage> messages;
   auto err = this->loadFromDb(&messages);
   if (err) {
+    this->phase = Phase::finish;
     this->responder.Finish(
         this->response, grpc::Status(grpc::StatusCode::INTERNAL, err->What()),
         this);
-    this->phase = Phase::finish;
     return true;
   }
 
@@ -315,8 +315,8 @@ bool GetChatHistoryCallState::Proceed(bool ok) {
     *this->response.add_messages() = msg;
   }
 
-  this->responder.Finish(this->response, grpc::Status::OK, this);
   this->phase = Phase::finish;
+  this->responder.Finish(this->response, grpc::Status::OK, this);
   return true;
 }
 

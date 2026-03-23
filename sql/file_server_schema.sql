@@ -127,3 +127,31 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
 -- INSERT INTO Admins (full_name, email, password_hash)
 -- VALUES ('Системный администратор', 'admin@pulse.local', 'ЗАМЕНИТЕ_НА_ХЭШ')
 -- ON CONFLICT (email) DO NOTHING;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Начальные данные файлового сервера
+-- Очищает таблицы папок и файлов, затем загружает структуру хранилища.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ── Очистка таблиц ────────────────────────────────────────────────────────────
+
+TRUNCATE FileServerAuditLog;
+TRUNCATE AdminAuditLog;
+TRUNCATE FileServerFiles;
+TRUNCATE FileServerFolders RESTART IDENTITY CASCADE;
+
+-- ── Корневые папки хранилища ──────────────────────────────────────────────────
+-- fs_path — путь относительно storage_root (без префикса "storage/")
+-- "Вложения" — скрытая папка для файлов из чатов и почты; недоступна сотрудникам
+
+INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
+VALUES
+    ('Общее',    NULL, 'Общее',    '[]', TRUE),
+    ('Тест',     NULL, 'Тест',     '[]', TRUE),
+    ('Вложения', NULL, 'Вложения', '[]', FALSE);
+
+-- ── Тестовый файл в папке Тест ───────────────────────────────────────────────
+-- uploaded_by ссылается на Employees(employee_id); используется id=1 (первый сотрудник)
+
+INSERT INTO FileServerFiles (folder_id, name, fs_path, size_bytes, uploaded_by)
+VALUES (2, 'test.txt', 'Тест/test.txt', 78, 1);

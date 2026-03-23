@@ -1,13 +1,29 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
+import { API_BASE } from '@/api.js'
 
-const router = useRouter()
 const session = useSessionStore()
-const apiBase = 'http://localhost:50501/api/v1'
+const apiBase = API_BASE
+
+const isMobile = ref(window.innerWidth <= 768)
+window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
+
+const mobileFolderOpen = ref(false)
+
+const folderPanelCollapsed = ref(
+  window.innerWidth <= 768 ? true : localStorage.getItem('mailFolderPanelCollapsed') === 'true'
+)
+function toggleFolderPanel() {
+  if (isMobile.value) {
+    mobileFolderOpen.value = !mobileFolderOpen.value
+  } else {
+    folderPanelCollapsed.value = !folderPanelCollapsed.value
+    localStorage.setItem('mailFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  }
+}
 
 // ── State ────────────────────────────────────────────────────────────
 const folders        = ref([])
@@ -53,6 +69,10 @@ onMounted(async () => {
 async function loadFolders() {
   try {
     const response = await fetch(`${apiBase}/mail/folders?user_id=${session.userId}`)
+    if (!response.ok) {
+      showToast('Ошибка загрузки папок', 'error')
+      return
+    }
     const data = await response.json()
     folders.value = data.folders || []
     if (folders.value.length > 0) {
@@ -80,6 +100,10 @@ async function loadMails(folderId) {
     if (folderId) params.set('folder_id', folderId)
 
     const response = await fetch(`${apiBase}/mail/list?${params}`)
+    if (!response.ok) {
+      showToast('Ошибка загрузки писем', 'error')
+      return
+    }
     const data = await response.json()
     mails.value = data.mails || []
     viewMode.value = 'list'
@@ -222,11 +246,15 @@ const renameValue    = ref('')
 async function createFolder() {
   if (!newFolderName.value.trim()) return
   try {
-    await fetch(`${apiBase}/mail/folders/create`, {
+    const response = await fetch(`${apiBase}/mail/folders/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: session.userId, name: newFolderName.value }),
     })
+    if (!response.ok) {
+      showToast('Ошибка создания папки', 'error')
+      return
+    }
     newFolderName.value = ''
     showFolderInput.value = false
     await loadFolders()
@@ -281,19 +309,51 @@ function showToast(message, type = 'success') {
 
     <div class="mail-layout">
 
+      <!-- Бэкдроп для мобильной панели папок -->
+      <div
+        v-if="isMobile && mobileFolderOpen"
+        class="mobile-backdrop"
+        @click="mobileFolderOpen = false"
+      ></div>
+
       <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
-      <aside class="folders-panel">
-        <button class="compose-btn" @click="openCompose">Написать</button>
+      <aside
+        class="folders-panel"
+        :class="{
+          collapsed: !isMobile && folderPanelCollapsed,
+          'mobile-open': isMobile && mobileFolderOpen,
+        }"
+      >
+        <div class="panel-header">
+          <button v-if="!folderPanelCollapsed" class="compose-btn" @click="openCompose">Написать</button>
+          <button v-else class="compose-btn compose-btn-icon" title="Написать" @click="openCompose">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            </svg>
+          </button>
+          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline v-if="folderPanelCollapsed" points="9,18 15,12 9,6"/>
+              <polyline v-else points="15,18 9,12 15,6"/>
+            </svg>
+          </button>
+        </div>
 
         <nav class="folder-list">
           <!-- Псевдопапка «Все письма» -->
           <button
             class="folder-item"
             :class="{ active: activeFolderId === null }"
+            :title="folderPanelCollapsed ? 'Все письма' : ''"
             @click="loadMails(null)"
           >
-            <span class="folder-name">Все письма</span>
-            <span v-if="unreadCount" class="badge">{{ unreadCount }}</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+              <polyline points="22,6 12,13 2,6"/>
+            </svg>
+            <span v-if="!folderPanelCollapsed" class="folder-name">Все письма</span>
+            <span v-if="!folderPanelCollapsed && unreadCount" class="badge">{{ unreadCount }}</span>
           </button>
 
           <!-- Реальные папки из БД -->
@@ -302,12 +362,24 @@ function showToast(message, type = 'success') {
             :key="folder.folder_id"
             class="folder-item"
             :class="{ active: activeFolderId === folder.folder_id }"
+            :title="folderPanelCollapsed ? folder.name : ''"
             @click="loadMails(folder.folder_id)"
           >
-            <span class="folder-name">{{ folder.name }}</span>
+            <!-- Sent icon for «Отправленные», spam for «Спам», folder for others -->
+            <svg v-if="folder.name === 'Отправленные'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0">
+              <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+            <svg v-else-if="folder.name === 'Спам'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+
+            <span v-if="!folderPanelCollapsed" class="folder-name">{{ folder.name }}</span>
 
             <!-- Кнопки управления пользовательскими папками -->
-            <span v-if="!folder.is_system" class="folder-actions" @click.stop>
+            <span v-if="!folderPanelCollapsed && !folder.is_system" class="folder-actions" @click.stop>
               <button
                 class="icon-btn"
                 title="Переименовать"
@@ -323,14 +395,14 @@ function showToast(message, type = 'success') {
         </nav>
 
         <!-- Форма переименования папки -->
-        <div v-if="renamingFolder" class="rename-form">
+        <div v-if="renamingFolder && !folderPanelCollapsed" class="rename-form">
           <input v-model="renameValue" class="input-sm" placeholder="Новое имя" />
           <button class="btn-sm" @click="renameFolder(renamingFolder)">OK</button>
           <button class="btn-sm secondary" @click="renamingFolder = null">✕</button>
         </div>
 
         <!-- Создание новой папки -->
-        <div class="new-folder">
+        <div v-if="!folderPanelCollapsed" class="new-folder">
           <button v-if="!showFolderInput" class="btn-sm folder-add-btn" title="Создать папку" @click="showFolderInput = true">+</button>
           <template v-else>
             <input
@@ -352,7 +424,18 @@ function showToast(message, type = 'success') {
         <!-- Список писем -->
         <div v-if="viewMode === 'list'" class="mail-list-view">
           <div class="mail-list-header">
+            <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+            </button>
             <h2>{{ activeFolderName }}</h2>
+            <button v-if="isMobile" class="mobile-compose-fab" @click="openCompose" title="Написать">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+              </svg>
+            </button>
           </div>
 
           <div v-if="mails.length === 0" class="empty-state">
@@ -536,6 +619,7 @@ function showToast(message, type = 'success') {
 .page-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg, #181825);
   color: var(--text, #cdd6f4);
@@ -551,36 +635,86 @@ function showToast(message, type = 'success') {
    Панель папок
    ═══════════════════════════════════════════════════════════ */
 .folders-panel {
-  width: 230px;
-  min-width: 230px;
+  width: 240px;
+  min-width: 240px;
   background: var(--surface, #1e1e2e);
   border-right: 1px solid var(--border, #2a2a3d);
   display: flex;
   flex-direction: column;
-  padding: 14px 10px;
-  gap: 6px;
-  overflow-y: auto;
+  overflow: hidden;
+  transition: width 0.2s ease, min-width 0.2s ease;
+}
+
+.folders-panel.collapsed {
+  width: 56px;
+  min-width: 56px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border, #2a2a3d);
 }
 
 .compose-btn {
+  flex: 1;
   background: var(--accent, #7c6af7);
   color: #fff;
   border: none;
   border-radius: 8px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 0.9rem;
-  margin-bottom: 10px;
+  font-size: 0.875rem;
   transition: opacity 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .compose-btn:hover { opacity: 0.88; }
+
+.compose-btn-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #6e738d);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.panel-toggle:hover {
+  background: rgba(255,255,255,0.08);
+  color: var(--text, #cdd6f4);
+}
+
+.folders-panel.collapsed .panel-header {
+  justify-content: center;
+}
 
 .folder-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  padding: 8px;
+  overflow-y: auto;
 }
 
 .folder-item {
@@ -596,8 +730,16 @@ function showToast(message, type = 'success') {
   font-size: 0.875rem;
   width: 100%;
   text-align: left;
+  overflow: hidden;
   transition: background 0.15s;
 }
+
+.folders-panel.collapsed .folder-item {
+  justify-content: center;
+  padding: 8px 0;
+  gap: 0;
+}
+
 .folder-item:hover  { background: rgba(255, 255, 255, 0.06); }
 .folder-item.active {
   background: rgba(124, 106, 247, 0.22);
@@ -605,7 +747,6 @@ function showToast(message, type = 'success') {
   font-weight: 600;
 }
 
-.folder-icon { font-size: 1rem; flex-shrink: 0; }
 .folder-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .folder-actions {
@@ -642,7 +783,7 @@ function showToast(message, type = 'success') {
 .new-folder {
   display: flex;
   gap: 5px;
-  padding-top: 6px;
+  padding: 6px 10px 10px;
 }
 
 .input-sm {
@@ -1085,8 +1226,173 @@ function showToast(message, type = 'success') {
 }
 .toast.error { background: #f38ba8; }
 
+/* ═══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+
+  /* Папки — скрыты по умолчанию, выезжают как оверлей */
+  .folders-panel {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    z-index: 300;
+    width: 260px;
+    min-width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+  }
+
+  .folders-panel.mobile-open {
+    transform: translateX(0);
+  }
+
+  /* Шапка папок — ниже бургер-кнопки */
+  .panel-header {
+    padding-top: 64px;
+  }
+
+  /* Кнопку collapse в панели на мобиле скрываем — не нужна */
+  .panel-toggle { display: none; }
+
+  /* Бэкдроп под панелью папок */
+  .mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 299;
+    backdrop-filter: blur(2px);
+  }
+
+  /* Хедер списка писем: flex-row с кнопками по краям */
+  .mail-list-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    height: 56px;
+  }
+
+  .mail-list-header h2 {
+    flex: 1;
+    font-size: 1rem;
+  }
+
+  /* Кнопка открытия папок (слева в хедере) */
+  .mobile-folder-toggle {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface-alt, #21253a);
+    color: var(--text-muted, #6e738d);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Кнопка «Написать» (справа в хедере) */
+  .mobile-compose-fab {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent, #7c6af7);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Строки писем — упрощённая сетка */
+  .mail-row {
+    grid-template-columns: 1fr auto;
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .mail-row-subject { display: none; }
+  .mail-row-from    { font-size: 0.875rem; }
+
+  /* Просмотр письма */
+  .mail-view {
+    padding: 16px;
+    max-width: 100%;
+  }
+
+  /* Форма написания — full-width, не налезает на ничего */
+  .compose-view {
+    padding: 16px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Тулбар «← Отмена» — отступ под бургер-кнопку */
+  .compose-toolbar {
+    padding-left: 60px;
+  }
+
+  .field-row {
+    grid-template-columns: 52px 1fr;
+    gap: 8px;
+  }
+
+  .field-textarea { font-size: 0.875rem; }
+
+  /* Скрываем зону drag-n-drop на мобиле — только кнопка выбора */
+  .drop-zone { min-height: 48px; padding: 12px; }
+}
+
 .toast-slide-enter-active,
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to    { opacity: 0; transform: translateY(10px); }
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .page-layout { position: relative; }
+
+  /* Панель папок — floating overlay над контентом */
+  .folders-panel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 50;
+    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
+  }
+  /* Когда свёрнута — иконочная полоска 56px, не перекрывает текст */
+  .folders-panel.collapsed {
+    box-shadow: none;
+  }
+
+  /* Основная область всегда 100% ширины */
+  .mail-main { width: 100%; }
+
+  /* Строка письма: 2 строки вместо 3 колонок */
+  .mail-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 10px 16px 10px 76px; /* отступ слева, чтобы не перекрывала иконочная панель */
+  }
+  .mail-row-from   { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
+  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
+  .mail-row-meta   { flex-shrink: 0; font-size: 0.7rem; }
+
+  /* Письмо + форма написания — меньше паддинги */
+  .mail-view,
+  .compose-view { padding: 16px; }
+
+  /* Поля формы: убираем колонку с лейблами */
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .field-row label { padding-top: 0; font-size: 0.8rem; }
+}
 </style>

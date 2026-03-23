@@ -110,6 +110,22 @@ RequestRouter::RequestRouter(const Config& config) {
     }
   }
 
+  // Initialize calendar gRPC client
+  auto [calendarAddress, calendarAddrErr] =
+      grpcLoader.GetString("calendar_grpc_address");
+  if (calendarAddrErr) {
+    logger.Error("Failed to read calendar_grpc_address: " +
+                 calendarAddrErr->What());
+  } else {
+    auto [calendarSvcInstance, calendarErr] =
+        calendarSvc::CalendarService::Create(calendarAddress);
+    if (calendarErr) {
+      logger.Error("Failed to create CalendarService: " + calendarErr->What());
+    } else {
+      this->calendarService = std::move(calendarSvcInstance);
+    }
+  }
+
   // Load storage root from web config
   auto [webLoader, webLoadErr] =
       config::ConfigLoader::Load(config.webConfigPath);
@@ -1103,6 +1119,58 @@ error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
   return nullptr;
 }
 
+// ── SPA Fallback
+// ──────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleSpaFallback(const crow::request& /*req*/,
+                                        crow::response& res) {
+  const auto htmlPath = std::filesystem::path("public") / "index.html";
+
+  std::ifstream inFile(htmlPath);
+  if (!inFile.is_open()) {
+    res.code = 404;
+    res.body = "Not Found";
+    return nullptr;
+  }
+
+  const std::string content{std::istreambuf_iterator<char>(inFile),
+                             std::istreambuf_iterator<char>()};
+  res.code = 200;
+  res.set_header("Content-Type", "text/html; charset=utf-8");
+  res.body = content;
+  return nullptr;
+}
+
+error RequestRouter::HandleStaticAsset(const std::string& filePath,
+                                        crow::response& res) {
+  const auto fullPath = std::filesystem::path("public") / filePath;
+
+  std::ifstream inFile(fullPath, std::ios::binary);
+  if (!inFile.is_open()) {
+    res.code = 404;
+    res.body = "Not Found";
+    return nullptr;
+  }
+
+  const std::string content{std::istreambuf_iterator<char>(inFile),
+                             std::istreambuf_iterator<char>()};
+
+  const auto ext = fullPath.extension().string();
+  std::string mime = "application/octet-stream";
+  if      (ext == ".js")   mime = "application/javascript";
+  else if (ext == ".css")  mime = "text/css";
+  else if (ext == ".svg")  mime = "image/svg+xml";
+  else if (ext == ".png")  mime = "image/png";
+  else if (ext == ".ico")  mime = "image/x-icon";
+  else if (ext == ".woff2") mime = "font/woff2";
+  else if (ext == ".woff") mime = "font/woff";
+
+  res.code = 200;
+  res.set_header("Content-Type", mime);
+  res.body = content;
+  return nullptr;
+}
+
 // ── Admin: Login
 // ─────────────────────────────────────────────────────────────
 
@@ -1474,6 +1542,58 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
 
   nlohmann::json response = nlohmann::json::object();
   response["employees"] = employees;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Get Logs
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetLogs(const crow::request& req,
+                                         crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  int maxLines = 200;
+  const auto linesParam = req.url_params.get("lines");
+  if (linesParam) {
+    try { maxLines = std::stoi(linesParam); } catch (...) {}
+  }
+
+  const auto logPath = std::filesystem::canonical("/proc/self/exe")
+                           .parent_path() / "server.log";
+
+  std::vector<std::string> lines;
+  std::ifstream file(logPath);
+  if (file.is_open()) {
+    std::string line;
+    while (std::getline(file, line)) {
+      lines.push_back(std::move(line));
+    }
+  }
+
+  if (static_cast<int>(lines.size()) > maxLines) {
+    lines.erase(lines.begin(), lines.end() - maxLines);
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["lines"] = lines;
+  response["total"] = static_cast<int>(lines.size());
+  response["log_path"] = logPath.string();
   this->writeJson(res, 200, response);
   return nullptr;
 }
@@ -2044,6 +2164,266 @@ error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
   nlohmann::json response = nlohmann::json::object();
   response["employees"] = employees;
   this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Calendar
+// ──────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandleCalendarCreateEvent(const crow::request& req,
+                                               crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarCreateEvent");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("user_id") || !body.contains("title") ||
+      !body.contains("event_date") || !body.contains("event_time")) {
+    this->writeError(res, 400, "Missing required fields");
+    return nullptr;
+  }
+
+  const int32_t userId = body["user_id"].get<int32_t>();
+  const std::string title = body["title"].get<std::string>();
+  const int64_t eventDate = body["event_date"].get<int64_t>();
+  const std::string eventTime = body["event_time"].get<std::string>();
+  const int32_t departmentId =
+      body.contains("department_id") ? body["department_id"].get<int32_t>() : 0;
+
+  auto [event, err] = this->calendarService->CreateEvent(
+      userId, title, eventDate, eventTime, departmentId);
+  if (err) {
+    logger.Error("CreateEvent failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, event);
+  return nullptr;
+}
+
+error RequestRouter::HandleCalendarGetEvents(const crow::request& req,
+                                             crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarGetEvents");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  const auto dateFromStr = req.url_params.get("date_from");
+  const auto dateToStr = req.url_params.get("date_to");
+
+  if (!userIdStr || !dateFromStr || !dateToStr) {
+    this->writeError(res, 400, "Missing user_id, date_from or date_to");
+    return nullptr;
+  }
+
+  const int32_t userId = std::stoi(userIdStr);
+  const int64_t dateFrom = std::stoll(dateFromStr);
+  const int64_t dateTo = std::stoll(dateToStr);
+
+  auto [events, err] =
+      this->calendarService->GetEvents(userId, dateFrom, dateTo);
+  if (err) {
+    logger.Error("GetEvents failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["events"] = events;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+error RequestRouter::HandleCalendarUpcoming(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarUpcoming");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing user_id");
+    return nullptr;
+  }
+
+  const int32_t userId = std::stoi(userIdStr);
+  const auto daysStr = req.url_params.get("days");
+  const int32_t days = daysStr ? std::stoi(daysStr) : 3;
+
+  auto [events, err] =
+      this->calendarService->GetUpcomingEvents(userId, days);
+  if (err) {
+    logger.Error("GetUpcomingEvents failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["events"] = events;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+error RequestRouter::HandleCalendarMarkRead(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarMarkRead");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("event_id") || !body.contains("user_id")) {
+    this->writeError(res, 400, "Missing event_id or user_id");
+    return nullptr;
+  }
+
+  const int64_t eventId = body["event_id"].get<int64_t>();
+  const int32_t userId = body["user_id"].get<int32_t>();
+
+  auto [result, err] = this->calendarService->MarkEventRead(eventId, userId);
+  if (err) {
+    logger.Error("MarkEventRead failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, result);
+  return nullptr;
+}
+
+error RequestRouter::HandleCalendarDeleteEvent(const crow::request& req,
+                                               crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarDeleteEvent");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  const auto eventIdStr = req.url_params.get("event_id");
+  const auto userIdStr = req.url_params.get("user_id");
+
+  if (!eventIdStr || !userIdStr) {
+    this->writeError(res, 400, "Missing event_id or user_id");
+    return nullptr;
+  }
+
+  const int64_t eventId = std::stoll(eventIdStr);
+  const int32_t userId = std::stoi(userIdStr);
+
+  if (const auto err = this->calendarService->DeleteEvent(eventId, userId);
+      err) {
+    logger.Error("DeleteEvent failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "CalendarDeptHead");
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing user_id");
+    return nullptr;
+  }
+
+  const int32_t userId = std::stoi(userIdStr);
+
+  auto [result, err] = this->calendarService->IsUserDepartmentHead(userId);
+  if (err) {
+    logger.Error("IsUserDepartmentHead failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, result);
+  return nullptr;
+}
+
+// ── Client Config (public GET + admin POST)
+// ─────────────────────────────────────────
+
+error RequestRouter::HandleGetClientConfig(const crow::request& /*req*/,
+                                            crow::response& res) {
+  const auto configPath = std::filesystem::canonical("/proc/self/exe")
+                              .parent_path() / "client_config.json";
+  nlohmann::json config = nlohmann::json::object();
+  std::ifstream f(configPath);
+  if (f.is_open()) {
+    try { config = nlohmann::json::parse(f); } catch (...) {}
+  }
+  if (!config.contains("api_base")) config["api_base"] = "";
+  this->writeJson(res, 200, config);
+  return nullptr;
+}
+
+error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
+                                                   crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try { body = nlohmann::json::parse(req.body); }
+  catch (...) { this->writeError(res, 400, "Invalid JSON"); return nullptr; }
+
+  if (!body.contains("api_base") || !body["api_base"].is_string()) {
+    this->writeError(res, 400, "Missing api_base field");
+    return nullptr;
+  }
+
+  const auto configPath = std::filesystem::canonical("/proc/self/exe")
+                              .parent_path() / "client_config.json";
+  try {
+    if (std::filesystem::exists(configPath)) std::filesystem::remove(configPath);
+    std::ofstream f(configPath);
+    nlohmann::json cfg;
+    cfg["api_base"] = body["api_base"].get<std::string>();
+    f << cfg.dump(2);
+  } catch (const std::exception& e) {
+    this->writeError(res, 500, e.what());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }
 

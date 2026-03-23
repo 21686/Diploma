@@ -245,6 +245,27 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetLogs(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/client-config")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleGetClientConfig(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/client-config")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminSaveClientConfig(req, res);
+        return res;
+      });
+
   // ── Board ────────────────────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/boards")
@@ -336,6 +357,70 @@ void WebServer::setupRoutes() {
         crow::response res;
         this->router_->HandleBoardGetEmployees(req, res);
         return res;
+      });
+
+  // ── Calendar ─────────────────────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarCreateEvent(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarGetEvents(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/upcoming")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarUpcoming(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/read")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarMarkRead(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/events/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarDeleteEvent(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/calendar/department-head")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCalendarDeptHead(req, res);
+        return res;
+      });
+
+  // ── Static assets (JS/CSS/fonts/images from public/assets/) ─────────────────
+  CROW_ROUTE((*this->app_), "/assets/<path>")
+      .methods("GET"_method)([this](const crow::request& /*req*/,
+                                    const std::string& path) {
+        crow::response res;
+        this->router_->HandleStaticAsset("assets/" + path, res);
+        return res;
+      });
+
+  // ── SPA catch-all — serve public/index.html for unknown GET routes ──────────
+  CROW_CATCHALL_ROUTE((*this->app_))
+      ([this](const crow::request& req) {
+        if (req.method == crow::HTTPMethod::Get) {
+          crow::response res;
+          this->router_->HandleSpaFallback(req, res);
+          return res;
+        }
+        return crow::response(404);
       });
 }
 

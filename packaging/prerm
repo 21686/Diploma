@@ -1,0 +1,8 @@
+#!/bin/bash
+# prerm — runs before dpkg removes the package files
+set -e
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop    pulse-server 2>/dev/null || true
+    systemctl disable pulse-server 2>/dev/null || true
+fi

@@ -10,6 +10,7 @@
 
 #include "auth_service.hpp"
 #include "board_service.hpp"
+#include "calendar_service.hpp"
 #include "file_manager_service.hpp"
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
@@ -108,6 +109,12 @@ class RequestRouter {
   /// @brief GET /admin
   error HandleAdminServePanel(const crow::request& req, crow::response& res);
 
+  /// @brief GET /* — SPA catch-all, serves public/index.html
+  error HandleSpaFallback(const crow::request& req, crow::response& res);
+
+  /// @brief GET /assets/<file> — serves static assets with correct MIME type
+  error HandleStaticAsset(const std::string& filePath, crow::response& res);
+
   /// @brief POST /api/v1/admin/login
   error HandleAdminLogin(const crow::request& req, crow::response& res);
 
@@ -132,6 +139,15 @@ class RequestRouter {
 
   /// @brief GET /api/v1/admin/employees
   error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/logs?lines=N
+  error HandleAdminGetLogs(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/client-config (public)
+  error HandleGetClientConfig(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/admin/client-config
+  error HandleAdminSaveClientConfig(const crow::request& req, crow::response& res);
 
   /// [Route Handlers — Board]
 
@@ -173,6 +189,26 @@ class RequestRouter {
 
   /// @brief GET /api/v1/boards/employees
   error HandleBoardGetEmployees(const crow::request& req, crow::response& res);
+
+  /// [Route Handlers — Calendar]
+
+  /// @brief POST /api/v1/calendar/events/create
+  error HandleCalendarCreateEvent(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/calendar/events?user_id=N&date_from=N&date_to=N
+  error HandleCalendarGetEvents(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/calendar/upcoming?user_id=N&days=N
+  error HandleCalendarUpcoming(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/calendar/events/read  body: {event_id, user_id}
+  error HandleCalendarMarkRead(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/calendar/events/delete?event_id=N&user_id=N
+  error HandleCalendarDeleteEvent(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/calendar/department-head?user_id=N
+  error HandleCalendarDeptHead(const crow::request& req, crow::response& res);
 
   /// [Construction & Destruction]
 
@@ -234,6 +270,8 @@ class RequestRouter {
   std::string storageRoot_;
   /// @brief Board HTTP→gRPC bridge
   boardSvc::BoardServicePtr boardService = nullptr;
+  /// @brief Calendar HTTP→gRPC bridge
+  calendarSvc::CalendarServicePtr calendarService = nullptr;
 };
 
 }  // namespace webCore

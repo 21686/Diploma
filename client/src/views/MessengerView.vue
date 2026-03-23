@@ -3,7 +3,7 @@
     <AppSidebar />
 
     <!-- Панель чатов -->
-    <div class="chat-list-panel">
+    <div class="chat-list-panel" :class="{ 'mobile-hidden': isMobile && !showChatList }">
       <div class="chat-list-header">
         <h2>Чаты</h2>
       </div>
@@ -28,10 +28,15 @@
     </div>
 
     <!-- Область чата -->
-    <div class="chat-area">
+    <div class="chat-area" :class="{ 'mobile-hidden': isMobile && showChatList }">
       <!-- Шапка чата -->
       <div class="chat-header">
         <div class="chat-header-left">
+          <button v-if="isMobile" class="back-to-chats-btn" @click="showChatList = true" aria-label="К списку чатов">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+          </button>
           <div class="chat-header-avatar">{{ currentChat?.initials || 'ОЧ' }}</div>
           <span class="chat-title">{{ currentChat?.name || 'Общий чат' }}</span>
         </div>
@@ -74,7 +79,7 @@
                 <a
                   v-if="msg.attached_file_path"
                   class="attach-chip attach-download"
-                  :href="`http://localhost:50501/api/v1/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
+                  :href="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
                   :download="msg.attached_file_path.split('/').pop()"
                   target="_blank"
                 >
@@ -128,10 +133,20 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
+import { API_BASE } from '../api.js'
 
 const session = useSessionStore()
 
-const API_BASE = 'http://localhost:50501/api/v1'
+// ── Мобайл: переключение панелей ─────────────────────────────────────────────
+const isMobile      = ref(window.innerWidth <= 768)
+const showChatList  = ref(true)  // на мобайле: показывать список или область чата
+
+function onWindowResize() {
+  const wasMobile = isMobile.value
+  isMobile.value  = window.innerWidth <= 768
+  if (wasMobile && !isMobile.value) showChatList.value = true
+}
+
 const POLL_INTERVAL = 3000
 
 // ── Данные чатов ─────────────────────────────────────────────────────────────
@@ -241,11 +256,15 @@ function scrollToBottom() {
 
 // ── Выбор чата ────────────────────────────────────────────────────────────────
 function selectChat(chat) {
-  if (chat.id === currentChatId.value) { return }
+  if (chat.id === currentChatId.value) {
+    if (isMobile.value) showChatList.value = false
+    return
+  }
   currentChatId.value = chat.id
   messages.value = []
   lastMessageId.value = 0
   startPolling()
+  if (isMobile.value) showChatList.value = false
 }
 
 // ── Файл ─────────────────────────────────────────────────────────────────────
@@ -378,24 +397,27 @@ function getInitials(name, isOwn) {
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 onMounted(() => {
   startPolling()
+  window.addEventListener('resize', onWindowResize)
 })
 
 onUnmounted(() => {
   if (pollTimer) { clearInterval(pollTimer) }
   if (toastTimer) { clearTimeout(toastTimer) }
+  window.removeEventListener('resize', onWindowResize)
 })
 </script>
 
 <style scoped>
 .app-layout {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   overflow: hidden;
 }
 
 /* ── Панель чатов ── */
 .chat-list-panel {
-  width: 280px;
+  width: 240px;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
@@ -832,6 +854,56 @@ textarea::placeholder { color: var(--text-muted); }
 .send-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .app-layout { position: relative; overflow: hidden; }
+
+  /* Список чатов — на всю ширину, поверх chat-area */
+  .chat-list-panel {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    z-index: 20;
+    transition: transform 0.25s ease;
+  }
+
+  .chat-list-panel.mobile-hidden {
+    transform: translateX(-100%);
+    pointer-events: none;
+  }
+
+  /* Область чата — на всю ширину */
+  .chat-area {
+    width: 100%;
+    flex: 1;
+  }
+
+  .chat-area.mobile-hidden { display: none; }
+
+  /* Кнопка «назад» в шапке чата */
+  .back-to-chats-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 8px;
+    flex-shrink: 0;
+    transition: background var(--transition), color var(--transition);
+  }
+  .back-to-chats-btn:hover { background: var(--surface-alt); color: var(--text); }
+
+  /* Чуть меньше пузырей */
+  .msg { max-width: 88%; }
+  .chat-body { padding: 12px 12px; }
 }
 
 /* ── Toast ── */

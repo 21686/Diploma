@@ -7,6 +7,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <pqxx/pqxx>
 #include <string>
@@ -231,6 +232,9 @@ class FileManagerServiceImpl final
 
   /// @brief PostgreSQL connection
   std::unique_ptr<pqxx::connection> dbConnection_;
+
+  /// @brief Mutex to serialize DB access (single connection, multi-threaded gRPC)
+  mutable std::mutex dbMutex_;
 
   /// @brief Absolute path to the storage root directory
   std::filesystem::path storageRoot_;

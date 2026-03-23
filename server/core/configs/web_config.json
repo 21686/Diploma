@@ -1,4 +1,4 @@
 {
   "port": 8080,
-  "storage_root": "/var/lib/pulse/storage"
+  "storage_root": "storage"
 }

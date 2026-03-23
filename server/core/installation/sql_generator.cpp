@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS Departments (
     department_id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
+    head_id INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -130,6 +131,19 @@ CREATE TABLE IF NOT EXISTS Employees (
 CREATE INDEX IF NOT EXISTS idx_employees_email ON Employees(email);
 CREATE INDEX IF NOT EXISTS idx_employees_status ON Employees(status);
 CREATE INDEX IF NOT EXISTS idx_employees_folders ON Employees USING GIN (accessible_folders);
+
+-- Table: Sessions (client auth tokens)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  SERIAL PRIMARY KEY,
+    employee_id INT NOT NULL,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours'),
+    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
 
 -- Junction table: EmployeeDepartments (many-to-many)
 CREATE TABLE IF NOT EXISTS EmployeeDepartments (
@@ -338,6 +352,39 @@ CREATE INDEX IF NOT EXISTS idx_boardaudit_board    ON BoardAuditLog(board_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_employee ON BoardAuditLog(employee_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_logged   ON BoardAuditLog(logged_at);
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Event Calendar
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Table: EventCalendar
+CREATE TABLE IF NOT EXISTS EventCalendar (
+    event_id      BIGSERIAL PRIMARY KEY,
+    user_id       INT NOT NULL REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    title         VARCHAR(500) NOT NULL,
+    event_date    BIGINT NOT NULL,
+    event_time    VARCHAR(8) NOT NULL DEFAULT '00:00',
+    department_id INT NOT NULL DEFAULT 0,
+    is_read       BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at    BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_user    ON EventCalendar(user_id);
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_date    ON EventCalendar(event_date);
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_dept    ON EventCalendar(department_id);
+
+-- Table: Sessions (user auth sessions)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  BIGSERIAL PRIMARY KEY,
+    employee_id BIGINT NOT NULL REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL,
+    created_at  BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::bigint
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
+
 -- Grant privileges to 'admin' user on schema objects
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
@@ -427,10 +474,17 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
     const auto name = dept.get("name", "").asString();
     const auto desc = dept.get("description", "").asString();
 
-    sql << "INSERT INTO Departments (department_id, name, description) "
+    // Determine head_id
+    std::string headSql = "NULL";
+    const auto headName = dept.get("head", "").asString();
+    if (!headName.empty() && outEmployeeIds.count(headName)) {
+      headSql = std::to_string(outEmployeeIds.at(headName));
+    }
+
+    sql << "INSERT INTO Departments (department_id, name, description, head_id) "
            "VALUES ("
         << deptId << ", '" << escapeSqlString(name) << "', '"
-        << escapeSqlString(desc) << "');\n";
+        << escapeSqlString(desc) << "', " << headSql << ");\n";
 
     // Insert all members (not just head)
     if (dept.isMember("members") && dept["members"].isArray()) {
@@ -442,14 +496,11 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
               << outEmployeeIds.at(memberName) << ", " << deptId << ");\n";
         }
       }
-    } else if (dept.isMember("head")) {
+    } else if (!headName.empty() && outEmployeeIds.count(headName)) {
       // Fallback: old config format with only head
-      const auto head = dept.get("head", "").asString();
-      if (!head.empty() && outEmployeeIds.count(head)) {
-        sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
-               "VALUES ("
-            << outEmployeeIds.at(head) << ", " << deptId << ");\n";
-      }
+      sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
+             "VALUES ("
+          << outEmployeeIds.at(headName) << ", " << deptId << ");\n";
     }
 
     sql << "\n";

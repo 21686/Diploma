@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Pulse — Панель администратора
+Comment=Запустить сервер Pulse и открыть панель администратора
+Exec=bash -c "docker compose -f /opt/pulse/docker-compose.yml up -d; sleep 2; pgrep -f 'bin/server' > /dev/null || (cd /opt/pulse && echo 2 | ./bin/server >> server.log 2>&1 &); pgrep -f 'setup.py' > /dev/null || python3 /opt/pulse/setup.py &; sleep 3; xdg-open http://localhost:50501/admin"
+Icon=/opt/pulse/admin/favicon.ico
+Terminal=false
+Categories=Network;Administration;
+Keywords=pulse;admin;panel;

@@ -83,5 +83,19 @@
                 "CMAKE_CXX_COMPILER": "cl"
             }
         }
+    ],
+    "buildPresets": [
+        {
+            "name": "amd64-linux-release",
+            "displayName": "AMD64 Linux Release",
+            "configurePreset": "amd64-linux-release",
+            "jobs": 1
+        },
+        {
+            "name": "amd64-linux-debug",
+            "displayName": "AMD64 Linux Debug",
+            "configurePreset": "amd64-linux-debug",
+            "jobs": 1
+        }
     ]
 }

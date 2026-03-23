@@ -2,9 +2,27 @@
 import { ref, computed, onMounted } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
+import { API_BASE } from '@/api.js'
 
 const session = useSessionStore()
-const apiBase = 'http://localhost:50501/api/v1'
+const apiBase = API_BASE
+
+const isMobile = ref(window.innerWidth <= 768)
+window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
+
+const mobileFolderOpen = ref(false)
+
+const folderPanelCollapsed = ref(
+  window.innerWidth <= 768 ? true : localStorage.getItem('fileFolderPanelCollapsed') === 'true'
+)
+function toggleFolderPanel() {
+  if (isMobile.value) {
+    mobileFolderOpen.value = !mobileFolderOpen.value
+  } else {
+    folderPanelCollapsed.value = !folderPanelCollapsed.value
+    localStorage.setItem('fileFolderPanelCollapsed', String(folderPanelCollapsed.value))
+  }
+}
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -200,20 +218,30 @@ onMounted(() => {
     <div class="fm-layout">
 
       <!-- ── Sidebar: папки ─────────────────────────────────────────── -->
-      <aside class="folders-panel">
-        <div class="panel-title">Папки</div>
+      <div v-if="isMobile && mobileFolderOpen" class="mobile-backdrop" @click="mobileFolderOpen = false"></div>
+      <aside class="folders-panel" :class="{ collapsed: !isMobile && folderPanelCollapsed, 'mobile-open': isMobile && mobileFolderOpen }">
+        <div class="panel-header">
+          <span v-if="!folderPanelCollapsed" class="panel-title">Папки</span>
+          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <polyline v-if="folderPanelCollapsed" points="9,18 15,12 9,6"/>
+              <polyline v-else points="15,18 9,12 15,6"/>
+            </svg>
+          </button>
+        </div>
 
         <nav class="folder-list">
           <button
             class="folder-item"
             :class="{ active: !currentFolder }"
+            :title="folderPanelCollapsed ? 'Все папки' : ''"
             @click="goHome"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
               <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
               <polyline points="9 22 9 12 15 12 15 22"/>
             </svg>
-            <span class="folder-name">Все папки</span>
+            <span v-if="!folderPanelCollapsed" class="folder-name">Все папки</span>
           </button>
 
           <button
@@ -221,12 +249,13 @@ onMounted(() => {
             :key="folder.folder_id"
             class="folder-item"
             :class="{ active: currentFolder && currentFolder.folder_id === folder.folder_id }"
+            :title="folderPanelCollapsed ? folder.name : ''"
             @click="openFolder(folder)"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
-            <span class="folder-name">{{ folder.name }}</span>
+            <span v-if="!folderPanelCollapsed" class="folder-name">{{ folder.name }}</span>
           </button>
         </nav>
       </aside>
@@ -236,6 +265,11 @@ onMounted(() => {
 
         <!-- Breadcrumb -->
         <div class="breadcrumb-bar">
+          <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+          </button>
           <button class="bread-item" @click="goHome">Файловый сервер</button>
           <template v-for="(crumb, idx) in breadcrumb" :key="crumb.folder_id">
             <span class="bread-sep">/</span>
@@ -380,6 +414,7 @@ onMounted(() => {
 .page-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -392,23 +427,63 @@ onMounted(() => {
 /* ── Folder sidebar ── */
 .folders-panel {
   width: 240px;
+  min-width: 240px;
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: width 0.2s ease, min-width 0.2s ease;
+}
+
+.folders-panel.collapsed {
+  width: 56px;
+  min-width: 56px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  min-height: 44px;
 }
 
 .panel-title {
-  padding: 16px 20px 12px;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.panel-toggle:hover {
+  background: var(--surface-alt, #21253a);
+  color: var(--text);
+}
+
+.folders-panel.collapsed .panel-header {
+  justify-content: center;
 }
 
 .folder-list {
@@ -424,7 +499,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 9px 10px;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -434,6 +509,13 @@ onMounted(() => {
   text-align: left;
   transition: background 0.15s, color 0.15s;
   width: 100%;
+  overflow: hidden;
+}
+
+.folders-panel.collapsed .folder-item {
+  justify-content: center;
+  padding: 9px 0;
+  gap: 0;
 }
 
 .folder-item:hover {
@@ -446,7 +528,6 @@ onMounted(() => {
   color: var(--accent);
 }
 
-.folder-item svg { flex-shrink: 0; }
 .folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Main content ── */
@@ -625,4 +706,82 @@ onMounted(() => {
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to { opacity: 0; transform: translateX(-50%) translateY(10px); }
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .page-layout { position: relative; }
+
+  /* Панель папок — полностью скрыта, выезжает как оверлей */
+  .folders-panel {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    z-index: 300;
+    width: 260px;
+    min-width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+  }
+
+  .folders-panel.mobile-open {
+    transform: translateX(0);
+  }
+
+  /* Шапка панели — отступ под бургер */
+  .panel-header { padding-top: 64px; }
+
+  /* Кнопку collapse в панели скрываем */
+  .panel-toggle { display: none; }
+
+  /* Бэкдроп */
+  .mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 299;
+  }
+
+  /* Кнопка открытия папок в breadcrumb */
+  .mobile-folder-toggle {
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-right: 4px;
+  }
+
+  .fm-main { width: 100%; }
+
+  /* Контент без отступа под панель (она скрыта) */
+  .fm-home,
+  .fm-contents { padding: 14px; }
+
+  /* Grid папок — меньше колонки */
+  .folders-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+
+  /* Строка файла: убираем дату, размер компактнее */
+  .file-row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 4px 10px;
+    padding: 10px 12px;
+  }
+  .file-row-name   { grid-column: 1 / -1; }
+  .file-row-size   { grid-column: 1; grid-row: 2; font-size: 0.72rem; }
+  .file-row-date   { display: none; }
+  .file-row-actions { grid-column: 2; grid-row: 2; }
+
+  /* Upload zone полная ширина */
+  .section-header { flex-wrap: wrap; }
+  .upload-zone { width: 100%; }
+}
 </style>

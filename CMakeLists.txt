@@ -122,7 +122,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/mail_service/external_mail_stub.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service/file_manager_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/board_service/board_service.cpp
-
+    ${CMAKE_SOURCE_DIR}/server/web_core/calendar_service/calendar_service.cpp
     # Protobuf / gRPC generated sources
     ${GENERATED_SOURCES}
 )
@@ -130,6 +130,23 @@ add_executable(server
 if(PROTO_GENERATION_TARGETS)
     add_dependencies(server ${PROTO_GENERATION_TARGETS})
 endif()
+
+# ── Снижение пика оперативной памяти при компиляции ───────────────────────────
+# -pipe: GCC использует каналы вместо временных файлов (меньше I/O overhead)
+target_compile_options(server PRIVATE -pipe)
+
+# Файлы с тяжёлыми header-only зависимостями (Crow, gRPC generated) компилируются
+# без оптимизации — это резко снижает пик RAM при компиляции.
+# Для финального Release-бинарника это не имеет значения: горячий путь — рантайм, не compile time.
+set(MEMORY_HEAVY_SOURCES
+    ${GENERATED_SOURCES}
+    ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/initialize_service/web_initialize.cpp
+)
+set_source_files_properties(${MEMORY_HEAVY_SOURCES} PROPERTIES
+    COMPILE_FLAGS "-O0"
+)
 
 target_include_directories(server PRIVATE
     # Core
@@ -151,6 +168,7 @@ target_include_directories(server PRIVATE
     ${CMAKE_SOURCE_DIR}/server/web_core/mail_service
     ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service
     ${CMAKE_SOURCE_DIR}/server/web_core/board_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/calendar_service
 
     # Crow (header-only)
     ${CMAKE_SOURCE_DIR}/extern/crow/include
@@ -175,11 +193,11 @@ set_target_properties(server PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
-# ── Copy all config files to the build directory ───────────────────────────
+# ── Copy config files to the build directory ──────────────────────────────────
 
 set(CONFIG_SRC_DIR "${CMAKE_SOURCE_DIR}/server/core/configs")
 
-foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
+foreach(CONFIG_FILE db_config.json grpc_config.json)
     add_custom_command(TARGET server POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CONFIG_SRC_DIR}/${CONFIG_FILE}"
@@ -188,6 +206,18 @@ foreach(CONFIG_FILE db_config.json web_config.json grpc_config.json)
     )
 endforeach()
 
+# Generate web_config.json with the absolute path to the project-root storage
+file(WRITE "${CMAKE_BINARY_DIR}/web_config.json"
+    "{\n  \"port\": 8080,\n  \"storage_root\": \"${CMAKE_SOURCE_DIR}/storage\"\n}\n"
+)
+
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_BINARY_DIR}/web_config.json"
+        "$<TARGET_FILE_DIR:server>/web_config.json"
+    COMMENT "Copying generated web_config.json to build directory"
+)
+
 # Copy admin panel to build directory
 add_custom_command(TARGET server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:server>/admin"
@@ -195,6 +225,23 @@ add_custom_command(TARGET server POST_BUILD
         "${CMAKE_SOURCE_DIR}/server/admin/index.html"
         "$<TARGET_FILE_DIR:server>/admin/index.html"
     COMMENT "Copying admin panel to build directory"
+)
+
+# ── Create storage directory structure at project root ─────────────────────────
+
+file(WRITE "${CMAKE_BINARY_DIR}/test_storage_file.txt"
+    "Тестовый файл файлового сервера Pulse.\n"
+    "Создан автоматически при сборке проекта.\n"
+)
+
+add_custom_command(TARGET server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Общее"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Тест"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/storage/Вложения"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_BINARY_DIR}/test_storage_file.txt"
+        "${CMAKE_SOURCE_DIR}/storage/Тест/test.txt"
+    COMMENT "Creating storage directory structure at project root"
 )
 
 # =======================================================
@@ -270,3 +317,182 @@ add_custom_command(TARGET server POST_BUILD
 # )
 #
 # add_test(NAME pulse_tests COMMAND tests)
+
+# =======================================================
+# Installation rules  (cmake --install build  OR  cpack)
+# =======================================================
+
+# Default install prefix — platform-appropriate
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    if(WIN32)
+        set(CMAKE_INSTALL_PREFIX "C:/Pulse" CACHE PATH "Installation prefix" FORCE)
+    else()
+        set(CMAKE_INSTALL_PREFIX "/opt/pulse" CACHE PATH "Installation prefix" FORCE)
+    endif()
+endif()
+
+# ── Binary ────────────────────────────────────────────────────────────────────
+install(TARGETS server
+    RUNTIME DESTINATION bin
+)
+
+# ── Config templates ──────────────────────────────────────────────────────────
+install(FILES
+    "${CONFIG_SRC_DIR}/db_config.json"
+    "${CONFIG_SRC_DIR}/grpc_config.json"
+    DESTINATION .
+)
+
+# web_config.json: storage_root points to the platform's install directory
+if(WIN32)
+    set(_PKG_STORAGE_ROOT "C:/Pulse/storage")
+else()
+    set(_PKG_STORAGE_ROOT "/opt/pulse/storage")
+endif()
+
+set(_PKG_WEB_CONFIG "${CMAKE_BINARY_DIR}/web_config_package.json")
+file(WRITE "${_PKG_WEB_CONFIG}"
+    "{\n  \"port\": 50501,\n  \"storage_root\": \"${_PKG_STORAGE_ROOT}\"\n}\n"
+)
+install(FILES "${_PKG_WEB_CONFIG}"
+    DESTINATION .
+    RENAME web_config.json
+)
+
+# ── Admin panel ───────────────────────────────────────────────────────────────
+install(FILES "${CMAKE_SOURCE_DIR}/server/admin/index.html"
+    DESTINATION admin
+)
+
+# ── SQL schemas ───────────────────────────────────────────────────────────────
+install(FILES
+    "${CMAKE_SOURCE_DIR}/sql/mail_schema.sql"
+    "${CMAKE_SOURCE_DIR}/sql/calendar_schema.sql"
+    "${CMAKE_SOURCE_DIR}/sql/file_server_schema.sql"
+    DESTINATION sql
+)
+
+# ── Setup wizard (web-based, runs on port 50500) ──────────────────────────────
+install(PROGRAMS "${CMAKE_SOURCE_DIR}/packaging/setup.py"
+    DESTINATION .
+)
+install(FILES "${CMAKE_SOURCE_DIR}/packaging/setup.html"
+    DESTINATION .
+)
+install(FILES "${CMAKE_SOURCE_DIR}/packaging/pulse-admin.desktop"
+    DESTINATION .
+)
+
+# ── Platform-specific scripts ─────────────────────────────────────────────────
+if(WIN32)
+    install(FILES
+        "${CMAKE_SOURCE_DIR}/packaging/start.bat"
+        "${CMAKE_SOURCE_DIR}/packaging/stop.bat"
+        DESTINATION .
+    )
+else()
+    install(PROGRAMS
+        "${CMAKE_SOURCE_DIR}/packaging/start.sh"
+        "${CMAKE_SOURCE_DIR}/packaging/stop.sh"
+        DESTINATION .
+    )
+    # stdin fed to server.exe by the systemd unit ("2\n" → Start server)
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/start_input.txt"
+        DESTINATION .
+    )
+    # systemd unit lives at /opt/pulse/systemd/; postinst symlinks it to /etc/
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/pulse-server.service"
+        DESTINATION systemd
+    )
+endif()
+
+# =======================================================
+# CPack — common settings
+# =======================================================
+
+set(CPACK_PACKAGE_NAME                "pulse-server")
+set(CPACK_PACKAGE_VENDOR              "Pulse")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Pulse Corporate System — Server")
+set(CPACK_PACKAGE_VERSION_MAJOR       "1")
+set(CPACK_PACKAGE_VERSION_MINOR       "0")
+set(CPACK_PACKAGE_VERSION_PATCH       "0")
+set(CPACK_PACKAGE_VERSION
+    "${CPACK_PACKAGE_VERSION_MAJOR}.${CPACK_PACKAGE_VERSION_MINOR}.${CPACK_PACKAGE_VERSION_PATCH}")
+set(CPACK_PACKAGE_CONTACT             "admin@pulse.local")
+set(CPACK_SOURCE_GENERATOR            "")   # no source archives
+set(CPACK_STRIP_FILES                 ON)   # strip debug symbols
+
+# =======================================================
+# CPack — Linux  (DEB + TGZ)
+# =======================================================
+if(NOT WIN32)
+    set(CPACK_GENERATOR               "DEB;TGZ")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/opt/pulse")
+
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER   "Pulse Team <admin@pulse.local>")
+    set(CPACK_DEBIAN_PACKAGE_SECTION      "net")
+    set(CPACK_DEBIAN_PACKAGE_PRIORITY     "optional")
+    set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS
+        "libstdc++6 (>= 12), libssl3 | libssl1.1, libpq5, docker.io | docker-ce")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
+        "python3 (>= 3.9), python3-tk")
+    set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
+        "Pulse Corporate System Server
+ Pulse is a self-hosted corporate communication platform providing
+ HTTP + gRPC services for messaging, mail, file management, task board
+ (Kanban) and calendar. PostgreSQL is managed via Docker.
+ .
+ After installation a web-based setup wizard opens automatically at
+ http://localhost:50500 — fill in database credentials and admin account,
+ then the wizard initialises PostgreSQL and starts the server for you.")
+    set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+        "${CMAKE_SOURCE_DIR}/packaging/postinst"
+        "${CMAKE_SOURCE_DIR}/packaging/prerm"
+        "${CMAKE_SOURCE_DIR}/packaging/postrm"
+    )
+endif()
+
+# =======================================================
+# CPack — Windows  (NSIS installer + ZIP)
+# =======================================================
+if(WIN32)
+    set(CPACK_GENERATOR               "NSIS;ZIP")
+
+    # NSIS install root + subdirectory → C:\Program Files\Pulse\
+    set(CPACK_NSIS_INSTALL_ROOT       "$PROGRAMFILES64")
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY "Pulse")
+
+    set(CPACK_NSIS_PACKAGE_NAME       "Pulse Server ${CPACK_PACKAGE_VERSION}")
+    set(CPACK_NSIS_DISPLAY_NAME       "Pulse Corporate System Server")
+    set(CPACK_NSIS_CONTACT            "admin@pulse.local")
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_MODIFY_PATH        OFF)
+
+    # Start Menu shortcuts
+    set(CPACK_NSIS_CREATE_ICONS_EXTRA
+        "CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Start Pulse.lnk' \
+'$INSTDIR\\\\start.bat'
+         CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Stop Pulse.lnk'  \
+'$INSTDIR\\\\stop.bat'")
+    set(CPACK_NSIS_DELETE_ICONS_EXTRA
+        "Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Start Pulse.lnk'
+         Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Stop Pulse.lnk'")
+
+    # Post-install: create storage dirs, register Windows service, launch setup
+    set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
+        "CreateDirectory '$INSTDIR\\\\storage'
+         CreateDirectory '$INSTDIR\\\\storage\\\\General'
+         CreateDirectory '$INSTDIR\\\\storage\\\\Attachments'
+         ExecWait 'sc.exe create PulseServer \
+binPath= \\\"$INSTDIR\\\\bin\\\\server.exe\\\" \
+start= demand DisplayName= \\\"Pulse Server\\\"'
+         Exec 'pythonw.exe \\\"$INSTDIR\\\\setup.py\\\"'")
+
+    # Pre-uninstall: stop and remove the Windows service
+    set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
+        "ExecWait 'sc.exe stop   PulseServer'
+         ExecWait 'sc.exe delete PulseServer'")
+endif()
+
+include(CPack)
