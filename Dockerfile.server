@@ -1,0 +1,29 @@
+FROM ubuntu:25.10
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Runtime dependencies only (matched to the prebuilt binary)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libjsoncpp26 \
+    libstdc++6 \
+    libgcc-s1 \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/pulse
+
+# Prebuilt server binary (placed in bin/ by installer)
+COPY bin/server ./bin/server
+
+# Admin panel (served via /admin route)
+COPY admin/ ./admin/
+
+# SQL schema files (used by setup wizard during DB init)
+COPY sql/ ./sql/
+
+RUN chmod +x ./bin/server
+
+# HTTP server + 5 gRPC services
+EXPOSE 50501 50502 50503 50504 50505 50506
+
+CMD ["./bin/server"]

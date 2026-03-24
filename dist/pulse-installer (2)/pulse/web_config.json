@@ -1,0 +1,4 @@
+{
+  "port": 50501,
+  "storage_root": "/opt/pulse/storage"
+}

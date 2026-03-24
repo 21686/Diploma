@@ -27,6 +27,15 @@ SETUP_DONE_FILE      = INSTALL_DIR / ".setup_done"
 SERVER_LOG_FILE      = INSTALL_DIR / "server.log"
 POSTGRES_CONTAINER   = "pulse_postgres"
 POSTGRES_WAIT_SECS   = 8
+SERVER_CONTAINER     = "pulse_server"
+SERVER_IMAGE         = "pulse-server:latest"
+BACKUP_CONFIG_FILE   = INSTALL_DIR / "backup_config.json"
+BACKUP_DEFAULT_DIR   = INSTALL_DIR / "backups"
+
+# Real (non-root) user who launched the installer — used for desktop shortcuts
+_sudo_user = os.environ.get("SUDO_USER", "")
+REAL_USER  = _sudo_user if _sudo_user and _sudo_user != "root" else (os.environ.get("USER", "") or "")
+REAL_HOME  = Path(f"/home/{REAL_USER}") if REAL_USER and REAL_USER != "root" else Path.home()
 
 # ── Global state ──────────────────────────────────────────────────────────────
 
@@ -36,6 +45,7 @@ _sse_queues_lock = threading.Lock()
 # Phase tracks install progress so polling can recover from missed SSE events
 # Values: "" | "docker_done" | "docker_error" | "db_done" | "db_error"
 _install_phase: dict = {"v": ""}
+_last_backup_at: float = 0.0
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -50,18 +60,313 @@ def _read_http_port() -> int:
     return 50501
 
 
-def _server_alive() -> bool:
-    global _server_process
-    if _server_process is not None and _server_process.poll() is None:
-        return True
-    if PID_FILE.exists():
+def _load_backup_config() -> dict:
+    try:
+        if BACKUP_CONFIG_FILE.exists():
+            return json.loads(BACKUP_CONFIG_FILE.read_text())
+    except Exception:
+        pass
+    return {
+        "enabled":     False,
+        "frequency":   "daily",
+        "time":        "02:00",
+        "day_of_week": 0,
+        "folder":      str(BACKUP_DEFAULT_DIR),
+        "keep_count":  10,
+    }
+
+
+def _save_backup_config(cfg: dict):
+    try:
+        BACKUP_CONFIG_FILE.unlink()
+    except Exception:
+        pass
+    BACKUP_CONFIG_FILE.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
+    try:
+        BACKUP_CONFIG_FILE.chmod(0o666)
+    except Exception:
+        pass
+
+
+def _cleanup_old_backups(folder: str, keep: int):
+    try:
+        p = Path(folder)
+        files = sorted(p.glob("pulse_backup_*.sql"), key=lambda f: f.stat().st_mtime)
+        for old in files[:-keep] if keep > 0 else []:
+            try:
+                old.unlink()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _run_backup() -> dict:
+    cfg = _load_backup_config()
+    db_cfg_path = INSTALL_DIR / "db_config.json"
+    try:
+        db_cfg = json.loads(db_cfg_path.read_text())
+    except Exception:
+        return {"ok": False, "error": "db_config.json не найден"}
+
+    db_user = db_cfg.get("user", "pulse")
+    db_name = db_cfg.get("dbname", "corporate_system")
+    folder  = cfg.get("folder", str(BACKUP_DEFAULT_DIR))
+
+    try:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        return {"ok": False, "error": f"Не удалось создать директорию: {e}"}
+
+    ts       = time.strftime("%Y%m%d_%H%M%S")
+    filename = f"pulse_backup_{ts}.sql"
+    filepath = Path(folder) / filename
+
+    try:
+        r = subprocess.run(
+            ["docker", "exec", POSTGRES_CONTAINER,
+             "pg_dump", "-U", db_user, "-d", db_name, "--clean"],
+            capture_output=True,
+            timeout=120,
+        )
+        if r.returncode != 0:
+            err = r.stderr.decode("utf-8", errors="replace")[:400]
+            return {"ok": False, "error": err}
+        filepath.write_bytes(r.stdout)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+    keep = int(cfg.get("keep_count", 10))
+    _cleanup_old_backups(folder, keep)
+
+    return {"ok": True, "file": str(filepath), "size": filepath.stat().st_size}
+
+
+def _backup_scheduler():
+    global _last_backup_at
+    while True:
+        time.sleep(30)
+        cfg = _load_backup_config()
+        if not cfg.get("enabled"):
+            continue
+
+        now  = time.localtime()
+        freq = cfg.get("frequency", "daily")
+        bk_time = cfg.get("time", "02:00")
         try:
-            pid = int(PID_FILE.read_text().strip())
-            os.kill(pid, 0)
-            return True
-        except (ValueError, OSError):
+            bk_hour, bk_min = map(int, bk_time.split(":"))
+        except Exception:
+            bk_hour, bk_min = 2, 0
+
+        should_run = False
+        if freq == "hourly":
+            should_run = (now.tm_min == bk_min)
+        elif freq == "daily":
+            should_run = (now.tm_hour == bk_hour and now.tm_min == bk_min)
+        elif freq == "weekly":
+            dow = int(cfg.get("day_of_week", 0))
+            should_run = (now.tm_wday == dow and now.tm_hour == bk_hour and now.tm_min == bk_min)
+
+        if not should_run:
+            continue
+        if time.time() - _last_backup_at < 50:
+            continue
+
+        _last_backup_at = time.time()
+        threading.Thread(target=_run_backup, daemon=True).start()
+
+
+def _list_backups(folder: str) -> list[dict]:
+    try:
+        p = Path(folder)
+        if not p.exists():
+            return []
+        files = sorted(p.glob("pulse_backup_*.sql"), key=lambda f: f.stat().st_mtime, reverse=True)
+        return [
+            {"name": f.name, "size": f.stat().st_size, "mtime": int(f.stat().st_mtime)}
+            for f in files
+        ]
+    except Exception:
+        return []
+
+
+def _desktop_file_content() -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Version=1.0\n"
+        "Type=Application\n"
+        "Name=Pulse — Администратор\n"
+        "GenericName=Панель администратора\n"
+        "Comment=Pulse Corporate System — панель администратора\n"
+        "Exec=xdg-open http://localhost:50501/admin\n"
+        "Icon=applications-internet\n"
+        "Terminal=false\n"
+        "Categories=Network;Office;\n"
+        "Keywords=pulse;admin;администратор;корпоративный;\n"
+        "StartupNotify=false\n"
+    )
+
+
+def _post_install_linux():
+    """Create systemd autostart service and desktop shortcut (Linux)."""
+    desktop = _desktop_file_content()
+
+    # ── Applications directory (makes app findable in system search) ───────────
+    apps_dir = REAL_HOME / ".local" / "share" / "applications"
+    try:
+        apps_dir.mkdir(parents=True, exist_ok=True)
+        app_desktop = apps_dir / "pulse-admin.desktop"
+        app_desktop.write_text(desktop)
+        app_desktop.chmod(0o644)
+        _log("Ярлык добавлен в список приложений.", "success")
+    except Exception as e:
+        _log(f"Предупреждение: не удалось создать ярлык приложения: {e}", "warning")
+
+    # ── Desktop shortcut ────────────────────────────────────────────────────────
+    desktop_dir = REAL_HOME / "Desktop"
+    if not desktop_dir.exists():
+        # XDG fallback
+        try:
+            import subprocess as _sp
+            xdg = _sp.run(
+                ["xdg-user-dir", "DESKTOP"],
+                capture_output=True, text=True, timeout=3,
+            )
+            if xdg.returncode == 0:
+                desktop_dir = Path(xdg.stdout.strip())
+        except Exception:
             pass
-    return False
+
+    if desktop_dir.exists():
+        try:
+            dst = desktop_dir / "Pulse — Администратор.desktop"
+            dst.write_text(desktop)
+            dst.chmod(0o755)
+            # Mark as trusted on GNOME (Ubuntu 22.04+)
+            try:
+                subprocess.run(
+                    ["gio", "set", str(dst), "metadata::trusted", "true"],
+                    capture_output=True, timeout=5,
+                )
+            except Exception:
+                pass
+            _log("Ярлык размещён на рабочем столе.", "success")
+        except Exception as e:
+            _log(f"Предупреждение: не удалось создать ярлык на рабочем столе: {e}", "warning")
+
+    # ── Systemd service (autostart on boot) ────────────────────────────────────
+    compose_exec = "docker compose"
+    try:
+        r = subprocess.run(["docker", "compose", "version"], capture_output=True, timeout=5)
+        if r.returncode != 0:
+            compose_exec = "docker-compose"
+    except Exception:
+        compose_exec = "docker-compose"
+
+    service = (
+        "[Unit]\n"
+        "Description=Pulse Corporate System\n"
+        "After=docker.service network-online.target\n"
+        "Requires=docker.service\n\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        "RemainAfterExit=yes\n"
+        f"WorkingDirectory={INSTALL_DIR}\n"
+        f"ExecStart=/bin/bash -c '{compose_exec} up -d'\n"
+        f"ExecStop=/bin/bash -c '{compose_exec} down'\n"
+        "StandardOutput=journal\n"
+        "StandardError=journal\n\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n"
+    )
+    service_path = Path("/etc/systemd/system/pulse.service")
+    try:
+        # Write via sudo tee if not root
+        result = subprocess.run(
+            ["sudo", "tee", str(service_path)],
+            input=service.encode(),
+            capture_output=True,
+            timeout=10,
+        )
+        if result.returncode == 0:
+            subprocess.run(["sudo", "systemctl", "daemon-reload"], capture_output=True, timeout=10)
+            subprocess.run(["sudo", "systemctl", "enable", "pulse"], capture_output=True, timeout=10)
+            _log("Служба автозапуска pulse.service создана и включена.", "success")
+        else:
+            raise RuntimeError(result.stderr.decode())
+    except Exception as e:
+        # Fallback: user-level systemd (loginctl linger required)
+        try:
+            user_systemd = REAL_HOME / ".config" / "systemd" / "user"
+            user_systemd.mkdir(parents=True, exist_ok=True)
+            (user_systemd / "pulse.service").write_text(service)
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=10)
+            subprocess.run(["systemctl", "--user", "enable", "pulse"], capture_output=True, timeout=10)
+            _log("Служба автозапуска создана (пользовательский systemd).", "success")
+        except Exception as e2:
+            _log(f"Предупреждение: автозапуск не настроен: {e2}", "warning")
+
+
+def _post_install_windows():
+    """Create desktop shortcut and Start Menu entry (Windows)."""
+    url = "http://localhost:50501/admin"
+    url_content = f"[InternetShortcut]\nURL={url}\n"
+    name = "Pulse — Администратор.url"
+
+    # ── Desktop ─────────────────────────────────────────────────────────────────
+    desktop = Path.home() / "Desktop"
+    if not desktop.exists():
+        desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    try:
+        (desktop / name).write_text(url_content, encoding="utf-8")
+        _log("Ярлык размещён на рабочем столе.", "success")
+    except Exception as e:
+        _log(f"Предупреждение: не удалось создать ярлык: {e}", "warning")
+
+    # ── Start Menu ───────────────────────────────────────────────────────────────
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        start = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        try:
+            start.mkdir(parents=True, exist_ok=True)
+            (start / name).write_text(url_content, encoding="utf-8")
+            _log("Приложение добавлено в меню Пуск.", "success")
+        except Exception as e:
+            _log(f"Предупреждение: не удалось добавить в меню Пуск: {e}", "warning")
+
+
+def _task_post_install():
+    """Called automatically after successful setup."""
+    _log("Настройка завершена. Создаём ярлыки и службу автозапуска...", "info")
+    system = platform.system()
+    if system == "Linux":
+        _post_install_linux()
+    elif system == "Windows":
+        _post_install_windows()
+    _broadcast({"type": "INSTALL_COMPLETE", "admin_url": "http://localhost:50501/admin"})
+
+
+def _server_alive() -> bool:
+    try:
+        r = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", SERVER_CONTAINER],
+            capture_output=True, text=True, timeout=5,
+        )
+        return r.returncode == 0 and r.stdout.strip() == "true"
+    except Exception:
+        return False
+
+
+def _compose_cmd() -> list | None:
+    """Return the docker compose command prefix available on this system."""
+    for cmd in [["docker", "compose", "version"], ["docker-compose", "--version"]]:
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=5)
+            if r.returncode == 0:
+                return cmd[:2]
+        except Exception:
+            continue
+    return None
 
 
 def _broadcast(event: dict):
@@ -175,6 +480,45 @@ def _task_docker_start():
     _log("✓ PostgreSQL готов к работе.", "success")
     _install_phase["v"] = "docker_done"
     _broadcast({"type": "DOCKER_DONE"})
+
+
+def _task_build_server_image() -> bool:
+    _log("Сборка Docker-образа сервера...", "info")
+    # Dockerfile.server lives in INSTALL_DIR (copied there by the installer)
+    dockerfile = INSTALL_DIR / "Dockerfile.server"
+    if not dockerfile.exists():
+        # Fallback: project root (dev environment)
+        dockerfile = INSTALL_DIR.parent / "Dockerfile.server"
+    if not dockerfile.exists():
+        _log(f"Dockerfile.server не найден в {INSTALL_DIR}", "error")
+        return False
+
+    cmd = [
+        "docker", "build",
+        "-f", str(dockerfile),
+        "-t", SERVER_IMAGE,
+        str(INSTALL_DIR),
+    ]
+    _log(f"Выполняю: {' '.join(cmd)}", "info")
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    for line in proc.stdout:
+        line = line.rstrip()
+        if line:
+            _log(line, "info")
+    proc.wait()
+
+    if proc.returncode != 0:
+        _log(f"Ошибка сборки образа (код {proc.returncode})", "error")
+        return False
+
+    _log("✓ Образ pulse-server:latest собран.", "success")
+    return True
 
 
 def _task_db_init(db: dict):
@@ -300,9 +644,40 @@ def _task_db_init(db: dict):
 
     # Step 6 — mark setup as done
     SETUP_DONE_FILE.touch()
-    _log("Установка завершена успешно!", "success")
+    _log("База данных инициализирована.", "success")
     _install_phase["v"] = "db_done"
     _broadcast({"type": "DB_DONE"})
+
+    # Step 7 — auto-start server container
+    _log("Запуск сервера в Docker...", "info")
+    dc_file = INSTALL_DIR / "docker-compose.yml"
+    cc = _compose_cmd()
+    if cc and dc_file.exists():
+        # Build image if needed
+        ri = subprocess.run(
+            ["docker", "image", "inspect", SERVER_IMAGE],
+            capture_output=True,
+        )
+        if ri.returncode != 0:
+            _task_build_server_image()
+        proc = subprocess.Popen(
+            cc + ["-f", str(dc_file), "up", "-d", "server"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=str(INSTALL_DIR),
+        )
+        for line in proc.stdout:
+            line = line.rstrip()
+            if line:
+                _log(line, "info")
+        proc.wait()
+        if proc.returncode == 0:
+            _log("✓ Сервер запущен.", "success")
+        else:
+            _log("Предупреждение: сервер не запустился автоматически.", "warning")
+
+    # Step 8 — post-install (shortcuts, autostart service)
+    _task_post_install()
+    _log("Установка полностью завершена!", "success")
 
 
 # ── Request handler ───────────────────────────────────────────────────────────
@@ -380,6 +755,16 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
             _send_json(self, {"lines": lines})
+            return
+
+        if path == "/api/backup/config":
+            _send_json(self, _load_backup_config())
+            return
+
+        if path == "/api/backup/list":
+            cfg = _load_backup_config()
+            folder = cfg.get("folder", str(BACKUP_DEFAULT_DIR))
+            _send_json(self, {"backups": _list_backups(folder)})
             return
 
         if path == "/api/events":
@@ -522,6 +907,18 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             db_pass = db.get("password", "")
             db_name = db.get("dbname", "corporate_system")
             db_port = db.get("port", 5432)
+            http_port = int(options.get("port", 50501))
+
+            # db_config.json for the server container uses pulse_postgres
+            # (Docker internal network hostname), not localhost.
+            _write("db_config.json", {
+                "host":     POSTGRES_CONTAINER,
+                "port":     5432,
+                "dbname":   db_name,
+                "user":     db_user,
+                "password": db_pass,
+            })
+
             compose = (
                 "version: '3.8'\nservices:\n"
                 "  postgres:\n    image: postgres:15-alpine\n"
@@ -531,11 +928,31 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 f"      POSTGRES_USER: {db_user}\n"
                 f"      POSTGRES_DB: {db_name}\n"
                 f"    ports:\n      - \"{db_port}:5432\"\n"
-                "    volumes:\n      - pgdata:/var/lib/postgresql/data\n"
+                "    volumes:\n      - ./pgdata:/var/lib/postgresql/data\n"
+                "    networks:\n      - pulse-network\n"
                 "    restart: unless-stopped\n    healthcheck:\n"
                 f"      test: [\"CMD-SHELL\", \"pg_isready -U {db_user}\"]\n"
                 "      interval: 5s\n      timeout: 5s\n      retries: 10\n"
-                "volumes:\n  pgdata:\n"
+                f"  server:\n    image: {SERVER_IMAGE}\n"
+                f"    container_name: {SERVER_CONTAINER}\n"
+                f"    ports:\n"
+                f"      - \"{http_port}:50501\"\n"
+                "      - \"50502:50502\"\n"
+                "      - \"50503:50503\"\n"
+                "      - \"50504:50504\"\n"
+                "      - \"50505:50505\"\n"
+                "      - \"50506:50506\"\n"
+                "    volumes:\n"
+                "      - ./db_config.json:/opt/pulse/db_config.json:ro\n"
+                "      - ./web_config.json:/opt/pulse/web_config.json:ro\n"
+                "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
+                "      - ./storage:/opt/pulse/storage\n"
+                "    depends_on:\n"
+                "      postgres:\n"
+                "        condition: service_healthy\n"
+                "    networks:\n      - pulse-network\n"
+                "    restart: unless-stopped\n"
+                "networks:\n  pulse-network:\n    driver: bridge\n"
             )
             dc = INSTALL_DIR / "docker-compose.yml"
             try:
@@ -554,6 +971,13 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+            _send_json(self, {"ok": True})
+            return
+
+        if path == "/api/server/build":
+            def _do_build():
+                _task_build_server_image()
+            threading.Thread(target=_do_build, daemon=True).start()
             _send_json(self, {"ok": True})
             return
 
@@ -576,94 +1000,88 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/server/start":
-            if not BINARY_PATH.exists():
-                _send_json(self, {"ok": False, "error": f"Бинарник не найден: {BINARY_PATH}"})
-                return
-            try:
-                log_fd = open(str(SERVER_LOG_FILE), "a")
+            def _do_start():
+                dc_file = INSTALL_DIR / "docker-compose.yml"
+                if not dc_file.exists():
+                    _log("docker-compose.yml не найден. Сначала сохраните конфигурацию.", "error")
+                    return
+                # Build image if not yet built
+                r = subprocess.run(
+                    ["docker", "image", "inspect", SERVER_IMAGE],
+                    capture_output=True,
+                )
+                if r.returncode != 0:
+                    if not _task_build_server_image():
+                        return
+                cc = _compose_cmd()
+                if cc is None:
+                    _log("Docker Compose не найден.", "error")
+                    return
+                cmd = cc + ["-f", str(dc_file), "up", "-d", "server"]
+                _log(f"Запуск сервера: {' '.join(cmd)}", "info")
                 proc = subprocess.Popen(
-                    [str(BINARY_PATH)],
-                    stdin=subprocess.PIPE,
-                    stdout=log_fd,
-                    stderr=log_fd,
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                     cwd=str(INSTALL_DIR),
                 )
-                proc.stdin.write(b"2\n")
-                proc.stdin.flush()
-                # Do NOT close stdin — server loops on cin and spin-locks if EOF
-                _server_process = proc
-                PID_FILE.write_text(str(proc.pid))
-                _send_json(self, {"ok": True, "pid": proc.pid})
-            except Exception as e:
-                _send_json(self, {"ok": False, "error": str(e)})
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if line:
+                        _log(line, "info")
+                proc.wait()
+                if proc.returncode == 0:
+                    _log("✓ Сервер запущен в Docker.", "success")
+                else:
+                    _log(f"Ошибка запуска сервера (код {proc.returncode})", "error")
+            threading.Thread(target=_do_start, daemon=True).start()
+            _send_json(self, {"ok": True})
             return
 
         if path == "/api/server/stop":
-            stopped = False
-            if _server_process is not None and _server_process.poll() is None:
-                try:
-                    _server_process.terminate()
-                    stopped = True
-                except Exception:
-                    pass
-            if PID_FILE.exists():
-                try:
-                    pid = int(PID_FILE.read_text().strip())
-                    os.kill(pid, signal.SIGTERM)
-                    stopped = True
-                except Exception:
-                    pass
-                try:
-                    PID_FILE.unlink()
-                except Exception:
-                    pass
-            _server_process = None
-            _send_json(self, {"ok": True, "stopped": stopped})
+            def _do_stop():
+                dc_file = INSTALL_DIR / "docker-compose.yml"
+                cc = _compose_cmd()
+                if cc and dc_file.exists():
+                    subprocess.run(
+                        cc + ["-f", str(dc_file), "stop", "server"],
+                        capture_output=True, cwd=str(INSTALL_DIR),
+                    )
+            threading.Thread(target=_do_stop, daemon=True).start()
+            _send_json(self, {"ok": True, "stopped": True})
             return
 
         if path == "/api/server/restart":
-            if not BINARY_PATH.exists():
-                _send_json(self, {"ok": False, "error": f"Бинарник не найден: {BINARY_PATH}"})
-                return
             _send_json(self, {"ok": True})
 
             def _do_restart():
-                global _server_process
-                if _server_process is not None and _server_process.poll() is None:
-                    try:
-                        _server_process.terminate()
-                        _server_process.wait(timeout=5)
-                    except Exception:
-                        pass
-                if PID_FILE.exists():
-                    try:
-                        os.kill(int(PID_FILE.read_text().strip()), signal.SIGTERM)
-                    except Exception:
-                        pass
-                    try:
-                        PID_FILE.unlink()
-                    except Exception:
-                        pass
-                _server_process = None
-                time.sleep(1)
-                try:
-                    log_fd = open(str(SERVER_LOG_FILE), "a")
-                    proc = subprocess.Popen(
-                        [str(BINARY_PATH)],
-                        stdin=subprocess.PIPE,
-                        stdout=log_fd,
-                        stderr=log_fd,
-                        cwd=str(INSTALL_DIR),
-                    )
-                    proc.stdin.write(b"2\n")
-                    proc.stdin.flush()
-                    # Do NOT close stdin — server spin-locks on EOF
-                    _server_process = proc
-                    PID_FILE.write_text(str(proc.pid))
-                except Exception:
-                    pass
+                dc_file = INSTALL_DIR / "docker-compose.yml"
+                cc = _compose_cmd()
+                if cc is None or not dc_file.exists():
+                    return
+                subprocess.run(
+                    cc + ["-f", str(dc_file), "restart", "server"],
+                    capture_output=True, cwd=str(INSTALL_DIR),
+                )
 
             threading.Thread(target=_do_restart, daemon=True).start()
+            return
+
+        if path == "/api/backup/config":
+            body = _read_body(self)
+            cfg  = _load_backup_config()
+            cfg.update({k: body[k] for k in body if k in
+                        ("enabled", "frequency", "time", "day_of_week", "folder", "keep_count")})
+            _save_backup_config(cfg)
+            _send_json(self, {"ok": True})
+            return
+
+        if path == "/api/backup/run":
+            def _do_bk():
+                global _last_backup_at
+                _last_backup_at = time.time()
+                res = _run_backup()
+                _log(f"Резервная копия: {res}", "success" if res.get("ok") else "error")
+            threading.Thread(target=_do_bk, daemon=True).start()
+            _send_json(self, {"ok": True})
             return
 
         self.send_response(404)
@@ -680,11 +1098,9 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
-    if not BINARY_PATH.exists():
-        print(f"[Pulse Setup] ВНИМАНИЕ: серверный бинарник не найден: {BINARY_PATH}")
-        print("[Pulse Setup] Убедитесь, что bin/server существует перед инициализацией БД.")
+    threading.Thread(target=_backup_scheduler, daemon=True).start()
 
-    server = ThreadingHTTPServer(("127.0.0.1", SETUP_PORT), SetupHandler)
+    server = ThreadingHTTPServer(("0.0.0.0", SETUP_PORT), SetupHandler)
     url = f"http://localhost:{SETUP_PORT}"
     print(f"[Pulse Setup] Панель настройки запущена: {url}")
     print(f"[Pulse Setup] Директория установки: {INSTALL_DIR}")

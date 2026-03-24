@@ -383,6 +383,50 @@
   }
   .nav-active { background: var(--accent-glow) !important; color: #7dd3fc !important; }
 
+  /* ── Backup panel ── */
+  .backup-panel { flex: 1; display: none; flex-direction: column; overflow-y: auto; padding: 24px; gap: 20px; }
+  .backup-panel.active { display: flex; }
+  .backup-form-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px 24px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .backup-form-card h3 { font-size: .9rem; color: var(--text-muted); margin-bottom: 4px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-field { display: flex; flex-direction: column; gap: 6px; }
+  .form-field label { font-size: .78rem; color: var(--text-muted); }
+  .form-field input, .form-field select {
+    padding: 9px 12px;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: .875rem;
+    outline: none;
+    font-family: inherit;
+  }
+  .form-field input:focus, .form-field select:focus { border-color: var(--accent); }
+  .form-field input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .form-field-full { grid-column: 1 / -1; }
+  .backup-list-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .backup-list-card .log-header { display: flex; align-items: center; justify-content: space-between; }
+  .backup-row {
+    display: grid; grid-template-columns: 1fr auto auto;
+    gap: 16px; align-items: center;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    font-size: .875rem;
+  }
+  .backup-row:first-child { border-top: none; }
+  .backup-name { font-family: monospace; font-size: .8rem; }
+  .backup-size { color: var(--text-muted); font-size: .78rem; white-space: nowrap; }
+  .backup-date { color: var(--text-muted); font-size: .78rem; white-space: nowrap; }
+  .backup-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: .875rem; }
+  .toggle-row { display: flex; align-items: center; gap: 10px; font-size: .875rem; }
+
   /* ── Toast ── */
   .toast {
     position: fixed;
@@ -475,6 +519,14 @@
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
           Настройки
+        </div>
+        <div class="user-nav-item" id="nav-backup" onclick="switchView('backup')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+          </svg>
+          Резервные копии
         </div>
       </div>
       <!-- File tree (shown in files view) -->
@@ -620,6 +672,94 @@
           "Применить" сохраняет конфиг на сервере — клиенты получат новый адрес при следующей загрузке страницы.<br>
           "Скачать .env.local" — создаёт файл для Vite-разработки. Поместите его в папку <code style="font-size:.8rem">client/</code>.
         </div>
+      </div>
+
+      <!-- Backup panel -->
+      <div class="backup-panel" id="backup-panel">
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <div>
+            <h2 style="font-size:1.1rem;margin-bottom:4px">Резервные копии базы данных</h2>
+            <p style="color:var(--text-muted);font-size:.85rem">Автоматическое и ручное резервное копирование PostgreSQL</p>
+          </div>
+          <button class="btn btn-accent" onclick="runBackupNow()" id="btn-backup-now">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:middle">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>Создать копию сейчас
+          </button>
+        </div>
+
+        <!-- Schedule settings -->
+        <div class="backup-form-card">
+          <h3>Расписание автоматического резервного копирования</h3>
+          <div class="toggle-row">
+            <input type="checkbox" id="bk-enabled" onchange="onBkEnabledChange()" />
+            <label for="bk-enabled" style="cursor:pointer;font-size:.875rem">Включить автоматическое резервное копирование</label>
+          </div>
+          <div id="bk-schedule-fields" style="display:none;flex-direction:column;gap:16px">
+            <div class="form-row">
+              <div class="form-field">
+                <label>Частота</label>
+                <select id="bk-frequency" onchange="onBkFreqChange()">
+                  <option value="hourly">Каждый час</option>
+                  <option value="daily" selected>Каждый день</option>
+                  <option value="weekly">Каждую неделю</option>
+                </select>
+              </div>
+              <div class="form-field" id="bk-time-field">
+                <label>Время запуска</label>
+                <input type="time" id="bk-time" value="02:00" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field" id="bk-dow-field" style="display:none">
+                <label>День недели</label>
+                <select id="bk-day-of-week">
+                  <option value="0">Понедельник</option>
+                  <option value="1">Вторник</option>
+                  <option value="2">Среда</option>
+                  <option value="3">Четверг</option>
+                  <option value="4">Пятница</option>
+                  <option value="5">Суббота</option>
+                  <option value="6">Воскресенье</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Хранить последних копий</label>
+                <input type="number" id="bk-keep" min="1" max="100" value="10" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backup folder -->
+        <div class="backup-form-card">
+          <h3>Расположение резервных копий</h3>
+          <div class="form-row">
+            <div class="form-field form-field-full">
+              <label>Директория для сохранения</label>
+              <input type="text" id="bk-folder" placeholder="/opt/pulse/backups или D:\Backups\Pulse" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
+            <button class="btn btn-outline" onclick="loadBackupConfig()">Сбросить</button>
+            <button class="btn btn-success" onclick="saveBackupConfig()">Сохранить настройки</button>
+          </div>
+        </div>
+
+        <!-- Existing backups -->
+        <div class="backup-list-card">
+          <div class="log-header">
+            <span>Существующие резервные копии</span>
+            <button class="btn btn-outline" onclick="loadBackupList()" style="padding:4px 10px;font-size:.75rem">Обновить</button>
+          </div>
+          <div id="backup-list-body">
+            <div class="backup-empty">Загрузка...</div>
+          </div>
+        </div>
+
       </div>
 
     </div>
@@ -1062,11 +1202,13 @@ function switchView(view) {
   const serverPanel   = document.getElementById('server-panel');
   const logsPanel     = document.getElementById('logs-panel');
   const settingsPanel = document.getElementById('settings-panel');
+  const backupPanel   = document.getElementById('backup-panel');
   const folderTree    = document.getElementById('folder-tree');
   const navFiles      = document.getElementById('nav-files');
   const navServer     = document.getElementById('nav-server');
   const navLogs       = document.getElementById('nav-logs');
   const navSettings   = document.getElementById('nav-settings');
+  const navBackup     = document.getElementById('nav-backup');
 
   // Reset all
   filesPanel.style.display = 'none';
@@ -1074,10 +1216,12 @@ function switchView(view) {
   serverPanel.classList.remove('active');
   logsPanel.classList.remove('active');
   settingsPanel.classList.remove('active');
+  backupPanel.classList.remove('active');
   navFiles.classList.remove('nav-active');
   navServer.classList.remove('nav-active');
   navLogs.classList.remove('nav-active');
   navSettings.classList.remove('nav-active');
+  navBackup.classList.remove('nav-active');
   stopSrvPoll();
   stopLogsPoll();
 
@@ -1093,6 +1237,11 @@ function switchView(view) {
     settingsPanel.classList.add('active');
     navSettings.classList.add('nav-active');
     loadCfgSettings();
+  } else if (view === 'backup') {
+    backupPanel.classList.add('active');
+    navBackup.classList.add('nav-active');
+    loadBackupConfig();
+    loadBackupList();
   } else {
     filesPanel.style.display = '';
     folderTree.style.display = '';
@@ -1272,6 +1421,100 @@ function downloadEnvLocal() {
   a.download = '.env.local';
   a.click();
   showToast('Файл .env.local скачан', 'ok');
+}
+
+// ── Backup management ─────────────────────────────────────────────────────────
+// Backup API runs on setup.py (port 50500) — same host, different port
+const SETUP_API = `${window.location.protocol}//${window.location.hostname}:50500`;
+
+async function loadBackupConfig() {
+  try {
+    const r = await fetch(`${SETUP_API}/api/backup/config`);
+    if (!r.ok) return;
+    const cfg = await r.json();
+    document.getElementById('bk-enabled').checked        = !!cfg.enabled;
+    document.getElementById('bk-frequency').value        = cfg.frequency || 'daily';
+    document.getElementById('bk-time').value             = cfg.time || '02:00';
+    document.getElementById('bk-day-of-week').value      = String(cfg.day_of_week ?? 0);
+    document.getElementById('bk-keep').value             = cfg.keep_count ?? 10;
+    document.getElementById('bk-folder').value           = cfg.folder || '';
+    onBkEnabledChange();
+    onBkFreqChange();
+  } catch {
+    showToast('Мастер настройки недоступен (порт 50500)', 'error');
+  }
+}
+
+async function saveBackupConfig() {
+  const cfg = {
+    enabled:     document.getElementById('bk-enabled').checked,
+    frequency:   document.getElementById('bk-frequency').value,
+    time:        document.getElementById('bk-time').value,
+    day_of_week: parseInt(document.getElementById('bk-day-of-week').value),
+    keep_count:  parseInt(document.getElementById('bk-keep').value) || 10,
+    folder:      document.getElementById('bk-folder').value.trim(),
+  };
+  try {
+    const r = await fetch(`${SETUP_API}/api/backup/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    });
+    const d = await r.json();
+    showToast(d.ok ? 'Настройки резервного копирования сохранены' : ('Ошибка: ' + d.error), d.ok ? 'ok' : 'error');
+  } catch {
+    showToast('Мастер настройки недоступен (порт 50500)', 'error');
+  }
+}
+
+async function runBackupNow() {
+  const btn = document.getElementById('btn-backup-now');
+  btn.disabled = true;
+  btn.textContent = 'Создаём копию...';
+  try {
+    const r = await fetch(`${SETUP_API}/api/backup/run`, { method: 'POST' });
+    const d = await r.json();
+    showToast(d.ok ? 'Резервная копия запущена' : ('Ошибка: ' + d.error), d.ok ? 'ok' : 'error');
+    if (d.ok) setTimeout(loadBackupList, 3000);
+  } catch {
+    showToast('Мастер настройки недоступен (порт 50500)', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:middle"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Создать копию сейчас`;
+  }
+}
+
+async function loadBackupList() {
+  const body = document.getElementById('backup-list-body');
+  try {
+    const r = await fetch(`${SETUP_API}/api/backup/list`);
+    if (!r.ok) { body.innerHTML = '<div class="backup-empty">Ошибка загрузки списка</div>'; return; }
+    const d = await r.json();
+    const list = d.backups || [];
+    if (!list.length) {
+      body.innerHTML = '<div class="backup-empty">Резервных копий пока нет</div>';
+      return;
+    }
+    body.innerHTML = list.map(b => `
+      <div class="backup-row">
+        <div class="backup-name">${esc(b.name)}</div>
+        <div class="backup-size">${formatSize(b.size)}</div>
+        <div class="backup-date">${new Date(b.mtime * 1000).toLocaleString('ru-RU')}</div>
+      </div>`).join('');
+  } catch {
+    body.innerHTML = '<div class="backup-empty">Мастер настройки недоступен (порт 50500)</div>';
+  }
+}
+
+function onBkEnabledChange() {
+  const enabled = document.getElementById('bk-enabled').checked;
+  document.getElementById('bk-schedule-fields').style.display = enabled ? 'flex' : 'none';
+}
+
+function onBkFreqChange() {
+  const freq = document.getElementById('bk-frequency').value;
+  document.getElementById('bk-dow-field').style.display   = freq === 'weekly' ? '' : 'none';
+  document.getElementById('bk-time-field').style.display  = freq === 'hourly' ? 'none' : '';
 }
 
 // ── Client app navigation ──────────────────────────────────────────────────────

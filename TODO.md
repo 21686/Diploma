@@ -1,33 +1,24 @@
 # TODO — Pulse Corporate System
 
-## Критические баги
+## Docker-контейнеризация и кросс-платформенный установщик
 
-- [ ] **SPA routing** — C++ сервер возвращает 404 на любой Vue-маршрут (`/main`, `/messenger` и т.д.). Нужен catch-all в `web_server.cpp`, который отдаёт `public/index.html` для неизвестных GET-маршрутов
-- [ ] **Messenger stub ID** — все сообщения записываются с hardcoded ID `12345` (`messenger_service.cpp:12-13`). Заменить на реальный `INSERT ... RETURNING message_id`
-- [ ] **Admin panel ссылки** — `/#/messenger`, `/#/mail` и т.д. ведут на порт 50501 (C++ сервер) вместо клиентского приложения. Исправить href в `server/admin/index.html`
-- [ ] **Crash при перезапуске сервера** — `terminate called without an active exception` при shutdown gRPC threads через setup.py. Исправить деструктор/join в `server_on_off`
-- [ ] **Новые endpoints не в бинарнике** — `/api/v1/client-config` и `/api/v1/admin/client-config` добавлены в код, но бинарник `/opt/pulse/bin/server` не пересобран
+- [ ] **DOCKER-01: Dockerfile.server** — создать лёгкий runtime-образ на базе ubuntu:25.10 с готовым бинарником (не пересборка из исходников). Файл: `Dockerfile.server`
+- [ ] **DOCKER-02: docker-compose (сервер)** — добавить сервис `server` в генерируемый `docker-compose.yml` (рядом с postgres), с маппингом портов 50501–50506 и монтированием конфигов и хранилища
+- [ ] **SETUP-01: setup.py — запуск сервера в Docker** — заменить прямой запуск бинарника на `docker compose up -d server`; сборку образа запускать автоматически если его нет; `db_config.json` host = `pulse_postgres`
+- [ ] **SETUP-02: setup.py — остановка и перезапуск через Docker** — `docker compose stop server` / `docker compose restart server` вместо SIGTERM по PID
+- [ ] **INSTALL-01: Linux-установщик** — `installer/install_linux.sh`: проверяет/устанавливает Docker (apt), запускает setup.py, открывает браузер
+- [ ] **INSTALL-02: Windows-установщик** — `installer/install_windows.ps1`: проверяет Docker Desktop, запускает setup.py, открывает браузер
+
+## Критические баги (из предыдущих итераций)
+
+- [ ] **Crash при перезапуске сервера** — `terminate called without an active exception` при shutdown gRPC threads через setup.py. В Docker этот сценарий обходится рестартом контейнера, но root cause не устранён
+- [ ] **Ярлык на рабочем столе** — `gio set metadata::trusted` не работает на Ubuntu 22.04+. Найти альтернативный способ пометить `.desktop` как доверенный автоматически
+- [ ] **Кнопка «Повторить» при ошибке Docker** — в `setup.html` есть кнопка retry, но повторный запуск снова падает на конфликте контейнера (конфликт имён)
 
 ## Функционал (неполная реализация)
 
 - [ ] **Внешняя почта** — `external_mail_stub.cpp` только логирует намерение. Реализовать SMTP через libcurl или vmime
-- [ ] **Telemost** — только UI-заглушка, нет WebRTC/video бэкенда и gRPC сервиса. Реализовать
-- [ ] **Логи в admin panel** — endpoint `/api/v1/admin/logs` ищет `server.log` рядом с бинарником (`/proc/self/exe/../server.log`). При запуске через setup.py путь не совпадает с реальным расположением лога
-- [ ] **Создание администратора при установке** — `setup.py` не добавляет запись в таблицу `Admins` после инициализации БД. Добавить INSERT в `_task_db_init()`
-- [ ] **Docker конфликт контейнера** — `--remove-orphans` не помогает при конфликте имён. Добавить `docker rm -f pulse_postgres` перед `docker compose up` в `_task_docker_start()`
-
-## UX / Интерфейс
-
-- [ ] **MainView.vue emoji** — иконка профиля `👤` (строка 11) нарушает стиль. Заменить на SVG
-- [ ] **Кнопка "Повторить" при ошибке Docker** — в `setup.html` есть кнопка retry, но логика не доводит до конца (повторный запуск снова падает на конфликте контейнера)
-- [ ] **Ярлык на рабочем столе** — `gio set metadata::trusted` не поддерживается на Ubuntu 22.04+. Найти альтернативный способ пометить `.desktop` как доверенный автоматически
-- [ ] **Кнопка "Перезагрузить" сервер** — вызывает crash (см. выше). До исправления crash можно сделать stop + start вместо restart
-
-## Установщик / Деплой
-
-- [ ] **postinst** — после `db init` не создаётся запись в `Admins`. Добавить SQL INSERT для первого администратора на основе данных из `install_config.json`
-- [ ] **start.sh** — проверить что корректно запускает сервер и setup.py вместе, не создаёт дублирующихся процессов
-- [ ] **Финальная сборка .deb** — пересобрать пакет после всех исправлений и протестировать полный цикл: `dpkg -i` → wizard → запуск
+- [ ] **Telemost** — только UI-заглушка, нет WebRTC/video бэкенда и gRPC сервиса
 
 ## Документация
 
@@ -37,13 +28,11 @@
 
 ---
 
-## Порядок выполнения (рекомендуемый)
+## Завершённые задачи (контейнеризация)
 
-1. Пересборка бинарника → тест логина клиента
-2. SPA catch-all → рабочая навигация по всем разделам
-3. Создание админа при установке → полный цикл installer без ручного SQL
-4. Docker конфликт → стабильная повторная установка
-5. Messenger stub → рабочий мессенджер
-6. Логи в admin panel → видны логи через браузер
-7. Crash при перезапуске → стабильная кнопка "Перезагрузить"
-8. Финальная сборка .deb
+- [x] **DOCKER-01** — `Dockerfile.server` создан
+- [x] **DOCKER-02** — сервис `server` добавлен в compose
+- [x] **SETUP-01** — setup.py запускает сервер через Docker
+- [x] **SETUP-02** — stop/restart через Docker
+- [x] **INSTALL-01** — `install_linux.sh` создан
+- [x] **INSTALL-02** — `install_windows.ps1` создан

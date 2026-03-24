@@ -132,6 +132,67 @@ cmake --build build -j$(nproc)
 
 ---
 
+---
+
+## 13. Docker-контейнеризация сервера
+
+**Задача:** запустить C++-сервер в Docker-контейнере, чтобы обеспечить изоляцию зависимостей и одинаковое поведение на Linux и Windows.
+
+**Решение:**
+
+### `Dockerfile.server`
+- Создан лёгкий runtime-образ (`ubuntu:25.10`) — без пересборки из исходников.
+- Устанавливаются только runtime-зависимости: `libjsoncpp26`, `libstdc++6`, `libgcc-s1`.
+- Готовый бинарник копируется из `installer/server`.
+- Экспортируются порты 50501–50506 (HTTP + 5 gRPC-сервисов).
+- Рабочая директория `/opt/pulse`; конфиги монтируются извне.
+
+### Обновление `docker-compose.yml` (генерируется `setup.py`)
+- Добавлен сервис `server` (image: `pulse-server:latest`) рядом с `postgres`.
+- Порты 50501–50506 проброшены на хост.
+- Конфиги монтируются как read-only: `db_config.json`, `web_config.json`, `grpc_config.json`.
+- Хранилище файлов монтируется как `./storage:/opt/pulse/storage`.
+- Оба сервиса в общей сети `pulse-network`.
+- `server` зависит от `postgres` (condition: `service_healthy`).
+
+### Обновление `setup.py`
+- `db_config.json`: `host` всегда `pulse_postgres` (имя контейнера внутри Docker-сети).
+- `_server_alive()`: проверяет статус контейнера через `docker inspect`.
+- `_task_build_server_image()`: собирает образ `pulse-server:latest` перед первым запуском.
+- `/api/server/start`: `docker compose up -d server` (с автоматической сборкой образа).
+- `/api/server/stop`: `docker compose stop server`.
+- `/api/server/restart`: `docker compose restart server`.
+- `/api/server/build`: новый endpoint для ручной пересборки образа.
+- Добавлен `_compose_cmd()` — определяет `docker compose` или `docker-compose`.
+
+---
+
+## 14. Кросс-платформенный установщик
+
+**Задача:** пользователь запускает один файл-установщик, все зависимости устанавливаются автоматически, затем открывается браузер с мастером настройки.
+
+### Linux: `installer/install_linux.sh`
+
+Последовательность:
+1. Проверяет root-права (требует `sudo`).
+2. Устанавливает Python 3 через `apt`, если отсутствует.
+3. Устанавливает Docker CE через официальный репозиторий Docker, если отсутствует; включает daemon через `systemctl`.
+4. Добавляет реального пользователя (из `$SUDO_USER`) в группу `docker`.
+5. Запускает `packaging/setup.py` от имени реального пользователя (не root).
+6. Ждёт готовности мастера (опрашивает `/api/status` до 15 с).
+7. Открывает браузер через `xdg-open`.
+
+### Windows: `installer/install_windows.ps1`
+
+Последовательность:
+1. Проверяет Python 3 (`python`/`python3`/`py`); если нет — открывает python.org и ждёт.
+2. Проверяет `docker version`; если Docker Desktop не запущен — открывает docker.com и ждёт.
+3. Запускает `packaging/setup.py` в минимизированном окне.
+4. Ждёт готовности мастера (опрашивает `/api/status` до 15 с).
+5. Открывает браузер (`Start-Process`).
+
+---
+
 ## Итоговое состояние TODO
 
 | Задача | Статус |
@@ -142,11 +203,14 @@ cmake --build build -j$(nproc)
 | Messenger stub ID | ✅ Выполнено (web_core использует RETURNING) |
 | Admin panel ссылки + openClientLink() | ✅ Выполнено |
 | Блок "Пользователь" в admin удалён | ✅ Выполнено |
-| Crash при перезапуске | ⚠️ Не исправлен (требует рефакторинга gRPC shutdown) |
+| Crash при перезапуске | ⚠️ В Docker решается рестартом контейнера; root cause в gRPC shutdown не устранён |
 | Внешняя почта (SMTP) | ⏳ Заглушка (вне scope диплома) |
 | Telemost (WebRTC) | ⏳ Заглушка (вне scope диплома) |
 | Логи в admin panel | ✅ Вкладка добавлена |
-| Создание админа при установке | ✅ Уже было в setup.py |
-| Docker конфликт контейнера | ✅ Уже было в setup.py |
+| Создание админа при установке | ✅ setup.py |
+| Docker конфликт контейнера | ✅ setup.py |
 | MainView.vue emoji | ✅ Заменён на SVG |
 | Ярлык на рабочем столе | ⚠️ gio set не работает на Ubuntu 22.04+ |
+| **Docker-контейнеризация сервера** | ✅ Dockerfile.server + обновлённый compose |
+| **Linux-установщик** | ✅ installer/install_linux.sh |
+| **Windows-установщик** | ✅ installer/install_windows.ps1 |
