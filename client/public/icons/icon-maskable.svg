@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Maskable: весь фон залит цветом, контент в безопасной зоне (центральные 80%) -->
+  <rect width="512" height="512" fill="#0284c7"/>
+  <!-- Безопасная зона: от 51px до 461px (80% от 512) -->
+  <polyline
+    points="82,256 162,256 202,115 242,397 256,198 282,314 322,256 430,256"
+    fill="none"
+    stroke="white"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

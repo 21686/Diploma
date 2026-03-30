@@ -31,6 +31,9 @@ SERVER_CONTAINER     = "pulse_server"
 SERVER_IMAGE         = "pulse-server:latest"
 BACKUP_CONFIG_FILE   = INSTALL_DIR / "backup_config.json"
 BACKUP_DEFAULT_DIR   = INSTALL_DIR / "backups"
+NGINX_CONTAINER      = "pulse_nginx"
+NGINX_CONFIG_FILE    = INSTALL_DIR / "nginx_config.json"
+CERTS_DIR            = INSTALL_DIR / "certs"
 
 # Real (non-root) user who launched the installer — used for desktop shortcuts
 _sudo_user = os.environ.get("SUDO_USER", "")
@@ -190,7 +193,81 @@ def _list_backups(folder: str) -> list[dict]:
         return []
 
 
+def _read_nginx_config() -> dict:
+    try:
+        if NGINX_CONFIG_FILE.exists():
+            return json.loads(NGINX_CONFIG_FILE.read_text())
+    except Exception:
+        pass
+    return {"enabled": False, "domain": ""}
+
+
+def _generate_nginx_conf(domain: str) -> str:
+    server_name = domain.strip() or "_"
+    return (
+        "server {\n"
+        "    listen 80;\n"
+        f"    server_name {server_name};\n"
+        "    return 301 https://$host$request_uri;\n"
+        "}\n\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        f"    server_name {server_name};\n\n"
+        "    ssl_certificate     /etc/nginx/certs/server.crt;\n"
+        "    ssl_certificate_key /etc/nginx/certs/server.key;\n"
+        "    ssl_protocols       TLSv1.2 TLSv1.3;\n"
+        "    ssl_ciphers         HIGH:!aNULL:!MD5;\n\n"
+        "    client_max_body_size 100M;\n\n"
+        "    location / {\n"
+        "        proxy_pass         http://pulse_server:50501;\n"
+        "        proxy_set_header   Host $host;\n"
+        "        proxy_set_header   X-Real-IP $remote_addr;\n"
+        "        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+        "        proxy_set_header   X-Forwarded-Proto $scheme;\n"
+        "        proxy_http_version 1.1;\n"
+        "        proxy_set_header   Upgrade $http_upgrade;\n"
+        "        proxy_set_header   Connection \"upgrade\";\n"
+        "        proxy_read_timeout 86400;\n"
+        "    }\n"
+        "}\n"
+    )
+
+
+def _generate_self_signed_cert(domain: str):
+    CERTS_DIR.mkdir(parents=True, exist_ok=True)
+    cert_file = CERTS_DIR / "server.crt"
+    key_file  = CERTS_DIR / "server.key"
+    if cert_file.exists() and key_file.exists():
+        _log("Сертификат уже существует, используем его.", "info")
+        return
+    cn = domain.strip() or "localhost"
+    subj = f"/CN={cn}"
+    r = subprocess.run(
+        ["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
+         "-keyout", str(key_file), "-out", str(cert_file),
+         "-days", "3650", "-subj", subj],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        _log(f"Предупреждение: не удалось создать сертификат: {r.stderr[:300]}", "warning")
+    else:
+        try:
+            cert_file.chmod(0o644)
+            key_file.chmod(0o600)
+        except Exception:
+            pass
+        _log("Самоподписанный SSL-сертификат создан.", "success")
+
+
 def _desktop_file_content() -> str:
+    nginx_cfg = _read_nginx_config()
+    if nginx_cfg.get("enabled") and nginx_cfg.get("domain"):
+        admin_url = f"https://{nginx_cfg['domain']}/admin"
+    elif nginx_cfg.get("enabled"):
+        admin_url = "https://localhost/admin"
+    else:
+        port = _read_http_port()
+        admin_url = f"http://localhost:{port}/admin"
     return (
         "[Desktop Entry]\n"
         "Version=1.0\n"
@@ -198,7 +275,7 @@ def _desktop_file_content() -> str:
         "Name=Pulse — Администратор\n"
         "GenericName=Панель администратора\n"
         "Comment=Pulse Corporate System — панель администратора\n"
-        "Exec=xdg-open http://localhost:50501/admin\n"
+        f"Exec=xdg-open {admin_url}\n"
         "Icon=applications-internet\n"
         "Terminal=false\n"
         "Categories=Network;Office;\n"
@@ -309,7 +386,13 @@ def _post_install_linux():
 
 def _post_install_windows():
     """Create desktop shortcut and Start Menu entry (Windows)."""
-    url = "http://localhost:50501/admin"
+    nginx_cfg = _read_nginx_config()
+    if nginx_cfg.get("enabled") and nginx_cfg.get("domain"):
+        url = f"https://{nginx_cfg['domain']}/admin"
+    elif nginx_cfg.get("enabled"):
+        url = "https://localhost/admin"
+    else:
+        url = f"http://localhost:{_read_http_port()}/admin"
     url_content = f"[InternetShortcut]\nURL={url}\n"
     name = "Pulse — Администратор.url"
 
@@ -675,6 +758,31 @@ def _task_db_init(db: dict):
         else:
             _log("Предупреждение: сервер не запустился автоматически.", "warning")
 
+    # Step 7b — start Nginx if HTTPS is enabled
+    nginx_cfg = _read_nginx_config()
+    if nginx_cfg.get("enabled"):
+        _log("Генерация SSL-сертификата...", "info")
+        _generate_self_signed_cert(nginx_cfg.get("domain", ""))
+        _log("Запуск Nginx...", "info")
+        cc2 = _compose_cmd()
+        dc_file2 = INSTALL_DIR / "docker-compose.yml"
+        if cc2 and dc_file2.exists():
+            proc2 = subprocess.Popen(
+                cc2 + ["-f", str(dc_file2), "up", "-d", "nginx"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                cwd=str(INSTALL_DIR),
+            )
+            for line in proc2.stdout:
+                line = line.rstrip()
+                if line:
+                    _log(line, "info")
+            proc2.wait()
+            if proc2.returncode == 0:
+                domain = nginx_cfg.get("domain", "") or "сервер"
+                _log(f"✓ Nginx запущен. HTTPS: https://{domain}/", "success")
+            else:
+                _log("Предупреждение: Nginx не запустился автоматически.", "warning")
+
     # Step 8 — post-install (shortcuts, autostart service)
     _task_post_install()
     _log("Установка полностью завершена!", "success")
@@ -908,6 +1016,8 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             db_name = db.get("dbname", "corporate_system")
             db_port = db.get("port", 5432)
             http_port = int(options.get("port", 50501))
+            domain = options.get("domain", "").strip()
+            https_enabled = bool(options.get("https", False))
 
             # db_config.json for the server container uses pulse_postgres
             # (Docker internal network hostname), not localhost.
@@ -918,6 +1028,82 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 "user":     db_user,
                 "password": db_pass,
             })
+
+            # Save nginx config for later steps
+            try:
+                NGINX_CONFIG_FILE.unlink()
+            except Exception:
+                pass
+            NGINX_CONFIG_FILE.write_text(
+                json.dumps({"enabled": https_enabled, "domain": domain}, indent=2),
+                encoding="utf-8",
+            )
+            try:
+                NGINX_CONFIG_FILE.chmod(0o666)
+            except Exception:
+                pass
+
+            # Write nginx.conf if HTTPS is enabled
+            if https_enabled:
+                nginx_conf = INSTALL_DIR / "nginx.conf"
+                try:
+                    nginx_conf.unlink()
+                except Exception:
+                    pass
+                nginx_conf.write_text(_generate_nginx_conf(domain), encoding="utf-8")
+                try:
+                    nginx_conf.chmod(0o644)
+                except Exception:
+                    pass
+
+            # Write client_config.json so the server reports the correct API base URL
+            if https_enabled and domain:
+                api_base = f"https://{domain}/api/v1"
+            elif domain:
+                api_base = f"http://{domain}:{http_port}/api/v1"
+            else:
+                api_base = ""
+            client_cfg = INSTALL_DIR / "client_config.json"
+            try:
+                client_cfg.unlink()
+            except Exception:
+                pass
+            client_cfg.write_text(
+                json.dumps({"api_base": api_base}, indent=2),
+                encoding="utf-8",
+            )
+            try:
+                client_cfg.chmod(0o666)
+            except Exception:
+                pass
+
+            # Build server ports block: expose 50501 only when nginx is not handling it
+            server_ports = (
+                "      - \"50502:50502\"\n"
+                "      - \"50503:50503\"\n"
+                "      - \"50504:50504\"\n"
+                "      - \"50505:50505\"\n"
+                "      - \"50506:50506\"\n"
+            )
+            if not https_enabled:
+                server_ports = f"      - \"{http_port}:50501\"\n" + server_ports
+
+            nginx_service = ""
+            if https_enabled:
+                nginx_service = (
+                    f"  nginx:\n    image: nginx:alpine\n"
+                    f"    container_name: {NGINX_CONTAINER}\n"
+                    "    ports:\n"
+                    "      - \"80:80\"\n"
+                    "      - \"443:443\"\n"
+                    "    volumes:\n"
+                    "      - ./nginx.conf:/etc/nginx/conf.d/pulse.conf:ro\n"
+                    "      - ./certs:/etc/nginx/certs:ro\n"
+                    "    depends_on:\n"
+                    "      - server\n"
+                    "    networks:\n      - pulse-network\n"
+                    "    restart: unless-stopped\n"
+                )
 
             compose = (
                 "version: '3.8'\nservices:\n"
@@ -936,22 +1122,19 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 f"  server:\n    image: {SERVER_IMAGE}\n"
                 f"    container_name: {SERVER_CONTAINER}\n"
                 f"    ports:\n"
-                f"      - \"{http_port}:50501\"\n"
-                "      - \"50502:50502\"\n"
-                "      - \"50503:50503\"\n"
-                "      - \"50504:50504\"\n"
-                "      - \"50505:50505\"\n"
-                "      - \"50506:50506\"\n"
+                + server_ports +
                 "    volumes:\n"
                 "      - ./db_config.json:/opt/pulse/db_config.json:ro\n"
                 "      - ./web_config.json:/opt/pulse/web_config.json:ro\n"
                 "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
+                "      - ./client_config.json:/opt/pulse/bin/client_config.json:ro\n"
                 "      - ./storage:/opt/pulse/storage\n"
                 "    depends_on:\n"
                 "      postgres:\n"
                 "        condition: service_healthy\n"
                 "    networks:\n      - pulse-network\n"
                 "    restart: unless-stopped\n"
+                + nginx_service +
                 "networks:\n  pulse-network:\n    driver: bridge\n"
             )
             dc = INSTALL_DIR / "docker-compose.yml"

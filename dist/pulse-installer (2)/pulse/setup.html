@@ -919,6 +919,38 @@
           <div class="info-box">
             Хранилище используется файловым сервером Pulse для хранения загружаемых файлов и вложений.
           </div>
+
+          <div class="form-group" style="margin-top:20px;">
+            <label class="form-label">Домен или IP-адрес сервера</label>
+            <input class="form-input" v-model="form.options.domain" placeholder="192.168.1.100 или mycompany.ru" />
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+              Используется для генерации ссылок и настройки HTTPS. Если поле пустое — клиент определяет адрес автоматически.
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;">
+              <span
+                style="display:inline-flex;width:42px;height:24px;border-radius:12px;transition:background .2s;flex-shrink:0;align-items:center;padding:2px;cursor:pointer;"
+                :style="{ background: form.options.https ? 'var(--accent)' : '#94a3b8' }"
+                @click="form.options.https = !form.options.https"
+              >
+                <span style="width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s;"
+                  :style="{ transform: form.options.https ? 'translateX(18px)' : 'translateX(0)' }"></span>
+              </span>
+              Включить HTTPS через Nginx
+            </label>
+            <div v-if="form.options.https" style="margin-top:8px;padding:10px 14px;background:var(--accent-glow);border-radius:8px;font-size:13px;color:var(--text);">
+              Nginx будет запущен как Docker-контейнер и проксировать HTTPS-запросы (порты 80/443) на внутренний сервер.<br>
+              Самоподписанный сертификат будет создан автоматически.<br>
+              <span v-if="form.options.domain" style="color:var(--accent);font-weight:600;">
+                Адрес: https://{{ form.options.domain }}/
+              </span>
+              <span v-else style="color:var(--muted);">
+                Укажите домен или IP выше для корректной работы.
+              </span>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -1010,11 +1042,21 @@
           <div class="url-info-box">
             <div class="url-row">
               <span>Панель администратора</span>
-              <a :href="`http://localhost:${form.options.port}/admin`" target="_blank">http://localhost:{{ form.options.port }}/admin</a>
+              <template v-if="form.options.https">
+                <a :href="`https://${form.options.domain || 'localhost'}/admin`" target="_blank">https://{{ form.options.domain || 'localhost' }}/admin</a>
+              </template>
+              <template v-else>
+                <a :href="`http://localhost:${form.options.port}/admin`" target="_blank">http://localhost:{{ form.options.port }}/admin</a>
+              </template>
             </div>
             <div class="url-row">
               <span>Приложение</span>
-              <a :href="`http://localhost:${form.options.port}`" target="_blank">http://localhost:{{ form.options.port }}</a>
+              <template v-if="form.options.https">
+                <a :href="`https://${form.options.domain || 'localhost'}`" target="_blank">https://{{ form.options.domain || 'localhost' }}</a>
+              </template>
+              <template v-else>
+                <a :href="`http://localhost:${form.options.port}`" target="_blank">http://localhost:{{ form.options.port }}</a>
+              </template>
             </div>
           </div>
 
@@ -1026,7 +1068,9 @@
               <template v-if="!serverStarted">Запустить сервер</template>
               <template v-else>Сервер запущен</template>
             </button>
-            <a :href="`http://localhost:${form.options.port}/admin`" target="_blank" class="btn btn-secondary">
+            <a
+              :href="form.options.https ? `https://${form.options.domain || 'localhost'}/admin` : `http://localhost:${form.options.port}/admin`"
+              target="_blank" class="btn btn-secondary">
               Открыть панель администратора
             </a>
           </div>
@@ -1079,7 +1123,7 @@ createApp({
 
     const form = reactive({
       db: { host: 'localhost', port: 5432, user: 'pulse', password: '', dbname: 'pulse' },
-      options: { port: 50501, storage_root: '/opt/pulse/storage' },
+      options: { port: 50501, storage_root: '/opt/pulse/storage', domain: '', https: false },
       admin: { name: 'Администратор', email: 'admin@pulse.local', password: '' },
     });
 
@@ -1442,7 +1486,10 @@ createApp({
           serverStarted.value = true;
           await fetchStatus();
           setTimeout(() => {
-            window.open(`http://localhost:${form.options.port}/admin`, '_blank');
+            const adminUrl = form.options.https
+              ? `https://${form.options.domain || 'localhost'}/admin`
+              : `http://localhost:${form.options.port}/admin`;
+            window.open(adminUrl, '_blank');
           }, 5000);
         }
       } catch (_) {}

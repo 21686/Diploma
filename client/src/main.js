@@ -15,3 +15,9 @@ const session = useSessionStore()
 session.applyTheme()
 
 app.mount('#app')
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js')
+    .then(() => console.log('Service Worker зарегистрирован'))
+    .catch((err) => console.error('Service Worker: ошибка регистрации', err))
+}

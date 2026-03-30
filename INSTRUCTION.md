@@ -550,7 +550,7 @@ echo "2" | ./server >> server.log 2>&1
 cd /home/kirill/Desktop/Diploma/client
 
 # Настроить API на удалённый сервер
-echo 'VITE_API_BASE=http://144.31.98.176:50501/api/v1' > .env.local
+echo 'VITE_API_BASE=https://144.31.98.176:50501/api/v1' > .env.local
 
 npm run dev -- --port 8000
 ```
