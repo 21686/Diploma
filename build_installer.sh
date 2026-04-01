@@ -24,6 +24,9 @@ echo "Копирование файлов..."
 cp "$ROOT/packaging/setup.py"          "$PKG/pulse/"
 cp "$ROOT/packaging/setup.html"        "$PKG/pulse/"
 
+# docker compose template (overwritten at install time by setup.py /api/save-config)
+cp "$ROOT/packaging/docker-compose.yml" "$PKG/pulse/"
+
 # runtime Dockerfile
 cp "$ROOT/Dockerfile.server"           "$PKG/pulse/"
 

@@ -842,6 +842,38 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
             return
 
+        if path == "/api/prereq":
+            import socket as _socket
+            docker_ok  = False
+            compose_ok = False
+            port_free  = False
+            try:
+                r = subprocess.run(["docker", "version"], capture_output=True, timeout=5)
+                docker_ok = (r.returncode == 0)
+            except Exception:
+                pass
+            if docker_ok:
+                for cmd in [["docker", "compose", "version"], ["docker-compose", "--version"]]:
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, timeout=5)
+                        if r.returncode == 0:
+                            compose_ok = True
+                            break
+                    except Exception:
+                        continue
+            try:
+                with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
+                    s.settimeout(1)
+                    port_free = (s.connect_ex(("localhost", 50501)) != 0)
+            except Exception:
+                port_free = True
+            _send_json(self, {
+                "docker":    docker_ok,
+                "compose":   compose_ok,
+                "port_free": port_free,
+            })
+            return
+
         if path == "/api/status":
             _send_json(self, {
                 "configured":     SETUP_DONE_FILE.exists(),

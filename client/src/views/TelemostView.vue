@@ -3,7 +3,7 @@
     <AppSidebar />
 
     <div class="telemost-content">
-      <!-- Левая панель: контакты и группы -->
+      <!-- Левая панель: список сотрудников -->
       <div class="tm-panel" :class="{ 'mobile-hidden': isMobile && !showPanel }">
         <div class="tm-panel-header">
           <h2>Телемост</h2>
@@ -14,83 +14,48 @@
                stroke-width="2" stroke-linecap="round">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input v-model="searchQuery" type="text" placeholder="Поиск..." />
+          <input v-model="searchQuery" type="text" placeholder="Поиск сотрудника..." />
         </div>
 
-        <!-- Контакты -->
         <div class="tm-section">
-          <div class="tm-section-title">Контакты</div>
+          <div class="tm-section-title">Сотрудники</div>
+
+          <div v-if="loadingEmployees" class="tm-empty-small">Загрузка...</div>
+
           <div
-            v-for="contact in filteredContacts"
-            :key="contact.id"
+            v-for="emp in filteredEmployees"
+            :key="emp.id"
             class="tm-item"
-            :class="{ active: selected?.id === contact.id && selected?.type === 'contact' }"
-            @click="select(contact, 'contact')"
+            :class="{ active: callState !== 'idle' && callee?.id === emp.id }"
+            @click="initiateCall(emp)"
           >
-            <div class="tm-avatar" :style="{ background: contact.color }">
-              {{ contact.initials }}
+            <div class="tm-avatar" :style="{ background: avatarColor(emp.id) }">
+              {{ initials(emp.full_name) }}
             </div>
             <div class="tm-item-info">
-              <div class="tm-item-name">{{ contact.name }}</div>
-              <div class="tm-item-sub">
-                <span class="tm-status-dot" :class="contact.status"></span>
-                {{ statusLabel(contact.status) }}
-              </div>
+              <div class="tm-item-name">{{ emp.full_name }}</div>
+              <div class="tm-item-sub">{{ emp.position || 'Сотрудник' }}</div>
             </div>
-          </div>
-          <div v-if="filteredContacts.length === 0" class="tm-empty-small">
-            Ничего не найдено
-          </div>
-        </div>
-
-        <!-- Группы -->
-        <div class="tm-section">
-          <div class="tm-section-title">
-            Группы
-            <button class="tm-add-btn" @click="openCreateGroup" title="Создать группу">
+            <button
+              class="tm-call-icon"
+              :title="'Позвонить ' + emp.full_name"
+              @click.stop="initiateCall(emp)"
+            >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M23 7l-7 5 7 5V7z"/>
+                <rect x="1" y="5" width="15" height="14" rx="2"/>
               </svg>
             </button>
           </div>
-          <div
-            v-for="group in filteredGroups"
-            :key="group.id"
-            class="tm-item"
-            :class="{ active: selected?.id === group.id && selected?.type === 'group' }"
-            @click="select(group, 'group')"
-          >
-            <div class="tm-avatar tm-avatar-group">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                <circle cx="9" cy="7" r="4"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-              </svg>
-            </div>
-            <div class="tm-item-info">
-              <div class="tm-item-name">{{ group.name }}</div>
-              <div class="tm-item-sub">{{ group.members.length }} участников</div>
-            </div>
-            <button class="tm-leave-btn" @click.stop="leaveGroup(group)" title="Выйти из группы">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                <polyline points="16 17 21 12 16 7"/>
-                <line x1="21" y1="12" x2="9" y2="12"/>
-              </svg>
-            </button>
-          </div>
-          <div v-if="filteredGroups.length === 0" class="tm-empty-small">
-            {{ searchQuery ? 'Ничего не найдено' : 'Нет групп' }}
+
+          <div v-if="!loadingEmployees && filteredEmployees.length === 0" class="tm-empty-small">
+            {{ searchQuery ? 'Ничего не найдено' : 'Нет сотрудников' }}
           </div>
         </div>
       </div>
 
-      <!-- Основная область: монитор подключения -->
+      <!-- Основная область -->
       <div class="tm-main" :class="{ 'mobile-hidden': isMobile && showPanel }">
         <div class="tm-main-header">
           <button v-if="isMobile" class="tm-back-btn" @click="showPanel = true">
@@ -100,17 +65,17 @@
             </svg>
           </button>
           <span class="tm-main-title">
-            {{ selected ? selected.name : 'Монитор подключения' }}
+            {{ callState === 'idle' ? 'Монитор подключения' : (callee?.full_name || 'Звонок') }}
           </span>
-          <div class="tm-conn-badge" :class="connectionState">
+          <div class="tm-conn-badge" :class="callState">
             <span class="tm-conn-dot"></span>
             {{ connLabel }}
           </div>
         </div>
 
-        <!-- Пустое состояние / монитор -->
-        <div class="tm-monitor">
-          <div v-if="!selected" class="tm-no-call">
+        <!-- Пустое состояние -->
+        <div v-if="callState === 'idle'" class="tm-monitor">
+          <div class="tm-no-call">
             <div class="tm-monitor-icon">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none"
                    stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
@@ -119,125 +84,161 @@
               </svg>
             </div>
             <p class="tm-no-call-title">Нет активных подключений</p>
-            <p class="tm-no-call-hint">Выберите контакт или группу слева для начала сеанса</p>
-          </div>
+            <p class="tm-no-call-hint">Выберите сотрудника слева для начала видеозвонка</p>
 
-          <div v-else class="tm-call-stub">
-            <!-- Видеоэкраны (заглушка) -->
-            <div class="tm-video-grid">
-              <div class="tm-video-remote">
-                <div class="tm-video-placeholder">
-                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none"
-                       stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
-                  </svg>
-                  <span>{{ selected.name }}</span>
-                </div>
-                <div class="tm-video-label">{{ selected.name }}</div>
-              </div>
-              <div class="tm-video-local">
-                <div class="tm-video-placeholder small">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
-                       stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
-                  </svg>
-                </div>
-                <div class="tm-video-label">Вы</div>
-              </div>
-            </div>
-
-            <!-- Статистика подключения -->
-            <div class="tm-stats">
-              <div class="tm-stat">
-                <div class="tm-stat-label">Задержка</div>
-                <div class="tm-stat-value">— мс</div>
-              </div>
-              <div class="tm-stat">
-                <div class="tm-stat-label">Качество</div>
-                <div class="tm-stat-value">—</div>
-              </div>
-              <div class="tm-stat">
-                <div class="tm-stat-label">Кодек</div>
-                <div class="tm-stat-value">—</div>
-              </div>
-              <div class="tm-stat">
-                <div class="tm-stat-label">Разрешение</div>
-                <div class="tm-stat-value">—</div>
-              </div>
-            </div>
-
-            <!-- Управление звонком -->
-            <div class="tm-controls">
-              <button class="tm-ctrl-btn" title="Микрофон">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                  <line x1="12" y1="19" x2="12" y2="23"/>
-                  <line x1="8" y1="23" x2="16" y2="23"/>
-                </svg>
-              </button>
-              <button class="tm-ctrl-btn" title="Камера">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M23 7l-7 5 7 5V7z"/>
-                  <rect x="1" y="5" width="15" height="14" rx="2"/>
-                </svg>
-              </button>
-              <button class="tm-ctrl-btn danger" @click="selected = null" title="Завершить">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07C9.44 17.25 7.76 15.59 6.06 13.37a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.96 2.7h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 10.5"/>
-                  <line x1="23" y1="1" x2="1" y2="23"/>
-                </svg>
-              </button>
-              <button class="tm-ctrl-btn" title="Демонстрация экрана">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <rect x="2" y="3" width="20" height="14" rx="2"/>
-                  <line x1="8" y1="21" x2="16" y2="21"/>
-                  <line x1="12" y1="17" x2="12" y2="21"/>
-                </svg>
+            <!-- Поле для входа по ссылке -->
+            <div class="tm-join-box">
+              <input
+                v-model="joinRoomId"
+                type="text"
+                placeholder="Введите ID комнаты..."
+                @keydown.enter="joinByRoomId"
+              />
+              <button class="tm-btn-accent" :disabled="!joinRoomId.trim()" @click="joinByRoomId">
+                Войти
               </button>
             </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- Модал создания группы -->
-    <div v-if="showCreateModal" class="tm-modal-backdrop" @click.self="showCreateModal = false">
-      <div class="tm-modal">
-        <div class="tm-modal-header">
-          <h3>Создать группу</h3>
-          <button class="tm-modal-close" @click="showCreateModal = false">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
-        <div class="tm-modal-field">
-          <label>Название группы</label>
-          <input v-model="newGroupName" type="text" placeholder="Например: Команда разработки"
-                 @keydown.enter="createGroup" />
-        </div>
-        <div class="tm-modal-field">
-          <label>Участники</label>
-          <div class="tm-member-list">
-            <label v-for="c in contacts" :key="c.id" class="tm-member-row">
-              <input type="checkbox" :value="c.id" v-model="newGroupMembers" />
-              <div class="tm-avatar sm" :style="{ background: c.color }">{{ c.initials }}</div>
-              {{ c.name }}
-            </label>
+        <!-- Вызов / звонок -->
+        <div v-else class="tm-call-view">
+          <!-- Видеосетка -->
+          <div class="tm-video-grid">
+            <!-- Удалённое видео -->
+            <video
+              ref="remoteVideoEl"
+              class="tm-video-remote"
+              autoplay
+              playsinline
+              :class="{ 'has-stream': hasRemoteStream }"
+            ></video>
+            <div v-if="!hasRemoteStream" class="tm-video-placeholder-overlay">
+              <div class="tm-avatar-big" :style="{ background: avatarColor(callee?.id) }">
+                {{ initials(callee?.full_name) }}
+              </div>
+              <span>{{ callState === 'calling' ? 'Вызов...' : callee?.full_name }}</span>
+            </div>
+
+            <!-- Локальное видео (pip) -->
+            <video
+              ref="localVideoEl"
+              class="tm-video-local"
+              autoplay
+              playsinline
+              muted
+            ></video>
+            <div v-if="camOff" class="tm-local-cam-off">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="1" y1="1" x2="23" y2="23"/>
+                <path d="M21 21H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3m3-3h6l2 3h4a2 2 0 0 1 2 2v9.34"/>
+                <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88"/>
+              </svg>
+            </div>
+
+            <!-- Label удалённого -->
+            <div class="tm-video-label remote-label">{{ callee?.full_name || 'Собеседник' }}</div>
+            <div class="tm-video-label local-label">Вы</div>
           </div>
-        </div>
-        <div class="tm-modal-actions">
-          <button class="tm-btn-outline" @click="showCreateModal = false">Отмена</button>
-          <button class="tm-btn-accent" @click="createGroup">Создать</button>
+
+          <!-- Статистика WebRTC -->
+          <div class="tm-stats">
+            <div class="tm-stat">
+              <div class="tm-stat-label">Задержка</div>
+              <div class="tm-stat-value">{{ stats.rtt !== null ? stats.rtt + ' мс' : '—' }}</div>
+            </div>
+            <div class="tm-stat">
+              <div class="tm-stat-label">Кодек (видео)</div>
+              <div class="tm-stat-value">{{ stats.videoCodec || '—' }}</div>
+            </div>
+            <div class="tm-stat">
+              <div class="tm-stat-label">Разрешение</div>
+              <div class="tm-stat-value">{{ stats.resolution || '—' }}</div>
+            </div>
+            <div class="tm-stat">
+              <div class="tm-stat-label">Комната</div>
+              <div class="tm-stat-value room-id" :title="roomId">{{ roomId || '—' }}</div>
+            </div>
+          </div>
+
+          <!-- Элементы управления -->
+          <div class="tm-controls">
+            <!-- Микрофон -->
+            <button
+              class="tm-ctrl-btn"
+              :class="{ muted: micMuted }"
+              :title="micMuted ? 'Включить микрофон' : 'Выключить микрофон'"
+              @click="toggleMic"
+            >
+              <svg v-if="!micMuted" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="1" y1="1" x2="23" y2="23"/>
+                <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
+                <path d="M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+                <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+            </button>
+
+            <!-- Камера -->
+            <button
+              class="tm-ctrl-btn"
+              :class="{ muted: camOff }"
+              :title="camOff ? 'Включить камеру' : 'Выключить камеру'"
+              @click="toggleCam"
+            >
+              <svg v-if="!camOff" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M23 7l-7 5 7 5V7z"/>
+                <rect x="1" y="5" width="15" height="14" rx="2"/>
+              </svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="1" y1="1" x2="23" y2="23"/>
+                <path d="M21 21H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3m3-3h6l2 3h4a2 2 0 0 1 2 2v9.34"/>
+                <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88"/>
+              </svg>
+            </button>
+
+            <!-- Завершить -->
+            <button class="tm-ctrl-btn danger" title="Завершить звонок" @click="hangUp">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45
+                         12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2
+                         19.79 19.79 0 0 1-8.63-3.07C9.44 17.25 7.76 15.59 6.06 13.37
+                         a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.96 2.7h3a2 2 0 0 1 2 1.72
+                         12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 10.5"/>
+                <line x1="23" y1="1" x2="1" y2="23"/>
+              </svg>
+            </button>
+
+            <!-- Поделиться ID комнаты -->
+            <button
+              v-if="roomId"
+              class="tm-ctrl-btn share"
+              title="Скопировать ID комнаты"
+              @click="copyRoomId"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Уведомление о копировании -->
+          <div v-if="copied" class="tm-copied-toast">ID комнаты скопирован</div>
         </div>
       </div>
     </div>
@@ -245,87 +246,412 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
+import { useSessionStore } from '../stores/session.js'
+import { getApiBase } from '../api.js'
 import AppSidebar from '../components/AppSidebar.vue'
 
-const isMobile  = ref(window.innerWidth <= 768)
-const showPanel = ref(true)
+const route        = useRoute()
+const session      = useSessionStore()
+const myUserId     = computed(() => session.userId)
 
-window.addEventListener('resize', () => {
-  isMobile.value = window.innerWidth <= 768
-})
+// ── UI state ──────────────────────────────────────────────────────────────────
+const isMobile   = ref(window.innerWidth <= 768)
+const showPanel  = ref(true)
+const searchQuery = ref('')
+const joinRoomId  = ref('')
+const copied      = ref(false)
 
-// ── Заглушка данных ───────────────────────────────────────────────────────────
-const contacts = ref([
-  { id: 1, name: 'Алексей Петров',   initials: 'АП', color: '#0369a1', status: 'online'  },
-  { id: 2, name: 'Мария Смирнова',   initials: 'МС', color: '#059669', status: 'online'  },
-  { id: 3, name: 'Дмитрий Козлов',   initials: 'ДК', color: '#7c3aed', status: 'away'    },
-  { id: 4, name: 'Елена Новикова',   initials: 'ЕН', color: '#b45309', status: 'offline' },
-  { id: 5, name: 'Сергей Волков',    initials: 'СВ', color: '#dc2626', status: 'online'  },
-  { id: 6, name: 'Анна Морозова',    initials: 'АМ', color: '#0284c7', status: 'away'    },
-])
+window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
 
-const groups = ref([
-  { id: 101, name: 'Отдел разработки', members: [1, 2, 3, 5] },
-  { id: 102, name: 'Руководство',      members: [1, 4, 6]    },
-])
+// ── Employees ─────────────────────────────────────────────────────────────────
+const employees        = ref([])
+const loadingEmployees = ref(true)
 
-const searchQuery     = ref('')
-const selected        = ref(null)
-const connectionState = ref('idle')   // idle | connecting | connected
+const filteredEmployees = computed(() =>
+  employees.value.filter(e =>
+    e.id !== myUserId.value &&
+    e.full_name.toLowerCase().includes(searchQuery.value.toLowerCase())
+  )
+)
+
+async function loadEmployees() {
+  try {
+    const r = await fetch(`${getApiBase()}/boards/employees`)
+    if (!r.ok) return
+    const data = await r.json()
+    employees.value = data.employees || data || []
+  } catch (_) {
+    // non-critical
+  } finally {
+    loadingEmployees.value = false
+  }
+}
+
+// ── Call state ────────────────────────────────────────────────────────────────
+const callState      = ref('idle')   // 'idle' | 'calling' | 'connected'
+const callee         = ref(null)
+const roomId         = ref('')
+const micMuted       = ref(false)
+const camOff         = ref(false)
+const hasRemoteStream = ref(false)
 
 const connLabel = computed(() => ({
-  idle:       'Не подключено',
-  connecting: 'Подключение…',
-  connected:  'Подключено',
-}[connectionState.value]))
+  idle:      'Не подключено',
+  calling:   'Соединение...',
+  connected: 'Подключено',
+}[callState.value]))
 
-function statusLabel(s) {
-  return { online: 'В сети', away: 'Отошёл', offline: 'Не в сети' }[s] || s
+// ── WebRTC refs ───────────────────────────────────────────────────────────────
+const localVideoEl  = ref(null)
+const remoteVideoEl = ref(null)
+let pc              = null
+let localStream     = null
+let pollTimer       = null
+
+const STUN = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+const stats      = ref({ rtt: null, videoCodec: null, resolution: null })
+let statsTimer   = null
+
+async function updateStats() {
+  if (!pc) return
+  try {
+    const reports = await pc.getStats()
+    reports.forEach(report => {
+      if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+        stats.value.rtt = report.currentRoundTripTime != null
+          ? Math.round(report.currentRoundTripTime * 1000)
+          : null
+      }
+      if (report.type === 'inbound-rtp' && report.kind === 'video') {
+        if (report.frameWidth && report.frameHeight) {
+          stats.value.resolution = `${report.frameWidth}×${report.frameHeight}`
+        }
+        if (report.codecId) {
+          const codec = reports.get(report.codecId)
+          if (codec) stats.value.videoCodec = codec.mimeType?.replace('video/', '') || null
+        }
+      }
+    })
+  } catch (_) {}
 }
 
-const filteredContacts = computed(() =>
-  contacts.value.filter(c =>
-    c.name.toLowerCase().includes(searchQuery.value.toLowerCase())
-  )
-)
+// ── WebRTC core ───────────────────────────────────────────────────────────────
 
-const filteredGroups = computed(() =>
-  groups.value.filter(g =>
-    g.name.toLowerCase().includes(searchQuery.value.toLowerCase())
-  )
-)
+function createPeerConnection() {
+  pc = new RTCPeerConnection(STUN)
 
-function select(item, type) {
-  selected.value = { ...item, type }
+  pc.onicecandidate = ({ candidate }) => {
+    if (!candidate || !roomId.value) return
+    sendSignal({
+      room_id:      roomId.value,
+      from_user_id: myUserId.value,
+      to_user_id:   0,   // broadcast to peer
+      type:         'ice-candidate',
+      payload:      JSON.stringify(candidate),
+    })
+  }
+
+  pc.ontrack = ({ streams }) => {
+    if (streams && streams[0] && remoteVideoEl.value) {
+      remoteVideoEl.value.srcObject = streams[0]
+      hasRemoteStream.value = true
+      callState.value = 'connected'
+    }
+  }
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+      hangUp()
+    }
+  }
+}
+
+async function getLocalMedia() {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+  } catch (_) {
+    // Fallback: audio only if camera unavailable
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true })
+      camOff.value = true
+    } catch (e) {
+      throw new Error('Нет доступа к микрофону/камере: ' + e.message)
+    }
+  }
+  if (localVideoEl.value) localVideoEl.value.srcObject = localStream
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+}
+
+// ── Caller flow ───────────────────────────────────────────────────────────────
+
+async function initiateCall(employee) {
+  if (callState.value !== 'idle') return
   if (isMobile.value) showPanel.value = false
+
+  callee.value    = employee
+  callState.value = 'calling'
+
+  try {
+    // 1. Create room
+    const r = await fetch(`${getApiBase()}/telemost/rooms`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ user_id: myUserId.value }),
+    })
+    const room = await r.json()
+    roomId.value = room.room_id
+
+    // 2. Setup local media + peer connection
+    createPeerConnection()
+    await getLocalMedia()
+
+    // 3. Create and send offer
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+
+    await sendSignal({
+      room_id:      roomId.value,
+      from_user_id: myUserId.value,
+      to_user_id:   employee.id,
+      type:         'offer',
+      payload:      JSON.stringify(pc.localDescription),
+    })
+
+    // 4. Notify callee via messenger
+    sendCallInvite(employee, roomId.value)
+
+    // 5. Start polling for answer + ICE
+    startPolling()
+    statsTimer = setInterval(updateStats, 2000)
+
+  } catch (e) {
+    alert('Ошибка при вызове: ' + e.message)
+    await hangUp()
+  }
 }
 
-// ── Создание группы ───────────────────────────────────────────────────────────
-const showCreateModal = ref(false)
-const newGroupName    = ref('')
-const newGroupMembers = ref([])
+// ── Callee flow ───────────────────────────────────────────────────────────────
 
-function openCreateGroup() {
-  newGroupName.value    = ''
-  newGroupMembers.value = []
-  showCreateModal.value = true
+async function joinByRoomId() {
+  const id = joinRoomId.value.trim()
+  if (!id) return
+  await joinRoom(id)
+  joinRoomId.value = ''
 }
 
-function createGroup() {
-  const name = newGroupName.value.trim()
-  if (!name) return
-  const id = Date.now()
-  groups.value.push({ id, name, members: [...newGroupMembers.value] })
-  showCreateModal.value = false
+async function joinRoom(id) {
+  callState.value = 'calling'
+  roomId.value    = id
+
+  try {
+    // 1. Join room on server
+    const r = await fetch(`${getApiBase()}/telemost/rooms/join`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ room_id: id, user_id: myUserId.value }),
+    })
+    const room = await r.json()
+    if (room.error) throw new Error(room.error)
+
+    // Find callee from participant list (the other user)
+    const otherId = (room.participant_ids || []).find(pid => pid !== myUserId.value)
+    if (otherId) {
+      callee.value = employees.value.find(e => e.id === otherId) || { id: otherId, full_name: 'Собеседник' }
+    }
+
+    // 2. Setup peer connection + media
+    createPeerConnection()
+    await getLocalMedia()
+
+    // 3. Start polling — will handle incoming offer
+    startPolling()
+    statsTimer = setInterval(updateStats, 2000)
+
+  } catch (e) {
+    alert('Ошибка при подключении: ' + e.message)
+    await hangUp()
+  }
 }
 
-// ── Выход из группы ───────────────────────────────────────────────────────────
-function leaveGroup(group) {
-  if (!confirm(`Выйти из группы «${group.name}»?`)) return
-  groups.value = groups.value.filter(g => g.id !== group.id)
-  if (selected.value?.id === group.id) selected.value = null
+// ── Signal processing ─────────────────────────────────────────────────────────
+
+function startPolling() {
+  pollTimer = setInterval(pollSignals, 1000)
 }
+
+async function pollSignals() {
+  if (!myUserId.value) return
+  try {
+    const r = await fetch(`${getApiBase()}/telemost/signals?user_id=${myUserId.value}`)
+    if (!r.ok) return
+    const data = await r.json()
+    for (const sig of (data.signals || [])) {
+      await handleSignal(sig)
+    }
+  } catch (_) {}
+}
+
+async function handleSignal(sig) {
+  if (!pc) return
+
+  if (sig.type === 'offer') {
+    // We are callee: received offer
+    if (!roomId.value) roomId.value = sig.room_id
+    const offer = JSON.parse(sig.payload)
+    await pc.setRemoteDescription(new RTCSessionDescription(offer))
+
+    const answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+
+    await sendSignal({
+      room_id:      sig.room_id,
+      from_user_id: myUserId.value,
+      to_user_id:   sig.from_user_id,
+      type:         'answer',
+      payload:      JSON.stringify(pc.localDescription),
+    })
+
+  } else if (sig.type === 'answer') {
+    // We are caller: received answer
+    if (pc.signalingState !== 'stable') {
+      const answer = JSON.parse(sig.payload)
+      await pc.setRemoteDescription(new RTCSessionDescription(answer))
+    }
+
+  } else if (sig.type === 'ice-candidate') {
+    try {
+      const candidate = JSON.parse(sig.payload)
+      if (candidate && candidate.candidate) {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate))
+      }
+    } catch (_) {}
+
+  } else if (sig.type === 'leave') {
+    await hangUp()
+  }
+}
+
+// ── Signal helper ─────────────────────────────────────────────────────────────
+
+async function sendSignal(payload) {
+  try {
+    await fetch(`${getApiBase()}/telemost/signal`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(payload),
+    })
+  } catch (_) {}
+}
+
+// ── Messenger invite (WR-05) ──────────────────────────────────────────────────
+
+async function sendCallInvite(employee, rId) {
+  try {
+    // Find a chat between current user and the employee
+    const histR = await fetch(
+      `${getApiBase()}/messenger/history?user_id=${myUserId.value}&contact_id=${employee.id}&limit=1`
+    )
+    if (!histR.ok) return
+
+    await fetch(`${getApiBase()}/messenger/send`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestType: 'sendMessage',
+        sender_id:   myUserId.value,
+        receiver_id: employee.id,
+        content:     `[Видеозвонок] Присоединитесь к звонку. ID комнаты: ${rId}`,
+      }),
+    })
+  } catch (_) {}
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+
+function toggleMic() {
+  if (!localStream) return
+  localStream.getAudioTracks().forEach(t => { t.enabled = !t.enabled })
+  micMuted.value = !micMuted.value
+}
+
+function toggleCam() {
+  if (!localStream) return
+  localStream.getVideoTracks().forEach(t => { t.enabled = !t.enabled })
+  camOff.value = !camOff.value
+}
+
+async function hangUp() {
+  if (pollTimer)  { clearInterval(pollTimer);  pollTimer  = null }
+  if (statsTimer) { clearInterval(statsTimer); statsTimer = null }
+
+  if (roomId.value && myUserId.value) {
+    try {
+      await fetch(`${getApiBase()}/telemost/rooms?room_id=${roomId.value}&user_id=${myUserId.value}`, {
+        method: 'DELETE',
+      })
+    } catch (_) {}
+  }
+
+  if (pc) { pc.close(); pc = null }
+
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop())
+    localStream = null
+  }
+
+  if (localVideoEl.value)  localVideoEl.value.srcObject  = null
+  if (remoteVideoEl.value) remoteVideoEl.value.srcObject = null
+
+  callState.value      = 'idle'
+  hasRemoteStream.value = false
+  callee.value         = null
+  roomId.value         = ''
+  micMuted.value       = false
+  camOff.value         = false
+  stats.value          = { rtt: null, videoCodec: null, resolution: null }
+}
+
+function copyRoomId() {
+  if (!roomId.value) return
+  navigator.clipboard.writeText(roomId.value).then(() => {
+    copied.value = true
+    setTimeout(() => { copied.value = false }, 2000)
+  })
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const COLORS = [
+  '#0369a1', '#059669', '#7c3aed', '#b45309',
+  '#dc2626', '#0284c7', '#d97706', '#4f46e5',
+]
+function avatarColor(id) { return COLORS[(id || 0) % COLORS.length] }
+
+function initials(name) {
+  if (!name) return '?'
+  return name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
+}
+
+// ── Lifecycle ─────────────────────────────────────────────────────────────────
+
+onMounted(async () => {
+  await loadEmployees()
+
+  // Auto-join if opened with ?room=XXXX
+  const qRoom = route.query.room
+  if (qRoom) {
+    await nextTick()
+    await joinRoom(qRoom)
+  }
+})
+
+onUnmounted(() => {
+  hangUp()
+})
 </script>
 
 <style scoped>
@@ -336,7 +662,6 @@ function leaveGroup(group) {
   display: flex;
   overflow: hidden;
 }
-
 .telemost-content {
   flex: 1;
   display: flex;
@@ -353,7 +678,6 @@ function leaveGroup(group) {
   border-right: 1px solid var(--border);
   overflow: hidden;
 }
-
 .tm-panel-header {
   height: 60px;
   display: flex;
@@ -362,7 +686,6 @@ function leaveGroup(group) {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-
 .tm-panel-header h2 {
   font-size: 1rem;
   font-weight: 600;
@@ -379,7 +702,6 @@ function leaveGroup(group) {
   flex-shrink: 0;
   color: var(--text-muted);
 }
-
 .tm-search input {
   flex: 1;
   border: none;
@@ -388,18 +710,14 @@ function leaveGroup(group) {
   font-size: 0.875rem;
   outline: none;
 }
-
 .tm-search input::placeholder { color: var(--text-muted); }
 
 /* ── Секции ── */
 .tm-section {
-  padding: 12px 0 4px;
+  flex: 1;
   overflow-y: auto;
-  flex-shrink: 0;
+  padding: 12px 0 4px;
 }
-
-.tm-section:last-child { flex: 1; }
-
 .tm-section-title {
   font-size: 0.72rem;
   font-weight: 700;
@@ -407,26 +725,7 @@ function leaveGroup(group) {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 0 16px 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
-
-.tm-add-btn {
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 5px;
-  background: var(--surface-alt);
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
-}
-
-.tm-add-btn:hover { background: var(--accent); color: white; }
 
 /* ── Элемент списка ── */
 .tm-item {
@@ -440,13 +739,11 @@ function leaveGroup(group) {
   transition: background var(--transition);
   position: relative;
 }
-
 .tm-item:hover { background: var(--surface-alt); }
 .tm-item.active { background: var(--accent-glow); }
 
 .tm-avatar {
-  width: 36px;
-  height: 36px;
+  width: 36px; height: 36px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -457,21 +754,7 @@ function leaveGroup(group) {
   flex-shrink: 0;
 }
 
-.tm-avatar.sm {
-  width: 26px;
-  height: 26px;
-  font-size: 0.68rem;
-  flex-shrink: 0;
-}
-
-.tm-avatar-group {
-  background: var(--surface-alt);
-  color: var(--text-muted);
-  border: 1.5px solid var(--border);
-}
-
 .tm-item-info { flex: 1; min-width: 0; }
-
 .tm-item-name {
   font-size: 0.875rem;
   font-weight: 500;
@@ -480,29 +763,14 @@ function leaveGroup(group) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .tm-item-sub {
   font-size: 0.75rem;
   color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 5px;
   margin-top: 1px;
 }
 
-.tm-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.tm-status-dot.online  { background: #22c55e; }
-.tm-status-dot.away    { background: #f59e0b; }
-.tm-status-dot.offline { background: #64748b; }
-
-.tm-leave-btn {
-  width: 26px;
-  height: 26px;
+.tm-call-icon {
+  width: 26px; height: 26px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -515,9 +783,8 @@ function leaveGroup(group) {
   transition: opacity var(--transition), background var(--transition), color var(--transition);
   flex-shrink: 0;
 }
-
-.tm-item:hover .tm-leave-btn { opacity: 1; }
-.tm-leave-btn:hover { background: rgba(220, 38, 38, 0.12); color: var(--danger); }
+.tm-item:hover .tm-call-icon { opacity: 1; }
+.tm-call-icon:hover { background: var(--accent); color: white; }
 
 .tm-empty-small {
   padding: 8px 16px;
@@ -532,7 +799,6 @@ function leaveGroup(group) {
   flex-direction: column;
   overflow: hidden;
 }
-
 .tm-main-header {
   height: 60px;
   background: var(--surface);
@@ -543,10 +809,8 @@ function leaveGroup(group) {
   gap: 12px;
   flex-shrink: 0;
 }
-
 .tm-back-btn {
-  width: 32px;
-  height: 32px;
+  width: 32px; height: 32px;
   border: none;
   border-radius: 8px;
   background: var(--surface-alt);
@@ -556,7 +820,6 @@ function leaveGroup(group) {
   justify-content: center;
   cursor: pointer;
 }
-
 .tm-main-title {
   flex: 1;
   font-size: 0.95rem;
@@ -567,6 +830,7 @@ function leaveGroup(group) {
   white-space: nowrap;
 }
 
+/* Бейдж состояния */
 .tm-conn-badge {
   display: flex;
   align-items: center;
@@ -577,29 +841,23 @@ function leaveGroup(group) {
   border-radius: 20px;
   flex-shrink: 0;
 }
-
 .tm-conn-badge.idle       { background: var(--surface-alt); color: var(--text-muted); }
-.tm-conn-badge.connecting { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
-.tm-conn-badge.connected  { background: rgba(34, 197, 94, 0.15);  color: #22c55e; }
-
+.tm-conn-badge.calling    { background: rgba(245,158,11,.15); color: #f59e0b; }
+.tm-conn-badge.connected  { background: rgba(34,197,94,.15);  color: #22c55e; }
 .tm-conn-dot {
-  width: 7px;
-  height: 7px;
+  width: 7px; height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
 
-/* ── Монитор ── */
+/* ── Пустое состояние ── */
 .tm-monitor {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg);
-  overflow: hidden;
 }
-
-/* Пустое состояние */
 .tm-no-call {
   display: flex;
   flex-direction: column;
@@ -608,10 +866,8 @@ function leaveGroup(group) {
   text-align: center;
   padding: 40px;
 }
-
 .tm-monitor-icon {
-  width: 80px;
-  height: 80px;
+  width: 80px; height: 80px;
   border-radius: 50%;
   background: var(--surface);
   border: 1.5px solid var(--border);
@@ -619,226 +875,25 @@ function leaveGroup(group) {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
-  margin-bottom: 4px;
 }
-
-.tm-no-call-title {
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.tm-no-call-hint {
+.tm-no-call-title { font-size: 1.05rem; font-weight: 600; color: var(--text); }
+.tm-no-call-hint  {
   font-size: 0.875rem;
   color: var(--text-muted);
   max-width: 300px;
   line-height: 1.6;
 }
 
-/* Заглушка звонка */
-.tm-call-stub {
+.tm-join-box {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
   width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 20px;
-  gap: 16px;
+  max-width: 320px;
 }
-
-.tm-video-grid {
+.tm-join-box input {
   flex: 1;
-  position: relative;
-  background: #0b1120;
-  border-radius: var(--radius);
-  overflow: hidden;
-  min-height: 0;
-}
-
-.tm-video-remote {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.tm-video-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  color: #4a5568;
-}
-
-.tm-video-placeholder span {
-  font-size: 0.95rem;
-  color: #64748b;
-}
-
-.tm-video-local {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  width: 120px;
-  height: 80px;
-  background: #152030;
-  border-radius: 8px;
-  border: 1.5px solid rgba(255,255,255,0.1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.tm-video-placeholder.small { gap: 4px; color: #2d3748; }
-
-.tm-video-label {
-  position: absolute;
-  bottom: 6px;
-  left: 10px;
-  font-size: 0.72rem;
-  color: rgba(255,255,255,0.6);
-}
-
-.tm-video-local .tm-video-label {
-  bottom: 4px;
-  left: 6px;
-  font-size: 0.65rem;
-}
-
-/* Статистика */
-.tm-stats {
-  display: flex;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.tm-stat {
-  flex: 1;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 14px;
-  text-align: center;
-}
-
-.tm-stat-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 4px;
-}
-
-.tm-stat-value {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-/* Управление */
-.tm-controls {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.tm-ctrl-btn {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: none;
-  background: var(--surface);
-  border: 1.5px solid var(--border);
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
-}
-
-.tm-ctrl-btn:hover {
-  background: var(--surface-alt);
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.tm-ctrl-btn.danger {
-  background: rgba(220, 38, 38, 0.12);
-  border-color: rgba(220, 38, 38, 0.4);
-  color: var(--danger);
-}
-
-.tm-ctrl-btn.danger:hover {
-  background: var(--danger);
-  color: white;
-  border-color: var(--danger);
-}
-
-/* ── Модал ── */
-.tm-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 500;
-  backdrop-filter: blur(2px);
-}
-
-.tm-modal {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 28px;
-  width: 420px;
-  max-width: calc(100vw - 32px);
-  max-height: 90dvh;
-  overflow-y: auto;
-}
-
-.tm-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.tm-modal-header h3 { font-size: 1rem; }
-
-.tm-modal-close {
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.tm-modal-close:hover { background: var(--surface-alt); color: var(--text); }
-
-.tm-modal-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-
-.tm-modal-field label {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.tm-modal-field input {
-  padding: 9px 12px;
+  padding: 8px 12px;
   background: var(--surface-alt);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
@@ -846,62 +901,9 @@ function leaveGroup(group) {
   font-size: 0.875rem;
   outline: none;
 }
-
-.tm-modal-field input:focus { border-color: var(--accent); }
-
-.tm-member-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 200px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-}
-
-.tm-member-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  color: var(--text);
-  transition: background var(--transition);
-}
-
-.tm-member-row:hover { background: var(--surface-alt); }
-
-.tm-member-row input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-}
-
-.tm-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.tm-btn-outline {
-  padding: 8px 18px;
-  border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: border-color var(--transition), color var(--transition);
-}
-
-.tm-btn-outline:hover { border-color: var(--accent); color: var(--accent); }
-
+.tm-join-box input:focus { border-color: var(--accent); }
 .tm-btn-accent {
-  padding: 8px 18px;
+  padding: 8px 16px;
   border-radius: var(--radius-sm);
   border: none;
   background: var(--accent);
@@ -910,13 +912,205 @@ function leaveGroup(group) {
   font-weight: 600;
   cursor: pointer;
   transition: background var(--transition);
+  white-space: nowrap;
+}
+.tm-btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+.tm-btn-accent:disabled { opacity: 0.4; cursor: default; }
+
+/* ── Звонок ── */
+.tm-call-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 12px;
+  background: var(--bg);
+  overflow: hidden;
 }
 
-.tm-btn-accent:hover { background: var(--accent-hover); }
+/* Видеосетка */
+.tm-video-grid {
+  flex: 1;
+  position: relative;
+  background: #060d1a;
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-height: 0;
+}
 
-/* ══════════════════════════════════════════════════════════
-   МОБАЙЛ
-══════════════════════════════════════════════════════════ */
+/* Удалённое видео */
+.tm-video-remote {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.tm-video-remote.has-stream { opacity: 1; }
+
+/* Плейсхолдер удалённого (нет видеопотока) */
+.tm-video-placeholder-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+.tm-avatar-big {
+  width: 80px; height: 80px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: white;
+}
+
+/* Локальное видео (pip) */
+.tm-video-local {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 140px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255,255,255,0.12);
+  background: #0f1928;
+  display: block;
+}
+
+/* Заглушка при выключенной камере */
+.tm-local-cam-off {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 140px;
+  height: 90px;
+  border-radius: 8px;
+  background: #0f1928;
+  border: 1.5px solid rgba(255,255,255,0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4a5568;
+  pointer-events: none;
+}
+
+/* Лейблы */
+.tm-video-label {
+  position: absolute;
+  font-size: 0.72rem;
+  color: rgba(255,255,255,0.6);
+  background: rgba(0,0,0,0.35);
+  padding: 2px 7px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.remote-label { bottom: 10px; left: 12px; }
+.local-label  { bottom: 14px; right: 16px; }
+
+/* ── Статистика ── */
+.tm-stats {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.tm-stat {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-align: center;
+  min-width: 0;
+}
+.tm-stat-label {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+}
+.tm-stat-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.room-id { font-family: monospace; font-size: 0.78rem; }
+
+/* ── Управление ── */
+.tm-controls {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.tm-ctrl-btn {
+  width: 52px; height: 52px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.tm-ctrl-btn:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+  border-color: var(--accent);
+}
+.tm-ctrl-btn.muted {
+  background: rgba(245,158,11,.12);
+  border-color: rgba(245,158,11,.4);
+  color: #f59e0b;
+}
+.tm-ctrl-btn.danger {
+  background: rgba(220,38,38,.12);
+  border-color: rgba(220,38,38,.4);
+  color: var(--danger);
+}
+.tm-ctrl-btn.danger:hover {
+  background: var(--danger);
+  color: white;
+  border-color: var(--danger);
+}
+.tm-ctrl-btn.share:hover {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+
+/* Тост */
+.tm-copied-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 18px;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  pointer-events: none;
+  z-index: 999;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+}
+
+/* ── Мобайл ── */
 @media (max-width: 768px) {
   .tm-panel {
     position: absolute;
@@ -925,26 +1119,20 @@ function leaveGroup(group) {
     min-width: 0;
     z-index: 1;
   }
-
   .tm-main {
     position: absolute;
     inset: 0;
     width: 100%;
   }
-
   .telemost-content { position: relative; }
-
   .mobile-hidden { display: none !important; }
-
   .tm-panel-header { padding-left: 68px; }
-
   .tm-stats { gap: 6px; }
-  .tm-stat  { padding: 8px 6px; }
-  .tm-stat-label { font-size: 0.65rem; }
-  .tm-stat-value { font-size: 0.8rem; }
-
-  .tm-call-stub { padding: 12px; gap: 10px; }
-  .tm-controls  { gap: 8px; }
-  .tm-ctrl-btn  { width: 46px; height: 46px; }
+  .tm-stat  { padding: 6px 6px; }
+  .tm-stat-label { font-size: 0.62rem; }
+  .tm-stat-value { font-size: 0.78rem; }
+  .tm-call-view  { padding: 10px; gap: 8px; }
+  .tm-controls   { gap: 8px; }
+  .tm-ctrl-btn   { width: 46px; height: 46px; }
 }
 </style>

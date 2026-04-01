@@ -427,6 +427,36 @@
   .backup-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: .875rem; }
   .toggle-row { display: flex; align-items: center; gap: 10px; font-size: .875rem; }
 
+  /* ── Sessions panel ── */
+  .sessions-panel { flex: 1; display: none; flex-direction: column; overflow-y: auto; padding: 24px; gap: 20px; }
+  .sessions-panel.active { display: flex; }
+  .sessions-table-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .sessions-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  .sessions-table th {
+    padding: 10px 16px; text-align: left;
+    color: var(--text-muted); font-size: .75rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .05em;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-alt);
+  }
+  .sessions-table td { padding: 11px 16px; border-bottom: 1px solid var(--border); }
+  .sessions-table tr:last-child td { border-bottom: none; }
+  .sessions-table tr:hover td { background: var(--surface-alt); }
+  .session-name { font-weight: 500; }
+  .session-email { color: var(--text-muted); font-size: .8rem; }
+  .session-expires { font-family: monospace; font-size: .8rem; color: var(--text-muted); }
+  .btn-revoke {
+    padding: 4px 12px; font-size: .78rem;
+    background: transparent; border: 1px solid var(--danger);
+    border-radius: var(--radius-sm); color: var(--danger);
+    transition: .15s; cursor: pointer;
+  }
+  .btn-revoke:hover { background: var(--danger-bg); }
+  .sessions-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: .875rem; }
+
   /* ── Toast ── */
   .toast {
     position: fixed;
@@ -527,6 +557,15 @@
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
           </svg>
           Резервные копии
+        </div>
+        <div class="user-nav-item" id="nav-sessions" onclick="switchView('sessions')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          Активные сеансы
         </div>
       </div>
       <!-- File tree (shown in files view) -->
@@ -671,6 +710,22 @@
           <strong style="color:var(--text)">Как работает:</strong><br>
           "Применить" сохраняет конфиг на сервере — клиенты получат новый адрес при следующей загрузке страницы.<br>
           "Скачать .env.local" — создаёт файл для Vite-разработки. Поместите его в папку <code style="font-size:.8rem">client/</code>.
+        </div>
+      </div>
+
+      <!-- Sessions panel -->
+      <div class="sessions-panel" id="sessions-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <div>
+            <h2 style="font-size:1.1rem;margin-bottom:4px">Активные сеансы</h2>
+            <p style="color:var(--text-muted);font-size:.85rem">Список авторизованных пользователей. Обновляется каждые 15 секунд.</p>
+          </div>
+          <button class="btn btn-outline" onclick="loadSessions()" style="flex-shrink:0">Обновить</button>
+        </div>
+        <div class="sessions-table-card">
+          <div id="sessions-body">
+            <div class="sessions-empty">Загрузка...</div>
+          </div>
         </div>
       </div>
 
@@ -1203,12 +1258,14 @@ function switchView(view) {
   const logsPanel     = document.getElementById('logs-panel');
   const settingsPanel = document.getElementById('settings-panel');
   const backupPanel   = document.getElementById('backup-panel');
+  const sessionsPanel = document.getElementById('sessions-panel');
   const folderTree    = document.getElementById('folder-tree');
   const navFiles      = document.getElementById('nav-files');
   const navServer     = document.getElementById('nav-server');
   const navLogs       = document.getElementById('nav-logs');
   const navSettings   = document.getElementById('nav-settings');
   const navBackup     = document.getElementById('nav-backup');
+  const navSessions   = document.getElementById('nav-sessions');
 
   // Reset all
   filesPanel.style.display = 'none';
@@ -1217,13 +1274,16 @@ function switchView(view) {
   logsPanel.classList.remove('active');
   settingsPanel.classList.remove('active');
   backupPanel.classList.remove('active');
+  sessionsPanel.classList.remove('active');
   navFiles.classList.remove('nav-active');
   navServer.classList.remove('nav-active');
   navLogs.classList.remove('nav-active');
   navSettings.classList.remove('nav-active');
   navBackup.classList.remove('nav-active');
+  navSessions.classList.remove('nav-active');
   stopSrvPoll();
   stopLogsPoll();
+  stopSessionsPoll();
 
   if (view === 'server') {
     serverPanel.classList.add('active');
@@ -1242,6 +1302,10 @@ function switchView(view) {
     navBackup.classList.add('nav-active');
     loadBackupConfig();
     loadBackupList();
+  } else if (view === 'sessions') {
+    sessionsPanel.classList.add('active');
+    navSessions.classList.add('nav-active');
+    startSessionsPoll();
   } else {
     filesPanel.style.display = '';
     folderTree.style.display = '';
@@ -1300,6 +1364,72 @@ function startLogsPoll() {
 }
 function stopLogsPoll() {
   if (logsPollTimer) { clearInterval(logsPollTimer); logsPollTimer = null; }
+}
+
+// ── Active sessions tab ───────────────────────────────────────────────────────
+let sessionsPollTimer = null;
+
+function startSessionsPoll() {
+  stopSessionsPoll();
+  loadSessions();
+  sessionsPollTimer = setInterval(loadSessions, 15000);
+}
+function stopSessionsPoll() {
+  if (sessionsPollTimer) { clearInterval(sessionsPollTimer); sessionsPollTimer = null; }
+}
+
+async function loadSessions() {
+  const body = document.getElementById('sessions-body');
+  try {
+    const r = await fetch(`${API}/admin/sessions`, { headers: authHeaders() });
+    if (!r.ok) { body.innerHTML = '<div class="sessions-empty">Ошибка загрузки</div>'; return; }
+    const d = await r.json();
+    const sessions = d.sessions || [];
+    if (sessions.length === 0) {
+      body.innerHTML = '<div class="sessions-empty">Нет активных сеансов</div>';
+      return;
+    }
+    const rows = sessions.map(s => {
+      const exp = new Date(s.expires_at * 1000).toLocaleString('ru-RU');
+      return `<tr>
+        <td><div class="session-name">${escHtml(s.full_name)}</div>
+            <div class="session-email">${escHtml(s.email)}</div></td>
+        <td class="session-expires">${exp}</td>
+        <td><button class="btn-revoke" onclick="revokeSession(${s.session_id})">Завершить</button></td>
+      </tr>`;
+    }).join('');
+    body.innerHTML = `<table class="sessions-table">
+      <thead><tr>
+        <th>Пользователь</th>
+        <th>Сеанс истекает</th>
+        <th></th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+  } catch {
+    body.innerHTML = '<div class="sessions-empty">Нет связи с сервером</div>';
+  }
+}
+
+async function revokeSession(sessionId) {
+  try {
+    const r = await fetch(`${API}/admin/sessions/revoke?session_id=${sessionId}`, {
+      method: 'DELETE',
+      headers: authHeaders()
+    });
+    if (r.ok) {
+      showToast('Сеанс завершён', 'ok');
+      loadSessions();
+    } else {
+      showToast('Ошибка при завершении сеанса', 'error');
+    }
+  } catch {
+    showToast('Нет связи с сервером', 'error');
+  }
+}
+
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function colorizeLogLine(line) {

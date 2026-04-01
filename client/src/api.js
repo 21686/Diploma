@@ -7,7 +7,8 @@ function autoDetectBase() {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return 'http://localhost:50501/api/v1'
   }
-  return `${protocol}//${hostname}:50501/api/v1`
+  if (protocol === 'https:') return `https://${hostname}/api/v1`
+  return `http://${hostname}:50501/api/v1`
 }
 
 let _apiBase = import.meta.env.VITE_API_BASE || autoDetectBase()

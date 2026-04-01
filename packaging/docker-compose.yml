@@ -1,21 +1,45 @@
-version: '3.8'
 services:
-  postgres:
-    image: postgres:15-alpine
+
+  pulse-db:
+    image: postgres:16-alpine
     container_name: pulse_postgres
     environment:
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_USER: pulse
-      POSTGRES_DB: pulse
-    ports:
-      - "5429:5432"
+      POSTGRES_USER:     ${PULSE_DB_USER:-pulse}
+      POSTGRES_PASSWORD: ${PULSE_DB_PASSWORD:-pulse}
+      POSTGRES_DB:       ${PULSE_DB_NAME:-corporate_system}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pulse_pgdata:/var/lib/postgresql/data
+    networks:
+      - pulse-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pulse"]
+      test: ["CMD-SHELL", "pg_isready -U ${PULSE_DB_USER:-pulse} -d ${PULSE_DB_NAME:-corporate_system}"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
+
+  pulse-server:
+    image: pulse-server:latest
+    container_name: pulse_server
+    depends_on:
+      pulse-db:
+        condition: service_healthy
+    ports:
+      - "50501:50501"
+    volumes:
+      - ./db_config.json:/opt/pulse/db_config.json:ro
+      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro
+      - ./web_config.json:/opt/pulse/web_config.json:ro
+      - ./client_config.json:/opt/pulse/client_config.json:ro
+      - pulse_storage:/opt/pulse/storage
+    networks:
+      - pulse-net
+    restart: unless-stopped
+
+networks:
+  pulse-net:
+    driver: bridge
+
 volumes:
-  pgdata:
+  pulse_pgdata:
+  pulse_storage:
