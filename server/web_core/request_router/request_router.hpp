@@ -15,6 +15,7 @@
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
 #include "services/profile_service/profile_service.hpp"
+#include "telemost_service.hpp"
 
 namespace webCore {
 
@@ -143,6 +144,12 @@ class RequestRouter {
   /// @brief GET /api/v1/admin/logs?lines=N
   error HandleAdminGetLogs(const crow::request& req, crow::response& res);
 
+  /// @brief GET /api/v1/admin/sessions
+  error HandleAdminGetSessions(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/admin/sessions/revoke?session_id=N
+  error HandleAdminRevokeSession(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/client-config (public)
   error HandleGetClientConfig(const crow::request& req, crow::response& res);
 
@@ -210,6 +217,26 @@ class RequestRouter {
   /// @brief GET /api/v1/calendar/department-head?user_id=N
   error HandleCalendarDeptHead(const crow::request& req, crow::response& res);
 
+  /// [Route Handlers — TeleMost (WebRTC signaling)]
+
+  /// @brief POST /api/v1/telemost/rooms  body: {user_id}
+  error HandleTeleMostCreateRoom(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/telemost/rooms/join  body: {room_id, user_id}
+  error HandleTeleMostJoinRoom(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/telemost/rooms?room_id=X
+  error HandleTeleMostGetRoom(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/telemost/signal  body: {room_id, from_user_id, to_user_id, type, payload}
+  error HandleTeleMostSendSignal(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/telemost/signals?user_id=N
+  error HandleTeleMostGetSignals(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/telemost/rooms?room_id=X&user_id=N
+  error HandleTeleMostCloseRoom(const crow::request& req, crow::response& res);
+
   /// [Construction & Destruction]
 
 #pragma region RequestRouter::Construct
@@ -272,6 +299,8 @@ class RequestRouter {
   boardSvc::BoardServicePtr boardService = nullptr;
   /// @brief Calendar HTTP→gRPC bridge
   calendarSvc::CalendarServicePtr calendarService = nullptr;
+  /// @brief TeleMost WebRTC signaling HTTP→gRPC bridge
+  teleMostSvc::TeleMostServicePtr teleMostService = nullptr;
 };
 
 }  // namespace webCore

@@ -126,6 +126,22 @@ RequestRouter::RequestRouter(const Config& config) {
     }
   }
 
+  // Initialize telemost gRPC client
+  auto [teleMostAddress, teleMostAddrErr] =
+      grpcLoader.GetString("telemost_grpc_address");
+  if (teleMostAddrErr) {
+    logger.Error("Failed to read telemost_grpc_address: " +
+                 teleMostAddrErr->What());
+  } else {
+    auto [teleMostSvcInstance, teleMostErr] =
+        teleMostSvc::TeleMostService::Create(teleMostAddress);
+    if (teleMostErr) {
+      logger.Error("Failed to create TeleMostService: " + teleMostErr->What());
+    } else {
+      this->teleMostService = std::move(teleMostSvcInstance);
+    }
+  }
+
   // Load storage root from web config
   auto [webLoader, webLoadErr] =
       config::ConfigLoader::Load(config.webConfigPath);
@@ -1089,6 +1105,105 @@ error RequestRouter::HandleFileDelete(const crow::request& req,
   std::filesystem::remove(fsPath, ec);
 
   logger.Info("File deleted: id=" + std::to_string(fileId));
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Get Active Sessions
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetSessions(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminSessionsHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  if (!this->authService) {
+    this->writeError(res, 503, "Auth service unavailable");
+    return nullptr;
+  }
+
+  auto [sessions, err] = this->authService->GetActiveSessions();
+  if (err) {
+    logger.Error("GetActiveSessions failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["sessions"] = sessions;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Revoke Session
+// ────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminRevokeSession(const crow::request& req,
+                                              crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminRevokeSessionHandler");
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  if (!this->authService) {
+    this->writeError(res, 503, "Auth service unavailable");
+    return nullptr;
+  }
+
+  const auto sessionIdStr = req.url_params.get("session_id");
+  if (!sessionIdStr) {
+    this->writeError(res, 400, "Missing session_id");
+    return nullptr;
+  }
+
+  int32_t sessionId = 0;
+  try {
+    sessionId = std::stoi(sessionIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid session_id");
+    return nullptr;
+  }
+
+  const auto err = this->authService->RevokeSession(sessionId);
+  if (err) {
+    logger.Error("RevokeSession failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  logger.Info("Admin revoked session: id=" + std::to_string(sessionId));
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
   this->writeJson(res, 200, response);
@@ -2423,6 +2538,217 @@ error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
     return nullptr;
   }
 
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── TeleMost: Create room ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostCreateRoom(const crow::request& req,
+                                              crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "TeleMostCreateRoom");
+
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("user_id")) {
+    this->writeError(res, 400, "Missing field: user_id");
+    return nullptr;
+  }
+
+  const auto userId  = body["user_id"].get<int32_t>();
+  auto [room, cErr]  = this->teleMostService->CreateRoom(userId);
+  if (cErr) {
+    logger.Error("CreateRoom failed: " + cErr->What());
+    this->writeError(res, 500, cErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Room created: " + room["room_id"].get<std::string>());
+  this->writeJson(res, 201, room);
+  return nullptr;
+}
+
+// ── TeleMost: Join room ───────────────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostJoinRoom(const crow::request& req,
+                                            crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "TeleMostJoinRoom");
+
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("room_id") || !body.contains("user_id")) {
+    this->writeError(res, 400, "Missing fields: room_id and user_id required");
+    return nullptr;
+  }
+
+  const auto roomId  = body["room_id"].get<std::string>();
+  const auto userId  = body["user_id"].get<int32_t>();
+
+  auto [room, jErr]  = this->teleMostService->JoinRoom(roomId, userId);
+  if (jErr) {
+    logger.Error("JoinRoom failed: " + jErr->What());
+    this->writeError(res, 500, jErr->What());
+    return nullptr;
+  }
+
+  logger.Info("User " + std::to_string(userId) + " joined room " + roomId);
+  this->writeJson(res, 200, room);
+  return nullptr;
+}
+
+// ── TeleMost: Get room ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostGetRoom(const crow::request& req,
+                                           crow::response& res) {
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  const auto roomId = req.url_params.get("room_id");
+  if (!roomId) {
+    this->writeError(res, 400, "Missing query param: room_id");
+    return nullptr;
+  }
+
+  auto [room, err] = this->teleMostService->GetRoom(roomId);
+  if (err) {
+    this->writeError(res, 404, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, room);
+  return nullptr;
+}
+
+// ── TeleMost: Send signal ─────────────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostSendSignal(const crow::request& req,
+                                              crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "TeleMostSendSignal");
+
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("room_id") || !body.contains("from_user_id") ||
+      !body.contains("type") || !body.contains("payload")) {
+    this->writeError(res, 400,
+                     "Missing fields: room_id, from_user_id, type, payload");
+    return nullptr;
+  }
+
+  const auto roomId     = body["room_id"].get<std::string>();
+  const auto fromUserId = body["from_user_id"].get<int32_t>();
+  const auto toUserId   = body.value("to_user_id", 0);
+  const auto type       = body["type"].get<std::string>();
+  const auto payload    = body["payload"].get<std::string>();
+
+  const auto sErr = this->teleMostService->SendSignal(
+      roomId, fromUserId, toUserId, type, payload);
+  if (sErr) {
+    logger.Error("SendSignal failed: " + sErr->What());
+    this->writeError(res, 500, sErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── TeleMost: Get signals (polling) ──────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostGetSignals(const crow::request& req,
+                                              crow::response& res) {
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query param: user_id");
+    return nullptr;
+  }
+
+  int32_t userId;
+  try {
+    userId = std::stoi(userIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id");
+    return nullptr;
+  }
+
+  auto [signals, gErr] = this->teleMostService->GetSignals(userId);
+  if (gErr) {
+    this->writeError(res, 500, gErr->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"signals", signals}});
+  return nullptr;
+}
+
+// ── TeleMost: Close room ──────────────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostCloseRoom(const crow::request& req,
+                                             crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "TeleMostCloseRoom");
+
+  if (!this->teleMostService) {
+    this->writeError(res, 503, "TeleMost service unavailable");
+    return nullptr;
+  }
+
+  const auto roomIdParam = req.url_params.get("room_id");
+  const auto userIdParam = req.url_params.get("user_id");
+  if (!roomIdParam || !userIdParam) {
+    this->writeError(res, 400, "Missing query params: room_id and user_id");
+    return nullptr;
+  }
+
+  int32_t userId;
+  try {
+    userId = std::stoi(userIdParam);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id");
+    return nullptr;
+  }
+
+  const auto lErr = this->teleMostService->CloseRoom(roomIdParam, userId);
+  if (lErr) {
+    logger.Error("CloseRoom failed: " + lErr->What());
+    this->writeError(res, 500, lErr->What());
+    return nullptr;
+  }
+
+  logger.Info("User " + std::to_string(userId) + " left room " +
+              std::string(roomIdParam));
   this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }

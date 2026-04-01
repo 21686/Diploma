@@ -252,6 +252,20 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/sessions")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetSessions(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/sessions/revoke")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminRevokeSession(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/client-config")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
@@ -400,6 +414,50 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleCalendarDeptHead(req, res);
+        return res;
+      });
+
+  // ── TeleMost (WebRTC signaling) ──────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostCreateRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostGetRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostCloseRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms/join")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostJoinRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/signal")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostSendSignal(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/signals")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostGetSignals(req, res);
         return res;
       });
 
