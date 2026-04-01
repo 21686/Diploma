@@ -228,6 +228,71 @@ std::tuple<int32_t, std::string, error> AuthService::ValidateToken(
   }
 }
 
+// ── Session management
+// ───────────────────────────────────────────────────────────────
+
+std::tuple<nlohmann::json, error> AuthService::GetActiveSessions() {
+  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return {nlohmann::json::array(),
+            errors::New("Database connection is not available")};
+  }
+
+  try {
+    pqxx::work tx{*this->dbConnection};
+
+    const auto result = tx.exec(
+        "SELECT s.session_id, s.employee_id, "
+        "       EXTRACT(EPOCH FROM s.expires_at)::bigint AS expires_at, "
+        "       e.full_name, e.email "
+        "FROM public.sessions s "
+        "JOIN public.Employees e ON e.employee_id = s.employee_id "
+        "WHERE s.expires_at > CURRENT_TIMESTAMP "
+        "ORDER BY s.expires_at ASC");
+
+    tx.commit();
+
+    nlohmann::json sessions = nlohmann::json::array();
+    for (const auto& row : result) {
+      nlohmann::json session;
+      session["session_id"]  = row["session_id"].as<int32_t>();
+      session["employee_id"] = row["employee_id"].as<int32_t>();
+      session["full_name"]   = row["full_name"].c_str();
+      session["email"]       = row["email"].c_str();
+      session["expires_at"]  = row["expires_at"].as<int64_t>();
+      sessions.push_back(session);
+    }
+
+    return {sessions, nullptr};
+
+  } catch (const std::exception& exception) {
+    logger.Error("GetActiveSessions failed: " + std::string(exception.what()));
+    return {nlohmann::json::array(), errors::New("Database query failed")};
+  }
+}
+
+error AuthService::RevokeSession(int32_t sessionId) {
+  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return errors::New("Database connection is not available");
+  }
+
+  try {
+    pqxx::work tx{*this->dbConnection};
+    tx.exec("DELETE FROM public.sessions WHERE session_id = " +
+            tx.quote(sessionId));
+    tx.commit();
+    logger.Info("Session revoked: id=" + std::to_string(sessionId));
+    return nullptr;
+
+  } catch (const std::exception& exception) {
+    logger.Error("RevokeSession failed: " + std::string(exception.what()));
+    return errors::New("Database query failed");
+  }
+}
+
 // ── Public API
 // ───────────────────────────────────────────────────────────────────
 

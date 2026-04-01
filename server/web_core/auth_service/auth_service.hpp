@@ -53,6 +53,13 @@ class AuthService {
   std::tuple<int32_t, std::string, error> ValidateToken(
       const std::string& token);
 
+  /// @brief Returns all currently active sessions with employee info
+  /// @return [sessions JSON array, error]
+  std::tuple<nlohmann::json, error> GetActiveSessions();
+
+  /// @brief Revokes (deletes) a session by its session_id
+  error RevokeSession(int32_t sessionId);
+
   /// [Construction & Destruction]
 
 #pragma region AuthService::Construct
