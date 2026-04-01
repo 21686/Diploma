@@ -20,6 +20,15 @@
 - [ ] **Внешняя почта** — `external_mail_stub.cpp` только логирует намерение. Реализовать SMTP через libcurl или vmime
 - [ ] **Telemost** — только UI-заглушка, нет WebRTC/video бэкенда и gRPC сервиса
 
+## Телемост (WebRTC видеоконференции)
+
+- [x] **WR-01: Сигнальный gRPC-сервис** — `telemost_service` (порт 50507), методы `CreateRoom`, `JoinRoom`, `SendSignal`, `GetSignals`, `GetRoom`, `CloseRoom`. Комнаты и очереди сигналов — in-memory с mutex. `telemost_grpc_address: localhost:50507` добавлен в `grpc_config.json`
+- [x] **WR-02: HTTP-маршруты** — `POST /api/v1/telemost/rooms`, `GET /api/v1/telemost/rooms`, `DELETE /api/v1/telemost/rooms`, `POST /api/v1/telemost/rooms/join`, `POST /api/v1/telemost/signal`, `GET /api/v1/telemost/signals`
+- [x] **WR-03: STUN** — `stun:stun.l.google.com:19302` захардкожен в `TelemostView.vue` (в `RTCPeerConnection` конфиге). TURN не требуется для локальной сети
+- [x] **WR-04: Клиент — комната** — `TelemostView.vue` полностью реализован: `RTCPeerConnection`, `getUserMedia`, обмен SDP/ICE через polling каждые 1 с, видеосетка remote+local(pip), управление камерой/микрофоном, статистика WebRTC (RTT, кодек, разрешение)
+- [x] **WR-05: Клиент — вход в комнату** — при звонке отправляется сообщение в мессенджер с ID комнаты; вход по ID через поле «Введите ID комнаты» или через URL `?room=XXXX`
+- [ ] **WR-06: Мультиплексирование (опционально)** — для звонков более чем 2 участников реализовать топологию Mesh (каждый соединяется с каждым) или SFU (один сервер пересылает потоки)
+
 ## Документация
 
 - [ ] **V1.0.md** — добавить сравнительную таблицу технологий (фронтенд, бэкенд, БД, транспорт)
