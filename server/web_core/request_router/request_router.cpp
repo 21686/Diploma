@@ -7,6 +7,10 @@
 
 namespace webCore {
 
+namespace policy {
+inline constexpr auto MinPasswordLength = 4;
+}  // namespace policy
+
 // ── Factory
 // ─────────────────────────────────────────────────────────────────────
 
@@ -277,6 +281,54 @@ error RequestRouter::HandleProfileRequest(const crow::request& req,
 
   logger.Info("Profile returned for user_id=" + std::to_string(userId));
   this->writeJson(res, 200, profileData);
+  return nullptr;
+}
+
+// ── Profile: Change Password
+// ─────────────────────────────────────────────────
+
+error RequestRouter::HandleProfileChangePassword(const crow::request& req,
+                                                 crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "ChangePasswordHandler");
+
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("user_id") || !body.contains("current_password") ||
+      !body.contains("new_password")) {
+    this->writeError(res, 400, "Missing required fields");
+    return nullptr;
+  }
+
+  const auto userId          = body["user_id"].get<int32_t>();
+  const auto currentPassword = body["current_password"].get<std::string>();
+  const auto newPassword     = body["new_password"].get<std::string>();
+
+  if (newPassword.size() < policy::MinPasswordLength) {
+    this->writeError(res, 400, "Новый пароль должен быть не короче 4 символов");
+    return nullptr;
+  }
+
+  const auto err = this->profileService->ChangePassword(userId, currentPassword, newPassword);
+  if (err) {
+    logger.Warning("ChangePassword failed for user_id=" + std::to_string(userId) +
+                   ": " + err->What());
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  logger.Info("Password changed for user_id=" + std::to_string(userId));
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }
 
@@ -1658,6 +1710,102 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
   nlohmann::json response = nlohmann::json::object();
   response["employees"] = employees;
   this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Create Employee
+// ────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminCreateEmployee(const crow::request& req,
+                                               crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminCreateEmployeeHandler");
+
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
+    return nullptr;
+  }
+
+  // Verify admin token
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("full_name") || !body.contains("email") ||
+      !body.contains("position") || !body.contains("password")) {
+    this->writeError(res, 400, "Missing required fields: full_name, email, position, password");
+    return nullptr;
+  }
+
+  const auto employeeData = NewEmployeeData{
+      .fullName     = body["full_name"].get<std::string>(),
+      .email        = body["email"].get<std::string>(),
+      .position     = body["position"].get<std::string>(),
+      .password     = body["password"].get<std::string>(),
+      .departmentId = body.value("department_id", int32_t{0}),
+  };
+
+  auto [newEmployeeId, createErr] = this->profileService->CreateEmployee(employeeData);
+  if (createErr) {
+    logger.Warning("CreateEmployee failed: " + createErr->What());
+    this->writeError(res, 400, createErr->What());
+    return nullptr;
+  }
+
+  logger.Info("Employee created: id=" + std::to_string(newEmployeeId) +
+              " email=" + employeeData.email);
+  this->writeJson(res, 200,
+                  nlohmann::json{{"ok", true}, {"employee_id", newEmployeeId}});
+  return nullptr;
+}
+
+// ── Admin: Get Departments
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetDepartments(const crow::request& req,
+                                               crow::response& res) {
+  static auto logger = kvalog::CreateLogger("web", "AdminDepartmentsHandler");
+
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  auto [departments, err] = this->profileService->GetDepartments();
+  if (err) {
+    logger.Error("GetDepartments failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  this->writeJson(res, 200, nlohmann::json{{"departments", departments}});
   return nullptr;
 }
 

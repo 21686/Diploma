@@ -13,25 +13,24 @@ namespace webCore {
 // ─────────────────────────────────────────────────────────────────────
 
 std::tuple<ProfileServicePtr, error> ProfileService::Create(
-    const std::string& dbConfigPath) {
+    const std::string & dbConfigPath) {
   static auto logger = kvalog::CreateLogger("profile", "ProfileService");
 
-  // Загружаем конфигурацию базы данных
+  // Load database configuration
   auto [loader, loadErr] = config::ConfigLoader::Load(dbConfigPath);
   if (loadErr) {
     return {nullptr, errors::Wrap(loadErr, "Failed to load DB config")};
   }
 
-  auto [host, hostErr] = loader.GetString("host");
-  auto [dbname, dbErr] = loader.GetString("dbname");
-  auto [user, userErr] = loader.GetString("user");
+  auto [host, hostErr]     = loader.GetString("host");
+  auto [dbname, dbErr]     = loader.GetString("dbname");
+  auto [user, userErr]     = loader.GetString("user");
   auto [password, passErr] = loader.GetString("password");
-  auto [port, portErr] = loader.GetInt("port");
+  auto [port, portErr]     = loader.GetInt("port");
 
   const auto fieldErr = errors::Join(hostErr, dbErr, userErr, passErr, portErr);
   if (fieldErr) {
-    return {nullptr,
-            errors::Wrap(fieldErr, "DB config missing required fields")};
+    return {nullptr, errors::Wrap(fieldErr, "DB config missing required fields")};
   }
 
   const auto connectionString =
@@ -46,12 +45,12 @@ std::tuple<ProfileServicePtr, error> ProfileService::Create(
 // ── Constructor / Destructor
 // ─────────────────────────────────────────────────────
 
-ProfileService::ProfileService(const Config& config) {
+ProfileService::ProfileService(const Config & config) {
   static auto logger = kvalog::CreateLogger("profile", "ProfileService");
   try {
     this->dbConnection =
         std::make_unique<pqxx::connection>(config.connectionString);
-  } catch (const std::exception& exception) {
+  } catch (const std::exception & exception) {
     logger.Error("Failed to connect to DB: " + std::string(exception.what()));
   }
 }
@@ -65,8 +64,7 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
   static auto logger = kvalog::CreateLogger("profile", "ProfileService");
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
-    return {nlohmann::json{},
-            errors::New("Database connection is not available")};
+    return {nlohmann::json{}, errors::New("Database connection is not available")};
   }
 
   if (userId <= 0) {
@@ -76,7 +74,7 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
   try {
     pqxx::work transaction{*this->dbConnection};
 
-    // Запрашиваем данные сотрудника
+    // Fetch employee record by id
     const auto query =
         "SELECT full_name, email, position, accessible_folders "
         "FROM Employees WHERE employee_id = " +
@@ -87,18 +85,18 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
 
     if (result.empty()) {
       return {nlohmann::json{},
-              errors::Errorf("Employee with id={} not found", userId)};
+              errors::New("Employee with id=" + std::to_string(userId) + " not found")};
     }
 
-    const auto& row = result[0];
+    const auto & row = result[0];
 
     nlohmann::json profileData;
-    profileData["avatar"] = "👤";
+    profileData["avatar"]   = "👤";
     profileData["full_name"] = row["full_name"].c_str();
-    profileData["email"] = row["email"].c_str();
+    profileData["email"]    = row["email"].c_str();
     profileData["position"] = row["position"].c_str();
 
-    // Разбираем JSONB-массив папок: ["/shared/dev", "/shared/docs", ...]
+    // Parse accessible_folders JSONB array
     nlohmann::json folders = nlohmann::json::array();
     if (!row["accessible_folders"].is_null()) {
       try {
@@ -113,9 +111,161 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
     logger.Info("Profile loaded for employee_id=" + std::to_string(userId));
     return {profileData, nullptr};
 
-  } catch (const std::exception& exception) {
+  } catch (const std::exception & exception) {
     logger.Error("DB error loading profile: " + std::string(exception.what()));
     return {nlohmann::json{}, errors::New("Database query failed")};
+  }
+}
+
+// ── ChangePassword
+// ────────────────────────────────────────────────────────────
+
+error ProfileService::ChangePassword(int32_t userId,
+                                     const std::string & currentPassword,
+                                     const std::string & newPassword) {
+  static auto logger = kvalog::CreateLogger("profile", "ChangePassword");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return errors::New("Database connection is not available");
+  }
+
+  if (userId <= 0) {
+    return errors::New("Invalid user_id");
+  }
+
+  if (newPassword.empty()) {
+    return errors::New("New password must not be empty");
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Verify that the provided current password matches the stored hash
+    const auto verifyResult = transaction.exec(
+        "SELECT employee_id FROM Employees WHERE employee_id = " +
+        transaction.quote(userId) +
+        " AND password_hash = " + transaction.quote(currentPassword) +
+        " AND status = 'работает'");
+
+    if (verifyResult.empty()) {
+      transaction.abort();
+      return errors::New("Текущий пароль указан неверно");
+    }
+
+    // Update to the new password
+    transaction.exec(
+        "UPDATE Employees SET password_hash = " + transaction.quote(newPassword) +
+        ", updated_at = CURRENT_TIMESTAMP WHERE employee_id = " +
+        transaction.quote(userId));
+    transaction.commit();
+
+    logger.Info("Password changed for employee_id=" + std::to_string(userId));
+    return nullptr;
+
+  } catch (const std::exception & exception) {
+    logger.Error("ChangePassword DB error: " + std::string(exception.what()));
+    return errors::New("Database query failed");
+  }
+}
+
+// ── CreateEmployee
+// ────────────────────────────────────────────────────────────
+
+std::tuple<int32_t, error> ProfileService::CreateEmployee(
+    const NewEmployeeData & data) {
+  static auto logger = kvalog::CreateLogger("profile", "CreateEmployee");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return {0, errors::New("Database connection is not available")};
+  }
+
+  if (data.fullName.empty() || data.email.empty() ||
+      data.position.empty() || data.password.empty()) {
+    return {0, errors::New("All fields are required")};
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Ensure email is unique across all employees
+    const auto existingEmployee = transaction.exec(
+        "SELECT employee_id FROM Employees WHERE email = " +
+        transaction.quote(data.email));
+
+    if (!existingEmployee.empty()) {
+      transaction.abort();
+      return {0, errors::New("Сотрудник с таким email уже существует")};
+    }
+
+    // Insert new employee record
+    const auto insertResult = transaction.exec(
+        "INSERT INTO Employees "
+        "(full_name, email, position, password_hash, accessible_folders, status) "
+        "VALUES (" +
+        transaction.quote(data.fullName) + ", " +
+        transaction.quote(data.email)    + ", " +
+        transaction.quote(data.position) + ", " +
+        transaction.quote(data.password) +
+        ", '[]'::jsonb, 'работает') RETURNING employee_id");
+
+    if (insertResult.empty()) {
+      transaction.abort();
+      return {0, errors::New("Insert returned no rows")};
+    }
+
+    const auto newEmployeeId = insertResult[0]["employee_id"].as<int32_t>();
+
+    // Assign to department if a valid department_id was provided
+    if (data.departmentId > 0) {
+      transaction.exec(
+          "INSERT INTO EmployeeDepartments (employee_id, department_id) VALUES (" +
+          transaction.quote(newEmployeeId) + ", " +
+          transaction.quote(data.departmentId) + ")");
+    }
+
+    transaction.commit();
+
+    logger.Info("Created employee id=" + std::to_string(newEmployeeId) +
+                " email=" + data.email);
+    return {newEmployeeId, nullptr};
+
+  } catch (const std::exception & exception) {
+    logger.Error("CreateEmployee DB error: " + std::string(exception.what()));
+    return {0, errors::New("Database query failed")};
+  }
+}
+
+// ── GetDepartments
+// ────────────────────────────────────────────────────────────
+
+std::tuple<nlohmann::json, error> ProfileService::GetDepartments() {
+  static auto logger = kvalog::CreateLogger("profile", "GetDepartments");
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return {nlohmann::json::array(), errors::New("Database connection is not available")};
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Fetch all departments ordered by name
+    const auto result = transaction.exec(
+        "SELECT department_id, name FROM Departments ORDER BY name");
+    transaction.commit();
+
+    nlohmann::json departments = nlohmann::json::array();
+    for (const auto & row : result) {
+      nlohmann::json department;
+      department["department_id"] = row["department_id"].as<int32_t>();
+      department["name"]          = row["name"].c_str();
+      departments.push_back(department);
+    }
+
+    return {departments, nullptr};
+
+  } catch (const std::exception & exception) {
+    logger.Error("GetDepartments DB error: " + std::string(exception.what()));
+    return {nlohmann::json::array(), errors::New("Database query failed")};
   }
 }
 

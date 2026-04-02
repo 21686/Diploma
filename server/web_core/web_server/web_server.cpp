@@ -53,6 +53,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/profile/change-password")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileChangePassword(req, res);
+        return res;
+      });
+
   // ── Messenger ────────────────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
@@ -242,6 +249,20 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleAdminGetEmployees(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateEmployee(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetDepartments(req, res);
         return res;
       });
 

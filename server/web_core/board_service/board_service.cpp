@@ -1,5 +1,7 @@
 #include "board_service.hpp"
 
+#include <iostream>
+
 namespace boardSvc {
 
 // ── Helpers
@@ -425,8 +427,7 @@ std::tuple<nlohmann::json, error> BoardService::GetEmployees() {
 
   nlohmann::json members = nlohmann::json::array();
   for (const auto& m : res.members()) {
-    members.push_back(
-        {{"employee_id", m.employee_id()}, {"full_name", m.full_name()}});
+    members.push_back({{"id", m.employee_id()}, {"full_name", m.full_name()}});
   }
   return {members, nullptr};
 }
@@ -1103,7 +1104,7 @@ error RunBoardServer(const std::string& address,
     return errors::Wrap(createErr, "RunBoardServer: failed to create server");
   }
 
-  std::println("[INFO] Board gRPC server listening on {}", address);
+  std::cout << "[INFO] Board gRPC server listening on " << address << "\n";
 
   while (!shutdownFlag.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

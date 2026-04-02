@@ -48,6 +48,9 @@ class RequestRouter {
   /// @brief GET /api/v1/profile?user_id=N
   error HandleProfileRequest(const crow::request& req, crow::response& res);
 
+  /// @brief POST /api/v1/profile/change-password  body: {user_id, current_password, new_password}
+  error HandleProfileChangePassword(const crow::request& req, crow::response& res);
+
   /// [Route Handlers — Messenger]
 
   /// @brief POST /api/v1/messenger/send
@@ -140,6 +143,12 @@ class RequestRouter {
 
   /// @brief GET /api/v1/admin/employees
   error HandleAdminGetEmployees(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/admin/employees/create  body: {full_name, email, position, password, department_id}
+  error HandleAdminCreateEmployee(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/admin/departments
+  error HandleAdminGetDepartments(const crow::request& req, crow::response& res);
 
   /// @brief GET /api/v1/admin/logs?lines=N
   error HandleAdminGetLogs(const crow::request& req, crow::response& res);

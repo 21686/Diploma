@@ -1,5 +1,7 @@
 #include "telemost_service.hpp"
 
+#include <iostream>
+
 namespace teleMostSvc {
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -402,7 +404,7 @@ error RunTeleMostServer(const std::string& address,
                         "RunTeleMostServer: failed to create server");
   }
 
-  std::println("[INFO] TeleMost gRPC server listening on {}", address);
+  std::cout << "[INFO] TeleMost gRPC server listening on " << address << "\n";
 
   while (!shutdownFlag.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
