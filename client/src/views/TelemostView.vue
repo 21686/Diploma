@@ -626,8 +626,8 @@ function copyRoomId() {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const COLORS = [
-  '#0369a1', '#059669', '#7c3aed', '#b45309',
-  '#dc2626', '#0284c7', '#d97706', '#4f46e5',
+  '#6d28d9', '#059669', '#7c3aed', '#b45309',
+  '#dc2626', '#8b5cf6', '#d97706', '#4f46e5',
 ]
 function avatarColor(id) { return COLORS[(id || 0) % COLORS.length] }
 

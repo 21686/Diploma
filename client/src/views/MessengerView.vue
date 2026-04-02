@@ -485,7 +485,7 @@ onUnmounted(() => {
 
 .chat-item.active {
   background: var(--accent-glow);
-  border: 1px solid rgba(2,132,199,0.3);
+  border: 1px solid rgba(124, 58, 237, 0.3);
 }
 
 .chat-avatar {
@@ -732,7 +732,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--accent, #0284c7);
+  color: var(--accent, #7c3aed);
   text-decoration: none;
   cursor: pointer;
 }

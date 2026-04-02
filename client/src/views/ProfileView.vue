@@ -66,6 +66,46 @@
           </div>
         </div>
 
+        <!-- Смена пароля -->
+        <div class="settings-section">
+          <h3 class="section-title">Безопасность</h3>
+
+          <div class="password-form">
+            <div class="pw-field">
+              <label class="pw-label">Текущий пароль</label>
+              <input
+                type="password"
+                class="pw-input"
+                v-model="pwCurrent"
+                placeholder="Текущий пароль"
+              />
+            </div>
+            <div class="pw-field">
+              <label class="pw-label">Новый пароль</label>
+              <input
+                type="password"
+                class="pw-input"
+                v-model="pwNew"
+                placeholder="Новый пароль"
+              />
+            </div>
+            <div class="pw-field">
+              <label class="pw-label">Повторите новый пароль</label>
+              <input
+                type="password"
+                class="pw-input"
+                v-model="pwConfirm"
+                placeholder="Повторите пароль"
+              />
+            </div>
+            <div v-if="pwError" class="pw-error">{{ pwError }}</div>
+            <div v-if="pwSuccess" class="pw-success">{{ pwSuccess }}</div>
+            <button class="pw-btn" :disabled="pwLoading" @click="changePassword">
+              {{ pwLoading ? 'Сохранение...' : 'Сменить пароль' }}
+            </button>
+          </div>
+        </div>
+
         <!-- Настройки внешнего вида -->
         <div class="settings-section">
           <h3 class="section-title">Внешний вид</h3>
@@ -122,6 +162,35 @@
               <span class="toggle-knob" />
             </button>
           </div>
+
+          <div class="setting-row palette-row">
+            <div class="setting-info">
+              <span class="setting-name">Цветовая палитра</span>
+              <span class="setting-desc">Акцентный цвет интерфейса</span>
+            </div>
+            <button class="palette-trigger" @click="showPalettePicker = !showPalettePicker">
+              <span class="palette-trigger-swatch" :style="{ background: currentSwatch }" />
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2.5"
+                   :style="{ transform: showPalettePicker ? 'rotate(180deg)' : '', transition: 'transform 0.2s' }">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+          </div>
+
+          <div v-if="showPalettePicker" class="palette-picker">
+            <button
+              v-for="item in PALETTE_LIST"
+              :key="item.id"
+              class="palette-swatch-btn"
+              :class="{ active: session.palette === item.id }"
+              :title="item.label"
+              @click="session.setPalette(item.id)"
+            >
+              <span class="palette-swatch" :style="{ background: item.swatch }" />
+              <span class="palette-label">{{ item.label }}</span>
+            </button>
+          </div>
         </div>
 
         <!-- Выход -->
@@ -145,15 +214,32 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useSessionStore } from '../stores/session.js'
+import { useSessionStore, PALETTES } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
 import { API_BASE } from '../api.js'
 
 const router  = useRouter()
 const session = useSessionStore()
 
+const PALETTE_LIST = Object.entries(PALETTES).map(([id, data]) => ({
+  id,
+  label:  data.label,
+  swatch: data.swatch,
+}))
+
+const showPalettePicker = ref(false)
+const currentSwatch = computed(() => PALETTES[session.palette]?.swatch ?? '#7c3aed')
+
 const profile   = ref({})
 const isLoading = ref(true)
+
+// Change password
+const pwCurrent = ref('')
+const pwNew     = ref('')
+const pwConfirm = ref('')
+const pwError   = ref('')
+const pwSuccess = ref('')
+const pwLoading = ref(false)
 
 const avatarLetters = computed(() => {
   const name = profile.value.full_name || session.userName || ''
@@ -175,6 +261,50 @@ async function loadProfile() {
     console.error('[Profile]', err)
   } finally {
     isLoading.value = false
+  }
+}
+
+async function changePassword() {
+  pwError.value   = ''
+  pwSuccess.value = ''
+
+  if (!pwCurrent.value || !pwNew.value || !pwConfirm.value) {
+    pwError.value = 'Заполните все поля'
+    return
+  }
+  if (pwNew.value !== pwConfirm.value) {
+    pwError.value = 'Новые пароли не совпадают'
+    return
+  }
+  if (pwNew.value.length < 4) {
+    pwError.value = 'Пароль должен быть не короче 4 символов'
+    return
+  }
+
+  pwLoading.value = true
+  try {
+    const res = await fetch(`${API_BASE}/profile/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: session.userId,
+        current_password: pwCurrent.value,
+        new_password: pwNew.value
+      })
+    })
+    const data = await res.json()
+    if (!res.ok || data.error) {
+      pwError.value = data.error || 'Ошибка смены пароля'
+    } else {
+      pwSuccess.value = 'Пароль успешно изменён'
+      pwCurrent.value = ''
+      pwNew.value     = ''
+      pwConfirm.value = ''
+    }
+  } catch {
+    pwError.value = 'Нет связи с сервером'
+  } finally {
+    pwLoading.value = false
   }
 }
 
@@ -227,7 +357,7 @@ onMounted(loadProfile)
 }
 .back-btn:hover {
   color: var(--accent);
-  background: rgba(2,132,199,0.07);
+  background: rgba(124, 58, 237, 0.07);
 }
 
 .profile-title {
@@ -274,7 +404,7 @@ onMounted(loadProfile)
   font-size: 24px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  box-shadow: 0 4px 16px rgba(2,132,199,0.3);
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.3);
 }
 
 .user-info { flex: 1; }
@@ -403,6 +533,73 @@ onMounted(loadProfile)
 }
 .toggle-btn.on .toggle-knob { transform: translateX(20px); }
 
+/* Палитра */
+.palette-row { align-items: center; }
+
+.palette-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color var(--transition);
+}
+.palette-trigger:hover { border-color: var(--accent); }
+
+.palette-trigger-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.palette-picker {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border);
+}
+
+.palette-swatch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color var(--transition), background var(--transition);
+}
+.palette-swatch-btn:hover { border-color: var(--accent); }
+.palette-swatch-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-glow);
+}
+
+.palette-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+}
+
+.palette-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.palette-swatch-btn.active .palette-label { color: var(--text); }
+
 /* Выход */
 .logout-btn {
   display: flex;
@@ -422,6 +619,63 @@ onMounted(loadProfile)
 .logout-btn:hover {
   background: rgba(220,38,38,0.08);
 }
+
+/* Смена пароля */
+.password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pw-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pw-input {
+  padding: 9px 12px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color var(--transition);
+}
+.pw-input:focus { border-color: var(--accent); }
+
+.pw-error {
+  font-size: 13px;
+  color: var(--danger, #dc2626);
+}
+
+.pw-success {
+  font-size: 13px;
+  color: #16a34a;
+}
+
+.pw-btn {
+  align-self: flex-start;
+  padding: 9px 20px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.pw-btn:hover:not(:disabled) { background: var(--accent-hover, #6d28d9); }
+.pw-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* ══════════════════════════════════════════════════════════
    МОБАЙЛ (≤ 768px)

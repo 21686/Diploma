@@ -524,7 +524,7 @@ onMounted(() => {
 }
 
 .folder-item.active {
-  background: var(--accent-glow, rgba(2,132,199,0.15));
+  background: var(--accent-glow, rgba(124,58,237,0.15));
   color: var(--accent);
 }
 
@@ -645,7 +645,7 @@ onMounted(() => {
   font-size: 0.875rem;
   transition: border-color 0.15s;
 }
-.file-row:hover { border-color: var(--accent, #0284c7); }
+.file-row:hover { border-color: var(--accent, #7c3aed); }
 
 .file-row-name {
   display: flex;
@@ -700,7 +700,7 @@ onMounted(() => {
   box-shadow: 0 4px 20px rgba(0,0,0,0.35);
 }
 .toast.error { border-color: var(--danger, #f38ba8); }
-.toast.success { border-color: var(--accent, #0284c7); }
+.toast.success { border-color: var(--accent, #7c3aed); }
 
 .toast-slide-enter-active,
 .toast-slide-leave-active { transition: all 0.3s ease; }

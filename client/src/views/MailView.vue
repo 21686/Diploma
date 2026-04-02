@@ -990,7 +990,7 @@ function showToast(message, type = 'success') {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--accent, #0284c7);
+  color: var(--accent, #7c3aed);
   text-decoration: none;
   cursor: pointer;
   transition: opacity 0.15s;

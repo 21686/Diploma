@@ -612,7 +612,7 @@ function showToast(message, type = 'success') {
 }
 
 .board-card:hover {
-    border-color: var(--accent, #0284c7);
+    border-color: var(--accent, #7c3aed);
     transform: translateY(-2px);
 }
 
@@ -632,8 +632,8 @@ function showToast(message, type = 'success') {
 }
 
 .badge-admin {
-    background: rgba(2, 132, 199, 0.2);
-    color: var(--accent, #0284c7);
+    background: rgba(124, 58, 237, 0.2);
+    color: var(--accent, #7c3aed);
     padding: 2px 7px;
     border-radius: 99px;
     font-size: 0.72rem;
@@ -729,8 +729,8 @@ function showToast(message, type = 'success') {
 }
 
 .kanban-card:hover {
-    border-color: var(--accent, #0284c7);
-    box-shadow: 0 2px 10px rgba(2, 132, 199, 0.15);
+    border-color: var(--accent, #7c3aed);
+    box-shadow: 0 2px 10px rgba(124, 58, 237, 0.15);
 }
 
 .kanban-card.priority-high { border-left-color: #ef4444; }
@@ -799,7 +799,7 @@ function showToast(message, type = 'success') {
 /* ── Buttons ── */
 .btn-primary {
     padding: 8px 18px;
-    background: var(--accent, #0284c7);
+    background: var(--accent, #7c3aed);
     color: white;
     border: none;
     border-radius: 8px;
@@ -836,8 +836,8 @@ function showToast(message, type = 'success') {
 }
 
 .btn-outline:hover {
-    border-color: var(--accent, #0284c7);
-    background: rgba(2, 132, 199, 0.08);
+    border-color: var(--accent, #7c3aed);
+    background: rgba(124, 58, 237, 0.08);
 }
 
 .btn-back {
@@ -961,7 +961,7 @@ function showToast(message, type = 'success') {
 .field-input:focus,
 .field-select:focus,
 .field-textarea:focus {
-    border-color: var(--accent, #0284c7);
+    border-color: var(--accent, #7c3aed);
 }
 
 .field-textarea {
@@ -996,7 +996,7 @@ function showToast(message, type = 'success') {
 }
 
 .emp-check input[type="checkbox"] {
-    accent-color: var(--accent, #0284c7);
+    accent-color: var(--accent, #7c3aed);
 }
 
 /* ── Empty ── */

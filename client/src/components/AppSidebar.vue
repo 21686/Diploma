@@ -488,7 +488,7 @@ const navItems = [
     align-items: center;
     justify-content: center;
     margin: 0 auto 16px;
-    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);
+    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.4);
     flex-shrink: 0;
 }
 
@@ -635,7 +635,7 @@ const navItems = [
 }
 
 .bell-ev-icon.event {
-    background: rgba(2, 132, 199, 0.15);
+    background: rgba(124, 58, 237, 0.15);
     color: var(--accent);
 }
 
@@ -725,7 +725,7 @@ const navItems = [
 .sidebar-item.active {
     background: var(--sidebar-act);
     color: white;
-    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3);
+    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.3);
 }
 
 .nav-label {
