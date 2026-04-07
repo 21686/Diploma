@@ -16,7 +16,8 @@
 12. [Быстрая шпаргалка](#12-быстрая-шпаргалка)
 13. [Подключение через AmneziaWG (SSH-туннель)](#13-подключение-через-amneziawg-ssh-туннель)
 14. [Настройка HTTPS через Nginx](#14-настройка-https-через-nginx)
-15. [Частые проблемы](#15-частые-проблемы)
+15. [Настройка TURN-сервера (coturn) для Телемоста](#15-настройка-turn-сервера-coturn)
+16. [Частые проблемы](#16-частые-проблемы)
 
 ---
 
@@ -66,7 +67,7 @@
         [PostgreSQL :5432]
 ```
 
-**Важно:** gRPC-порты (50502–50506) нужны только внутри сервера — backend сам к себе обращается через localhost. Снаружи открывать их не нужно. Пользователям нужны только **:50501** (API) и **:8000** (клиент).
+**Важно:** gRPC-порты (50502–50506) нужны только внутри сервера — backend сам к себе обращается через localhost. Снаружи открывать их не нужно. Пользователям нужны только **:50501** (API), **:8000** (клиент) и **:3478** (TURN-сервер для Телемоста).
 
 ---
 
@@ -402,6 +403,8 @@ sudo netfilter-persistent save
 Добавить правила:
 - Protocol: TCP, Port: `8000`, Source: `0.0.0.0/0`
 - Protocol: TCP, Port: `50501`, Source: `0.0.0.0/0`
+- Protocol: TCP+UDP, Port: `3478`, Source: `0.0.0.0/0` *(TURN для Телемоста)*
+- Protocol: UDP, Port: `49152–65535`, Source: `0.0.0.0/0` *(медиапоток TURN)*
 
 ### Проверить что порт доступен снаружи
 
@@ -927,7 +930,156 @@ scp -r client/dist/. root@<IP_сервера>:/var/www/pulse/
 
 ---
 
-## 15. Частые проблемы
+## 15. Настройка TURN-сервера (coturn)
+
+Телемост использует WebRTC для видеозвонков. При работе через интернет (не в одной локальной сети) браузерам необходим **TURN-сервер** — он ретранслирует медиапоток, когда прямое peer-to-peer соединение невозможно из-за NAT или firewall.
+
+Без TURN-сервера звонок зависнет на статусе «Соединение...» или подключится без видео и звука собеседника.
+
+### 15.1 Установка coturn
+
+```bash
+sudo apt update
+sudo apt install -y coturn
+```
+
+### 15.2 Настройка
+
+Открыть файл конфигурации:
+
+```bash
+sudo nano /etc/turnserver.conf
+```
+
+Полностью заменить содержимое на:
+
+```ini
+# Порт для TURN/STUN (стандартный)
+listening-port=3478
+
+# Внешний публичный IP-адрес сервера (обязательно!)
+external-ip=ВАШ_ПУБЛИЧНЫЙ_IP
+
+# Диапазон медиапортов для relay-трафика
+min-port=49152
+max-port=65535
+
+# Идентификатор realm (произвольное имя)
+realm=pulse
+server-name=pulse
+
+# Механизм аутентификации с логином и паролем
+lt-cred-mech
+
+# Учётные данные (логин:пароль)
+# Должны совпадать с теми, что прописаны в TelemostView.vue
+user=pulse:pulse2024
+
+# Логирование
+log-file=/var/log/turnserver.log
+no-stdout-log
+
+# Отключить устаревшие протоколы
+no-tlsv1
+no-tlsv1_1
+```
+
+Подставить публичный IP автоматически:
+
+```bash
+PUBLIC_IP=$(curl -s ifconfig.me)
+sudo sed -i "s/ВАШ_ПУБЛИЧНЫЙ_IP/$PUBLIC_IP/" /etc/turnserver.conf
+
+# Проверить что IP подставился верно
+grep external-ip /etc/turnserver.conf
+```
+
+### 15.3 Включить автозапуск и запустить
+
+```bash
+# Разрешить coturn запускаться как сервис
+echo 'TURNSERVER_ENABLED=1' | sudo tee /etc/default/coturn
+
+# Включить и запустить
+sudo systemctl enable coturn
+sudo systemctl start coturn
+
+# Проверить статус
+sudo systemctl status coturn
+```
+
+Ожидаемый вывод — `Active: active (running)`.
+
+### 15.4 Открыть порты в firewall
+
+```bash
+sudo ufw allow 3478/tcp
+sudo ufw allow 3478/udp
+sudo ufw allow 49152:65535/udp
+sudo ufw reload
+
+# Убедиться что правила применились
+sudo ufw status | grep 3478
+```
+
+На облачных VPS также добавить inbound-правила в панели провайдера (см. раздел [10](#10-открытие-портов)):
+
+| Протокол | Порт              | Назначение                          |
+|----------|-------------------|-------------------------------------|
+| TCP+UDP  | 3478              | TURN/STUN сигнализация              |
+| UDP      | 49152–65535       | Медиапоток (relay-трафик)           |
+
+### 15.5 Проверить работу TURN
+
+Проверить, что coturn принимает соединения:
+
+```bash
+# С самого сервера
+nc -zv localhost 3478
+
+# Снаружи — с другой машины (заменить IP)
+nc -zv ВАШ_IP 3478
+```
+
+Проверить через браузер — открыть `about:webrtc` (Firefox) или `chrome://webrtc-internals` (Chrome) и убедиться что ICE-кандидаты типа `relay` присутствуют при звонке.
+
+### 15.6 Как это работает в приложении
+
+Фронтенд автоматически определяет сервер TURN по `window.location.hostname`:
+
+```js
+// TelemostView.vue — функция buildIceConfig()
+// На localhost — только STUN (нет смысла в TURN при локальной разработке)
+// На любом другом хосте — добавляется TURN на том же сервере, порт 3478
+```
+
+Если логин/пароль TURN были изменены в `turnserver.conf`, обновить их в [client/src/views/TelemostView.vue](client/src/views/TelemostView.vue) в функции `buildIceConfig()`:
+
+```js
+username:   'pulse',      // ← совпадает с user= в turnserver.conf
+credential: 'pulse2024',  // ←
+```
+
+После изменения — пересобрать и загрузить фронтенд:
+
+```bash
+cd client
+npm run build
+scp -r dist/. root@<IP_сервера>:/var/www/pulse/
+```
+
+### 15.7 Обновление после перезагрузки сервера
+
+coturn настроен как systemd-сервис и запустится автоматически. Проверить:
+
+```bash
+sudo systemctl is-enabled coturn   # должно быть: enabled
+sudo systemctl status coturn
+```
+
+---
+
+## 16. Частые проблемы
 
 ### "Connection refused" при открытии сайта
 
