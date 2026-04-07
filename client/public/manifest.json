@@ -1,14 +1,17 @@
 {
+  "id": "/",
   "name": "Pulse — Корпоративный портал",
   "short_name": "Pulse",
   "description": "Корпоративная платформа: почта, задачи, файлы, календарь, мессенджер",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "theme_color": "#0284c7",
-  "background_color": "#ffffff",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#7c3aed",
+  "background_color": "#100d1c",
   "lang": "ru",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/icons/icon-192.svg",
@@ -32,23 +35,27 @@
   "shortcuts": [
     {
       "name": "Почта",
+      "short_name": "Почта",
       "url": "/mail",
       "description": "Открыть почту"
     },
     {
-      "name": "Задачи",
-      "url": "/board",
+      "name": "Мессенджер",
+      "short_name": "Чат",
+      "url": "/messenger",
+      "description": "Открыть мессенджер"
+    },
+    {
+      "name": "Доски задач",
+      "short_name": "Задачи",
+      "url": "/boards",
       "description": "Открыть доску задач"
     },
     {
       "name": "Календарь",
+      "short_name": "Календарь",
       "url": "/calendar",
       "description": "Открыть календарь"
-    },
-    {
-      "name": "Мессенджер",
-      "url": "/messenger",
-      "description": "Открыть мессенджер"
     }
   ],
   "categories": ["business", "productivity"]
