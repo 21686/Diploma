@@ -153,6 +153,12 @@ class RequestRouter {
   /// @brief GET /api/v1/admin/logs?lines=N
   error HandleAdminGetLogs(const crow::request& req, crow::response& res);
 
+  /// @brief GET /api/v1/admin/logs/size
+  error HandleAdminGetLogSize(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/admin/logs/clear
+  error HandleAdminClearLogs(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/admin/sessions
   error HandleAdminGetSessions(const crow::request& req, crow::response& res);
 

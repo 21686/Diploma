@@ -317,7 +317,17 @@ void Menu() {
 // ── Entry point
 // ──────────────────────────────────────────────────────────────────
 
-int main() {
+int main(int argc, char* argv[]) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--start") {
+      const auto err = StartServers();
+      if (err) {
+        std::println("[ERROR] Server error: {}", err->What());
+        return 1;
+      }
+      return 0;
+    }
+  }
   Menu();
   return 0;
 }

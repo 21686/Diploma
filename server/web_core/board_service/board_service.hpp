@@ -126,8 +126,10 @@ class BoardService {
 #pragma endregion
 
  private:
+  /// [Properties]
+
   /// @brief gRPC stub
-  std::unique_ptr<board::BoardService::Stub> stub_;
+  std::unique_ptr<board::BoardService::Stub> stub = nullptr;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -141,9 +143,15 @@ class BoardService {
 ///
 class BoardServiceImpl final : public board::BoardService::Service {
  public:
+  /// [Construction & Destruction]
+
+#pragma region BoardServiceImpl::Construct
+
   explicit BoardServiceImpl(const std::string& dbConnectionString);
 
   ~BoardServiceImpl() override = default;
+
+#pragma endregion
 
   /// @brief Verifies DB connection
   error Init();
@@ -236,7 +244,7 @@ class BoardServiceImpl final : public board::BoardService::Service {
   /// [Properties]
 
   /// @brief PostgreSQL connection
-  std::unique_ptr<pqxx::connection> dbConnection_;
+  std::unique_ptr<pqxx::connection> dbConnection = nullptr;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -261,19 +269,27 @@ class BoardServer {
   /// @brief Gracefully stops the server
   void Shutdown();
 
+  /// [Construction & Destruction]
+
+#pragma region BoardServer::Construct
+
   BoardServer(const BoardServer&) = delete;
   BoardServer& operator=(const BoardServer&) = delete;
 
   ~BoardServer() = default;
 
+#pragma endregion
+
  private:
   BoardServer() = default;
 
+  /// [Properties]
+
   /// @brief Service implementation
-  std::unique_ptr<BoardServiceImpl> serviceImpl_;
+  std::unique_ptr<BoardServiceImpl> serviceImpl = nullptr;
 
   /// @brief gRPC server
-  std::unique_ptr<grpc::Server> server_;
+  std::unique_ptr<grpc::Server> server = nullptr;
 };
 
 // ── Free function

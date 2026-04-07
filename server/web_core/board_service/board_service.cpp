@@ -17,8 +17,9 @@ static int64_t nowUnix() {
 // BoardService (gRPC client)
 // ─────────────────────────────────────────────────────────────────────────────
 
-BoardService::BoardService(std::shared_ptr<grpc::Channel> channel)
-    : stub_(board::BoardService::NewStub(channel)) {}
+BoardService::BoardService(std::shared_ptr<grpc::Channel> channel) {
+  this->stub = board::BoardService::NewStub(channel);
+}
 
 std::tuple<BoardServicePtr, error> BoardService::Create(
     const std::string& grpcAddress) {
@@ -39,7 +40,7 @@ std::tuple<nlohmann::json, error> BoardService::GetBoards(int32_t userId) {
   req.set_user_id(userId);
 
   board::BoardList res;
-  const auto status = this->stub_->GetBoards(&ctx, req, &res);
+  const auto status = this->stub->GetBoards(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -74,7 +75,7 @@ std::tuple<nlohmann::json, error> BoardService::GetBoard(int64_t boardId,
   req.set_user_id(userId);
 
   board::BoardContents res;
-  const auto status = this->stub_->GetBoard(&ctx, req, &res);
+  const auto status = this->stub->GetBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -149,7 +150,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateBoard(
   }
 
   board::BoardResponse res;
-  const auto status = this->stub_->CreateBoard(&ctx, req, &res);
+  const auto status = this->stub->CreateBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -181,7 +182,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateBoard(
   }
 
   board::BoardResponse res;
-  const auto status = this->stub_->UpdateBoard(&ctx, req, &res);
+  const auto status = this->stub->UpdateBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -201,7 +202,7 @@ error BoardService::DeleteBoard(int64_t boardId, int32_t userId) {
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteBoard(&ctx, req, &res);
+  const auto status = this->stub->DeleteBoard(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -223,7 +224,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateColumn(
   req.set_user_id(userId);
 
   board::ColumnResponse res;
-  const auto status = this->stub_->CreateColumn(&ctx, req, &res);
+  const auto status = this->stub->CreateColumn(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -250,7 +251,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateColumn(
   req.set_user_id(userId);
 
   board::ColumnResponse res;
-  const auto status = this->stub_->UpdateColumn(&ctx, req, &res);
+  const auto status = this->stub->UpdateColumn(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -275,7 +276,7 @@ error BoardService::DeleteColumn(int64_t columnId, int64_t boardId,
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteColumn(&ctx, req, &res);
+  const auto status = this->stub->DeleteColumn(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -304,7 +305,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateCard(
   req.set_creator_id(creatorId);
 
   board::CardResponse res;
-  const auto status = this->stub_->CreateCard(&ctx, req, &res);
+  const auto status = this->stub->CreateCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -343,7 +344,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateCard(
   req.set_user_id(userId);
 
   board::CardResponse res;
-  const auto status = this->stub_->UpdateCard(&ctx, req, &res);
+  const auto status = this->stub->UpdateCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -378,7 +379,7 @@ std::tuple<nlohmann::json, error> BoardService::MoveCard(int64_t cardId,
   req.set_user_id(userId);
 
   board::CardResponse res;
-  const auto status = this->stub_->MoveCard(&ctx, req, &res);
+  const auto status = this->stub->MoveCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -402,7 +403,7 @@ error BoardService::DeleteCard(int64_t cardId, int64_t boardId,
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteCard(&ctx, req, &res);
+  const auto status = this->stub->DeleteCard(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -417,7 +418,7 @@ std::tuple<nlohmann::json, error> BoardService::GetEmployees() {
   board::EmptyRequest req;
   board::MemberList res;
 
-  const auto status = this->stub_->GetEmployees(&ctx, req, &res);
+  const auto status = this->stub->GetEmployees(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -436,11 +437,16 @@ std::tuple<nlohmann::json, error> BoardService::GetEmployees() {
 // BoardServiceImpl (gRPC server)
 // ─────────────────────────────────────────────────────────────────────────────
 
-BoardServiceImpl::BoardServiceImpl(const std::string& dbConnectionString)
-    : dbConnection_(std::make_unique<pqxx::connection>(dbConnectionString)) {}
+BoardServiceImpl::BoardServiceImpl(const std::string& dbConnectionString) {
+  try {
+    this->dbConnection = std::make_unique<pqxx::connection>(dbConnectionString);
+  } catch (const std::exception& e) {
+    std::println("[WARN] BoardService: DB connect failed: {}", e.what());
+  }
+}
 
 error BoardServiceImpl::Init() {
-  if (!this->dbConnection_ || !this->dbConnection_->is_open()) {
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Failed to open database connection");
   }
   return nullptr;
@@ -532,7 +538,7 @@ grpc::Status BoardServiceImpl::GetBoards(grpc::ServerContext* /*ctx*/,
                                          const board::GetBoardsRequest* req,
                                          board::BoardList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto uid = std::to_string(req->user_id());
     const auto rows = txn.exec_params(
         "SELECT board_id, name, member_ids, admin_ids, created_at FROM Boards "
@@ -554,7 +560,7 @@ grpc::Status BoardServiceImpl::GetBoard(grpc::ServerContext* /*ctx*/,
                                         const board::GetBoardRequest* req,
                                         board::BoardContents* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied");
@@ -628,7 +634,7 @@ grpc::Status BoardServiceImpl::CreateBoard(grpc::ServerContext* /*ctx*/,
                                            const board::CreateBoardRequest* req,
                                            board::BoardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     // Build member/admin JSON arrays; creator is always admin
     nlohmann::json memberArr = nlohmann::json::array();
@@ -689,7 +695,7 @@ grpc::Status BoardServiceImpl::UpdateBoard(grpc::ServerContext* /*ctx*/,
                                            const board::UpdateBoardRequest* req,
                                            board::BoardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can update board settings");
@@ -732,7 +738,7 @@ grpc::Status BoardServiceImpl::DeleteBoard(grpc::ServerContext* /*ctx*/,
                                            const board::DeleteBoardRequest* req,
                                            board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can delete the board");
@@ -757,7 +763,7 @@ grpc::Status BoardServiceImpl::CreateColumn(
     grpc::ServerContext* /*ctx*/, const board::CreateColumnRequest* req,
     board::ColumnResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can create columns");
@@ -792,7 +798,7 @@ grpc::Status BoardServiceImpl::UpdateColumn(
     grpc::ServerContext* /*ctx*/, const board::UpdateColumnRequest* req,
     board::ColumnResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can rename columns");
@@ -825,7 +831,7 @@ grpc::Status BoardServiceImpl::DeleteColumn(
     grpc::ServerContext* /*ctx*/, const board::DeleteColumnRequest* req,
     board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can delete columns");
@@ -856,7 +862,7 @@ grpc::Status BoardServiceImpl::CreateCard(grpc::ServerContext* /*ctx*/,
                                           const board::CreateCardRequest* req,
                                           board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->creator_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -914,7 +920,7 @@ grpc::Status BoardServiceImpl::UpdateCard(grpc::ServerContext* /*ctx*/,
                                           const board::UpdateCardRequest* req,
                                           board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -970,7 +976,7 @@ grpc::Status BoardServiceImpl::MoveCard(grpc::ServerContext* /*ctx*/,
                                         const board::MoveCardRequest* req,
                                         board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -1006,7 +1012,7 @@ grpc::Status BoardServiceImpl::DeleteCard(grpc::ServerContext* /*ctx*/,
                                           const board::DeleteCardRequest* req,
                                           board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -1034,7 +1040,7 @@ grpc::Status BoardServiceImpl::GetEmployees(grpc::ServerContext* /*ctx*/,
                                             const board::EmptyRequest* /*req*/,
                                             board::MemberList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto rows = txn.exec(
         "SELECT employee_id, full_name FROM Employees "
         "WHERE status = 'работает' ORDER BY full_name");
@@ -1061,35 +1067,35 @@ std::tuple<BoardServerPtr, error> BoardServer::Create(
     return {nullptr, errors::New("gRPC address must not be empty")};
   }
 
-  auto srv = std::shared_ptr<BoardServer>(new BoardServer());
-  srv->serviceImpl_ = std::make_unique<BoardServiceImpl>(dbConnectionString);
+  auto boardServer = std::shared_ptr<BoardServer>(new BoardServer());
+  boardServer->serviceImpl = std::make_unique<BoardServiceImpl>(dbConnectionString);
 
-  const auto initErr = srv->serviceImpl_->Init();
+  const auto initErr = boardServer->serviceImpl->Init();
   if (initErr) {
     return {nullptr, errors::Wrap(initErr, "BoardServiceImpl::Init failed")};
   }
 
   grpc::ServerBuilder builder;
   builder.AddListeningPort(address, grpc::InsecureServerCredentials());
-  builder.RegisterService(srv->serviceImpl_.get());
-  srv->server_ = builder.BuildAndStart();
+  builder.RegisterService(boardServer->serviceImpl.get());
+  boardServer->server = builder.BuildAndStart();
 
-  if (!srv->server_) {
+  if (!boardServer->server) {
     return {nullptr, errors::New("Failed to build gRPC board server")};
   }
 
-  return {srv, nullptr};
+  return {boardServer, nullptr};
 }
 
 void BoardServer::Wait() {
-  if (this->server_) {
-    this->server_->Wait();
+  if (this->server) {
+    this->server->Wait();
   }
 }
 
 void BoardServer::Shutdown() {
-  if (this->server_) {
-    this->server_->Shutdown();
+  if (this->server) {
+    this->server->Shutdown();
   }
 }
 
@@ -1099,18 +1105,18 @@ void BoardServer::Shutdown() {
 error RunBoardServer(const std::string& address,
                      const std::string& dbConnectionString,
                      const std::atomic<bool>& shutdownFlag) {
-  auto [server, createErr] = BoardServer::Create(address, dbConnectionString);
+  auto [boardServer, createErr] = BoardServer::Create(address, dbConnectionString);
   if (createErr) {
     return errors::Wrap(createErr, "RunBoardServer: failed to create server");
   }
 
-  std::cout << "[INFO] Board gRPC server listening on " << address << "\n";
+  std::println("[INFO] Board gRPC server listening on {}", address);
 
   while (!shutdownFlag.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 
-  server->Shutdown();
+  boardServer->Shutdown();
   return nullptr;
 }
 

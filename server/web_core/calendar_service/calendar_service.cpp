@@ -180,8 +180,13 @@ std::tuple<nlohmann::json, error> CalendarService::IsUserDepartmentHead(
 // CalendarServiceImpl (gRPC server)
 // ─────────────────────────────────────────────────────────────────────────────
 
-CalendarServiceImpl::CalendarServiceImpl(const std::string& dbConnectionString)
-    : dbConnection_(std::make_unique<pqxx::connection>(dbConnectionString)) {}
+CalendarServiceImpl::CalendarServiceImpl(const std::string& dbConnectionString) {
+  try {
+    dbConnection_ = std::make_unique<pqxx::connection>(dbConnectionString);
+  } catch (const std::exception& e) {
+    std::println("[WARN] CalendarService: DB connect failed: {}", e.what());
+  }
+}
 
 error CalendarServiceImpl::Init() {
   if (!this->dbConnection_ || !this->dbConnection_->is_open()) {

@@ -273,6 +273,20 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs/size")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetLogSize(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs/clear")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminClearLogs(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/admin/sessions")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;

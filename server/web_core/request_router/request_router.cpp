@@ -1861,6 +1861,85 @@ error RequestRouter::HandleAdminGetLogs(const crow::request& req,
   return nullptr;
 }
 
+// ── Admin: Get Log Size
+// ──────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminGetLogSize(const crow::request& req,
+                                           crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  const auto logPath = std::filesystem::canonical("/proc/self/exe")
+                           .parent_path() / "server.log";
+
+  std::uintmax_t size = 0;
+  std::error_code ec;
+  if (std::filesystem::exists(logPath, ec)) {
+    size = std::filesystem::file_size(logPath, ec);
+    if (ec) size = 0;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["size_bytes"] = size;
+  response["log_path"]   = logPath.string();
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Admin: Clear Logs
+// ──────────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminClearLogs(const crow::request& req,
+                                          crow::response& res) {
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  const auto logPath = std::filesystem::canonical("/proc/self/exe")
+                           .parent_path() / "server.log";
+
+  std::error_code ec;
+  if (std::filesystem::exists(logPath, ec)) {
+    std::ofstream ofs(logPath, std::ios::trunc);
+    if (!ofs.is_open()) {
+      this->writeError(res, 500, "Failed to clear log file");
+      return nullptr;
+    }
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["ok"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
 // ── Board: Get Boards
 // ───────────────────────────────────────────────────────
 
