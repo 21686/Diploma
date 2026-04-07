@@ -53,6 +53,30 @@
             {{ searchQuery ? 'Ничего не найдено' : 'Нет сотрудников' }}
           </div>
         </div>
+
+        <!-- Подключение по коду комнаты -->
+        <div class="tm-join-panel">
+          <div class="tm-section-title">Войти по коду комнаты</div>
+          <div class="tm-join-row">
+            <input
+              v-model="joinRoomId"
+              type="text"
+              class="tm-join-input"
+              placeholder="Код комнаты..."
+              @keydown.enter="joinByRoomIdFromPanel"
+            />
+            <button
+              class="tm-join-btn"
+              :disabled="!joinRoomId.trim()"
+              @click="joinByRoomIdFromPanel"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Основная область -->
@@ -306,11 +330,34 @@ const connLabel = computed(() => ({
 // ── WebRTC refs ───────────────────────────────────────────────────────────────
 const localVideoEl  = ref(null)
 const remoteVideoEl = ref(null)
-let pc              = null
-let localStream     = null
-let pollTimer       = null
+let pc                  = null
+let localStream         = null
+let audioCtx            = null   // Web Audio API контекст для фильтрации
+let muteGainNode        = null   // GainNode для управления микрофоном
+let pollTimer           = null
+let iceCandidateBuffer  = []
+const peerId            = ref(0)
 
-const STUN = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+function buildIceConfig() {
+  const host = window.location.hostname
+  const isLocal = host === 'localhost' || host === '127.0.0.1'
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ]
+  if (!isLocal) {
+    servers.push({
+      urls: [
+        `turn:${host}:3478`,
+        `turn:${host}:3478?transport=tcp`,
+      ],
+      username:   'pulse',
+      credential: 'pulse2024',
+    })
+  }
+  return { iceServers: servers }
+}
+const ICE_CONFIG = buildIceConfig()
 
 // ── Stats ─────────────────────────────────────────────────────────────────────
 const stats      = ref({ rtt: null, videoCodec: null, resolution: null })
@@ -342,14 +389,15 @@ async function updateStats() {
 // ── WebRTC core ───────────────────────────────────────────────────────────────
 
 function createPeerConnection() {
-  pc = new RTCPeerConnection(STUN)
+  iceCandidateBuffer = []
+  pc = new RTCPeerConnection(ICE_CONFIG)
 
   pc.onicecandidate = ({ candidate }) => {
     if (!candidate || !roomId.value) return
     sendSignal({
       room_id:      roomId.value,
       from_user_id: myUserId.value,
-      to_user_id:   0,   // broadcast to peer
+      to_user_id:   peerId.value,
       type:         'ice-candidate',
       payload:      JSON.stringify(candidate),
     })
@@ -370,20 +418,75 @@ function createPeerConnection() {
   }
 }
 
+// Полосный фильтр 800–8000 Гц + динамический компрессор.
+// Возвращает отфильтрованный аудиотрек для передачи собеседнику.
+function buildAudioFilterTrack(stream) {
+  audioCtx     = new AudioContext()
+  const source = audioCtx.createMediaStreamSource(stream)
+  const dest   = audioCtx.createMediaStreamDestination()
+
+  // Highpass 800 Гц — убирает гул, дыхание, низкочастотный фон
+  const highpass       = audioCtx.createBiquadFilter()
+  highpass.type        = 'highpass'
+  highpass.frequency.value = 800
+  highpass.Q.value     = 0.7
+
+  // Lowpass 8000 Гц — убирает высокочастотное шипение и артефакты
+  const lowpass        = audioCtx.createBiquadFilter()
+  lowpass.type         = 'lowpass'
+  lowpass.frequency.value = 8000
+  lowpass.Q.value      = 0.7
+
+  // Компрессор — выравнивает уровень громкости, убирает резкие пики
+  const compressor             = audioCtx.createDynamicsCompressor()
+  compressor.threshold.value   = -24
+  compressor.knee.value        = 10
+  compressor.ratio.value       = 4
+  compressor.attack.value      = 0.003
+  compressor.release.value     = 0.25
+
+  // GainNode для управления mute без разрыва графа
+  muteGainNode             = audioCtx.createGain()
+  muteGainNode.gain.value  = 1.0
+
+  source
+    .connect(highpass)
+    .connect(lowpass)
+    .connect(compressor)
+    .connect(muteGainNode)
+    .connect(dest)
+
+  return dest.stream.getAudioTracks()[0]
+}
+
+const audioConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl:  true,
+}
+
 async function getLocalMedia() {
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: audioConstraints })
   } catch (_) {
     // Fallback: audio only if camera unavailable
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true })
+      localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: audioConstraints })
       camOff.value = true
     } catch (e) {
       throw new Error('Нет доступа к микрофону/камере: ' + e.message)
     }
   }
+
+  // Локальный видеоэлемент — исходный поток (без обработки, без эха)
   if (localVideoEl.value) localVideoEl.value.srcObject = localStream
-  localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
+
+  // В PC добавляем видео как есть, аудио — через фильтр
+  const filteredAudio = buildAudioFilterTrack(localStream)
+  localStream.getVideoTracks().forEach(t => pc.addTrack(t, localStream))
+  if (filteredAudio) {
+    pc.addTrack(filteredAudio, localStream)
+  }
 }
 
 // ── Caller flow ───────────────────────────────────────────────────────────────
@@ -393,6 +496,7 @@ async function initiateCall(employee) {
   if (isMobile.value) showPanel.value = false
 
   callee.value    = employee
+  peerId.value    = employee.id
   callState.value = 'calling'
 
   try {
@@ -439,6 +543,14 @@ async function initiateCall(employee) {
 async function joinByRoomId() {
   const id = joinRoomId.value.trim()
   if (!id) return
+  await joinRoom(id)
+  joinRoomId.value = ''
+}
+
+async function joinByRoomIdFromPanel() {
+  const id = joinRoomId.value.trim()
+  if (!id) return
+  if (isMobile.value) showPanel.value = false
   await joinRoom(id)
   joinRoomId.value = ''
 }
@@ -501,8 +613,15 @@ async function handleSignal(sig) {
   if (sig.type === 'offer') {
     // We are callee: received offer
     if (!roomId.value) roomId.value = sig.room_id
+    peerId.value = sig.from_user_id
     const offer = JSON.parse(sig.payload)
     await pc.setRemoteDescription(new RTCSessionDescription(offer))
+
+    // Сбрасываем ICE-кандидаты, накопленные до получения offer
+    for (const c of iceCandidateBuffer) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch (_) {}
+    }
+    iceCandidateBuffer = []
 
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
@@ -520,13 +639,23 @@ async function handleSignal(sig) {
     if (pc.signalingState !== 'stable') {
       const answer = JSON.parse(sig.payload)
       await pc.setRemoteDescription(new RTCSessionDescription(answer))
+
+      // Сбрасываем ICE-кандидаты, накопленные до получения answer
+      for (const c of iceCandidateBuffer) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch (_) {}
+      }
+      iceCandidateBuffer = []
     }
 
   } else if (sig.type === 'ice-candidate') {
     try {
       const candidate = JSON.parse(sig.payload)
       if (candidate && candidate.candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate))
+        if (pc.remoteDescription) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate))
+        } else {
+          iceCandidateBuffer.push(candidate)
+        }
       }
     } catch (_) {}
 
@@ -574,8 +703,12 @@ async function sendCallInvite(employee, rId) {
 
 function toggleMic() {
   if (!localStream) return
-  localStream.getAudioTracks().forEach(t => { t.enabled = !t.enabled })
   micMuted.value = !micMuted.value
+  if (muteGainNode) {
+    muteGainNode.gain.value = micMuted.value ? 0 : 1
+  } else {
+    localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted.value })
+  }
 }
 
 function toggleCam() {
@@ -587,6 +720,7 @@ function toggleCam() {
 async function hangUp() {
   if (pollTimer)  { clearInterval(pollTimer);  pollTimer  = null }
   if (statsTimer) { clearInterval(statsTimer); statsTimer = null }
+  iceCandidateBuffer = []
 
   if (roomId.value && myUserId.value) {
     try {
@@ -597,6 +731,9 @@ async function hangUp() {
   }
 
   if (pc) { pc.close(); pc = null }
+
+  if (audioCtx) { audioCtx.close(); audioCtx = null }
+  muteGainNode = null
 
   if (localStream) {
     localStream.getTracks().forEach(t => t.stop())
@@ -609,6 +746,7 @@ async function hangUp() {
   callState.value      = 'idle'
   hasRemoteStream.value = false
   callee.value         = null
+  peerId.value         = 0
   roomId.value         = ''
   micMuted.value       = false
   camOff.value         = false
@@ -916,6 +1054,47 @@ onUnmounted(() => {
 }
 .tm-btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
 .tm-btn-accent:disabled { opacity: 0.4; cursor: default; }
+
+/* ── Блок входа по коду в панели ── */
+.tm-join-panel {
+  margin-top: auto;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+.tm-join-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.tm-join-input {
+  flex: 1;
+  padding: 9px 12px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.875rem;
+  outline: none;
+  min-width: 0;
+  transition: border-color var(--transition);
+}
+.tm-join-input:focus { border-color: var(--accent); }
+.tm-join-btn {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.tm-join-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.tm-join-btn:disabled { opacity: 0.4; cursor: default; }
 
 /* ── Звонок ── */
 .tm-call-view {
