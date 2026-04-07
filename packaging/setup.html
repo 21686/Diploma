@@ -398,6 +398,20 @@
 
       <div id="prereq-alert" style="display:none"><div class="alert danger" id="prereq-alert-text"></div></div>
 
+      <div id="deps-install-block" style="display:none;margin-top:12px">
+        <div style="background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:8px;padding:14px 16px">
+          <div style="font-weight:600;margin-bottom:6px">Автоматическая установка Docker</div>
+          <div style="font-size:0.85rem;opacity:0.75;margin-bottom:12px">
+            Инсталлер скачает и установит Docker Engine и Docker Compose через официальный скрипт get.docker.com.<br>
+            Требуется запуск с правами sudo: <code>sudo python3 setup.py</code>
+          </div>
+          <button class="btn btn-primary" id="btn-install-deps" onclick="installDeps()">
+            Установить Docker автоматически
+          </button>
+          <div id="deps-log" style="display:none;margin-top:12px;max-height:180px;overflow-y:auto;font-family:monospace;font-size:0.78rem;background:#080b11;border-radius:6px;padding:10px 12px;line-height:1.5"></div>
+        </div>
+      </div>
+
       <div class="btn-row">
         <button class="btn btn-ghost" onclick="runPrereqCheck()">Проверить снова</button>
         <div class="spacer"></div>
@@ -643,6 +657,7 @@ const S = {
   installDone: false,
   countdownTimer: null,
   progress: 0,
+  _installingDeps: false,
 };
 
 // ── Utils ─────────────────────────────────────────────────────────────────────
@@ -724,6 +739,35 @@ function gotoStep(n) {
 
 // ── Step 1: Prereq ────────────────────────────────────────────────────────────
 
+function appendDepsLog(msg, level) {
+  const box = document.getElementById('deps-log');
+  box.style.display = '';
+  const d = document.createElement('div');
+  d.style.color = level === 's' ? '#4ade80' : level === 'e' ? '#f87171' : level === 'w' ? '#fb923c' : '#94a3b8';
+  d.textContent = msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function installDeps() {
+  const btn = document.getElementById('btn-install-deps');
+  btn.disabled = true;
+  btn.textContent = 'Устанавливаем...';
+  const box = document.getElementById('deps-log');
+  box.innerHTML = '';
+  box.style.display = '';
+  S._installingDeps = true;
+  // Make sure SSE is connected so we receive progress logs
+  if (!S.es || S.es.readyState === EventSource.CLOSED) subscribeEvents();
+  try {
+    await fetch('/api/install-deps', { method: 'POST' });
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Установить Docker автоматически';
+    S._installingDeps = false;
+  }
+}
+
 async function runPrereqCheck() {
   showEl('prereq-alert', false);
   document.getElementById('btn-p1-next').disabled = true;
@@ -746,15 +790,21 @@ async function runPrereqCheck() {
     const ok = d.docker && d.compose && d.port_free;
     document.getElementById('btn-p1-next').disabled = !ok;
 
+    const depsBlock = document.getElementById('deps-install-block');
     if (!d.docker) {
       const a = document.getElementById('prereq-alert'); a.style.display = '';
       document.getElementById('prereq-alert-text').textContent = 'Docker не найден. Установите Docker Desktop и убедитесь, что он запущен.';
+      if (d.can_auto_install) depsBlock.style.display = '';
     } else if (!d.compose) {
       const a = document.getElementById('prereq-alert'); a.style.display = '';
       document.getElementById('prereq-alert-text').textContent = 'Docker Compose не найден. Переустановите Docker Desktop.';
+      if (d.can_auto_install) depsBlock.style.display = '';
     } else if (!d.port_free) {
       const a = document.getElementById('prereq-alert'); a.style.display = '';
       document.getElementById('prereq-alert-text').textContent = 'Порт 50501 занят другим процессом. Освободите его и повторите проверку.';
+      depsBlock.style.display = 'none';
+    } else {
+      depsBlock.style.display = 'none';
     }
 
     // Detect OS for display
@@ -1041,7 +1091,29 @@ function subscribeEvents() {
       const d = JSON.parse(ev.data);
 
       if (d.message !== undefined) {
-        appendLog(d.message, d.level === 'success' ? 's' : d.level === 'error' ? 'e' : d.level === 'warning' ? 'w' : '');
+        const lvl = d.level === 'success' ? 's' : d.level === 'error' ? 'e' : d.level === 'warning' ? 'w' : '';
+        if (S._installingDeps) {
+          appendDepsLog(d.message, lvl);
+        } else {
+          appendLog(d.message, lvl);
+        }
+      }
+
+      if (d.type === 'DEPS_DONE') {
+        S._installingDeps = false;
+        const btn = document.getElementById('btn-install-deps');
+        btn.disabled = false;
+        btn.textContent = 'Установить Docker автоматически';
+        appendDepsLog('✓ Docker установлен. Проверяем зависимости...', 's');
+        runPrereqCheck();
+      }
+
+      if (d.type === 'DEPS_ERROR') {
+        S._installingDeps = false;
+        const btn = document.getElementById('btn-install-deps');
+        btn.disabled = false;
+        btn.textContent = 'Попробовать снова';
+        appendDepsLog('✗ Установка не удалась. Подробности выше.', 'e');
       }
 
       if (d.type === 'DOCKER_DONE') {

@@ -111,14 +111,24 @@
   .error-msg { font-size: 0.8rem; color: var(--danger); margin-top: 10px; min-height: 18px; }
 
   /* ── Main admin view ── */
-  #admin-view { flex: 1; display: flex; overflow: hidden; }
+  #admin-view { flex: 1; display: flex; overflow: hidden; position: relative; }
+
+  /* Sidebar — всегда overlay, открывается только через бургер */
   .sidebar {
-    width: 260px; flex-shrink: 0;
+    position: fixed;
+    top: 56px; left: 0;
+    width: 280px;
+    height: calc(100dvh - 56px);
+    z-index: 200;
     background: var(--surface);
     border-right: 1px solid var(--border);
     display: flex; flex-direction: column;
-    overflow: hidden;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 6px 0 28px rgba(0,0,0,0.45);
   }
+  .sidebar.open { transform: translateX(0); }
   .sidebar-header {
     padding: 12px 16px 8px;
     border-bottom: 1px solid var(--border);
@@ -500,6 +510,93 @@
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .toast.error { border-color: var(--danger); }
   .toast.ok    { border-color: var(--success); }
+
+  /* ── Бургер-кнопка ── */
+  .burger-btn {
+    display: flex;
+    align-items: center; justify-content: center;
+    width: 38px; height: 38px;
+    flex-shrink: 0;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .burger-btn:hover { border-color: var(--accent); background: var(--accent-glow); }
+
+  /* Backdrop */
+  #sidebar-backdrop {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(3px);
+    z-index: 199;
+  }
+  #sidebar-backdrop.visible { display: block; }
+
+  /* Content занимает всю ширину (sidebar теперь overlay) */
+  .content { flex: 1; width: 100%; }
+
+  /* ── Mobile ≤ 640px ── */
+  @media (max-width: 640px) {
+    .topbar { padding: 0 12px; gap: 10px; }
+    .topbar-title { display: none; }
+    .topbar-admin { font-size: 0.75rem; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .btn-logout { padding: 5px 10px; font-size: 0.75rem; }
+
+    #login-view { padding: 16px; align-items: flex-start; padding-top: 60px; }
+    .login-card { width: 100%; padding: 24px 18px; }
+
+    .content-body { padding: 10px; }
+    .server-panel,
+    .backup-panel,
+    .logs-panel,
+    .sessions-panel,
+    .employees-panel { padding: 10px; gap: 12px; }
+
+    .content-header { padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+    .content-header h2 { font-size: 0.85rem; }
+    .btn { padding: 7px 10px; font-size: 0.78rem; }
+
+    .subfolders-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+    .folder-tile { padding: 10px; }
+    .folder-tile-name { font-size: 0.78rem; }
+
+    .file-row { grid-template-columns: 1fr auto; gap: 8px; padding: 8px 10px; }
+    .file-row-size { display: none; }
+
+    .employees-table-card,
+    .sessions-table-card { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .employees-table,
+    .sessions-table { min-width: 500px; }
+
+    .status-card { flex-direction: column; align-items: flex-start; gap: 10px; }
+    .server-btns { flex-wrap: wrap; width: 100%; }
+    .server-btns .btn { flex: 1; min-width: 110px; text-align: center; }
+
+    .log-card { min-height: 160px; max-height: 240px; }
+    .log-body, .logs-full-body { font-size: 0.7rem; }
+
+    .backup-row { grid-template-columns: 1fr auto; gap: 8px; padding: 8px 10px; }
+    .backup-date { display: none; }
+    .backup-form-card { padding: 12px; }
+    .form-row { grid-template-columns: 1fr; gap: 10px; }
+    .folder-card { padding: 12px; }
+
+    .modal-backdrop { align-items: flex-end; padding: 0; }
+    .modal {
+      width: 100%; max-width: 100%;
+      border-radius: var(--radius) var(--radius) 0 0;
+      max-height: 88dvh;
+      padding: 20px 16px 28px;
+    }
+    .modal-actions { flex-wrap: wrap; }
+    .modal-actions button { flex: 1; min-width: 100px; }
+    .employee-list { max-height: 150px; }
+  }
+}
 </style>
 </head>
 <body>
@@ -507,6 +604,11 @@
 
   <!-- Topbar -->
   <div class="topbar">
+    <button class="burger-btn" onclick="toggleMobileSidebar()" aria-label="Меню" id="burger-btn" style="display:none">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
     <div class="topbar-logo">
       <div class="logo-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -541,7 +643,8 @@
 
   <!-- Admin main view -->
   <div id="admin-view" style="display:none">
-    <div class="sidebar">
+    <div id="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <div class="sidebar" id="admin-sidebar">
       <!-- Admin section nav -->
       <div class="admin-nav">
         <div class="user-nav-title">Администрирование</div>
@@ -622,7 +725,10 @@
       <!-- Logs panel -->
       <div class="logs-panel" id="logs-panel">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
-          <h2 style="margin:0;font-size:1.1rem">Логи сервера</h2>
+          <div style="display:flex;align-items:center;gap:14px">
+            <h2 style="margin:0;font-size:1.1rem">Логи сервера</h2>
+            <span id="logs-file-size" style="font-size:.78rem;color:var(--text-muted);background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);padding:2px 8px"></span>
+          </div>
           <div style="display:flex;gap:8px;align-items:center">
             <select id="logs-lines-select" onchange="refreshServerLogs()" style="padding:5px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.8rem">
               <option value="100">Последние 100</option>
@@ -634,6 +740,7 @@
               <input type="checkbox" id="logs-autoscroll" checked> Авто-прокрутка
             </label>
             <button class="btn btn-outline" onclick="refreshServerLogs()" style="padding:5px 12px;font-size:.8rem">Обновить</button>
+            <button class="btn btn-danger-outline" onclick="clearServerLogs()" style="padding:5px 12px;font-size:.8rem">Очистить лог</button>
           </div>
         </div>
         <div class="logs-full-card">
@@ -1009,9 +1116,11 @@ async function doLogin() {
 function logout() {
   sessionStorage.clear();
   adminToken = ''; adminId = 0; adminFull = '';
+  closeMobileSidebar();
   document.getElementById('admin-view').style.display = 'none';
   document.getElementById('login-view').style.display = 'flex';
   document.getElementById('btn-logout').style.display = 'none';
+  document.getElementById('burger-btn').style.display = 'none';
   document.getElementById('admin-name').textContent = '';
 }
 
@@ -1039,6 +1148,7 @@ async function showAdminView() {
   document.getElementById('login-view').style.display  = 'none';
   document.getElementById('admin-view').style.display  = 'flex';
   document.getElementById('btn-logout').style.display  = 'inline-block';
+  document.getElementById('burger-btn').style.display  = 'flex';
   document.getElementById('admin-name').textContent     = adminFull;
   await Promise.all([loadFolders(), loadEmployees()]);
 }
@@ -1331,11 +1441,25 @@ async function confirmDelete() {
   }
 }
 
+// ── Mobile sidebar ────────────────────────────────────────────────────────────
+function toggleMobileSidebar() {
+  const sidebar  = document.getElementById('admin-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const isOpen   = sidebar.classList.contains('open');
+  sidebar.classList.toggle('open', !isOpen);
+  backdrop.classList.toggle('visible', !isOpen);
+}
+function closeMobileSidebar() {
+  document.getElementById('admin-sidebar').classList.remove('open');
+  document.getElementById('sidebar-backdrop').classList.remove('visible');
+}
+
 // ── View switching ────────────────────────────────────────────────────────────
 let currentView = 'files';
 let srvPollTimer = null;
 
 function switchView(view) {
+  closeMobileSidebar();
   currentView = view;
   const filesPanel    = document.getElementById('files-panel');
   const serverPanel   = document.getElementById('server-panel');
@@ -1380,6 +1504,7 @@ function switchView(view) {
   } else if (view === 'logs') {
     logsPanel.classList.add('active');
     navLogs.classList.add('nav-active');
+    loadLogSize();
     startLogsPoll();
   } else if (view === 'settings') {
     settingsPanel.classList.add('active');
@@ -1648,6 +1773,26 @@ async function refreshServerLogs() {
       body.scrollTop = body.scrollHeight;
     }
   } catch {}
+  loadLogSize();
+}
+
+async function loadLogSize() {
+  try {
+    const r = await fetch(`${API}/admin/logs/size`, { headers: authHeaders() });
+    if (!r.ok) return;
+    const d = await r.json();
+    const el = document.getElementById('logs-file-size');
+    if (el) el.textContent = formatSize(d.size_bytes || 0);
+  } catch {}
+}
+
+async function clearServerLogs() {
+  if (!confirm('Очистить файл логов? Это действие необратимо.')) return;
+  try {
+    const r = await fetch(`${API}/admin/logs/clear`, { method: 'DELETE', headers: authHeaders() });
+    if (!r.ok) { alert('Не удалось очистить логи'); return; }
+    await refreshServerLogs();
+  } catch { alert('Ошибка при очистке логов'); }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

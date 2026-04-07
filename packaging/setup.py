@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """
-Pulse Server Setup — HTTP control panel backend.
+Pulse Server Setup — HTTP control panel backend (browser) or interactive CLI.
 Runs on port 50500. No pip dependencies (stdlib only).
+
+Usage:
+  python3 setup.py              — browser wizard (default)
+  python3 setup.py --terminal   — interactive terminal setup (no browser needed)
 """
+from __future__ import annotations  # Python 3.8 compatibility for X | Y type hints
 
 import http.server
 import json
@@ -442,11 +447,14 @@ def _server_alive() -> bool:
 
 def _compose_cmd() -> list | None:
     """Return the docker compose command prefix available on this system."""
-    for cmd in [["docker", "compose", "version"], ["docker-compose", "--version"]]:
+    for check, prefix in [
+        (["docker", "compose", "version"], ["docker", "compose"]),
+        (["docker-compose",  "--version"],  ["docker-compose"]),
+    ]:
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=5)
+            r = subprocess.run(check, capture_output=True, timeout=5)
             if r.returncode == 0:
-                return cmd[:2]
+                return prefix
         except Exception:
             continue
     return None
@@ -468,6 +476,131 @@ def _log(message: str, level: str = "info"):
 
 # ── Background tasks ──────────────────────────────────────────────────────────
 
+def _task_install_deps():
+    """Auto-install Docker Engine + Compose plugin on Linux (Debian/Ubuntu/RHEL)."""
+    system = platform.system()
+    if system != "Linux":
+        _log("Автоустановка поддерживается только на Linux.", "error")
+        _broadcast({"type": "DEPS_ERROR"})
+        return
+
+    _log("Начинаем установку зависимостей...", "info")
+
+    if os.geteuid() != 0:
+        _log("Для установки необходимы права суперпользователя (sudo).", "error")
+        _log("Запустите инсталлер командой: sudo python3 setup.py", "error")
+        _broadcast({"type": "DEPS_ERROR"})
+        return
+
+    has_apt = subprocess.run(["which", "apt-get"], capture_output=True).returncode == 0
+    has_dnf = subprocess.run(["which", "dnf"],     capture_output=True).returncode == 0
+    has_yum = subprocess.run(["which", "yum"],     capture_output=True).returncode == 0
+
+    def _run(cmd: list, desc: str) -> bool:
+        _log(f"→ {desc}", "info")
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"},
+        )
+        for line in proc.stdout:
+            line = line.rstrip()
+            if line:
+                _log(line, "info")
+        proc.wait()
+        if proc.returncode != 0:
+            _log(f"✗ Ошибка: {' '.join(cmd[:3])}", "error")
+            return False
+        return True
+
+    # Check if Docker is already installed
+    docker_check = subprocess.run(["docker", "version"], capture_output=True)
+    if docker_check.returncode == 0:
+        _log("Docker уже установлен.", "info")
+    else:
+        _log("Устанавливаем Docker Engine...", "info")
+        get_docker_script = INSTALL_DIR / "_get-docker.sh"
+        try:
+            import urllib.request
+            _log("Загружаем скрипт установки Docker (get.docker.com)...", "info")
+            urllib.request.urlretrieve("https://get.docker.com", str(get_docker_script))
+            get_docker_script.chmod(0o755)
+            ok = _run(["sh", str(get_docker_script)], "Установка Docker")
+        except Exception as e:
+            _log(f"Не удалось загрузить get.docker.com: {e}. Устанавливаем из системного репозитория.", "warning")
+            ok = False
+        finally:
+            try:
+                get_docker_script.unlink()
+            except Exception:
+                pass
+
+        if not ok:
+            # Fallback: install docker.io from distro repo
+            if has_apt:
+                ok = (
+                    _run(["apt-get", "update", "-y"], "apt-get update") and
+                    _run(["apt-get", "install", "-y", "docker.io", "docker-compose-plugin"],
+                         "Установка docker.io + docker-compose-plugin")
+                )
+            elif has_dnf:
+                ok = _run(["dnf", "install", "-y", "docker-ce", "docker-ce-cli",
+                            "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"],
+                           "Установка Docker (dnf)")
+            elif has_yum:
+                ok = _run(["yum", "install", "-y", "docker-ce", "docker-ce-cli",
+                            "containerd.io", "docker-compose-plugin"],
+                           "Установка Docker (yum)")
+            else:
+                _log("Не найден поддерживаемый менеджер пакетов (apt/dnf/yum).", "error")
+                ok = False
+
+            if not ok:
+                _broadcast({"type": "DEPS_ERROR"})
+                return
+
+    # Enable and start Docker daemon
+    _log("Запускаем службу Docker...", "info")
+    subprocess.run(["systemctl", "enable", "docker"], capture_output=True)
+    subprocess.run(["systemctl", "start",  "docker"], capture_output=True)
+    time.sleep(2)
+
+    # Add real user to docker group
+    if REAL_USER and REAL_USER != "root":
+        subprocess.run(["usermod", "-aG", "docker", REAL_USER], capture_output=True)
+        _log(f"Пользователь '{REAL_USER}' добавлен в группу docker.", "info")
+        _log("Чтобы запускать Docker без sudo — перезайдите в систему.", "info")
+
+    # Verify Docker responds
+    verify = subprocess.run(["docker", "version"], capture_output=True, timeout=10)
+    if verify.returncode != 0:
+        _log("Docker установлен, но демон не отвечает. Попробуйте перезагрузить систему.", "error")
+        _broadcast({"type": "DEPS_ERROR"})
+        return
+
+    # Ensure Docker Compose is available
+    compose_ok = False
+    for cmd in [["docker", "compose", "version"], ["docker-compose", "--version"]]:
+        try:
+            if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
+                compose_ok = True
+                break
+        except Exception:
+            continue
+
+    if not compose_ok:
+        _log("Docker Compose не найден, устанавливаем плагин...", "info")
+        if has_apt:
+            _run(["apt-get", "install", "-y", "docker-compose-plugin"], "Установка docker-compose-plugin")
+        elif has_dnf:
+            _run(["dnf", "install", "-y", "docker-compose-plugin"], "Установка docker-compose-plugin")
+        elif has_yum:
+            _run(["yum", "install", "-y", "docker-compose-plugin"], "Установка docker-compose-plugin")
+
+    _log("✓ Все зависимости установлены!", "success")
+    _broadcast({"type": "DEPS_DONE"})
+
+
 def _task_docker_start():
     import socket as _socket
     db_port = 5432
@@ -487,24 +620,96 @@ def _task_docker_start():
 
     _log("Запуск PostgreSQL через Docker Compose...", "info")
     compose_cmd = None
-    for cmd in [["docker", "compose", "version"], ["docker-compose", "--version"]]:
+    for check, prefix in [
+        (["docker", "compose", "version"], ["docker", "compose"]),
+        (["docker-compose",  "--version"],  ["docker-compose"]),
+    ]:
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=5)
+            r = subprocess.run(check, capture_output=True, timeout=5)
             if r.returncode == 0:
-                compose_cmd = cmd[:2]
+                compose_cmd = prefix
                 break
         except Exception:
             continue
 
     if compose_cmd is None:
-        _log("Docker Compose не найден. Установите Docker Desktop или docker-compose.", "error")
-        _broadcast({"type": "error", "message": "docker_not_found"})
-        return
+        _log("Docker Compose не найден, пробуем установить...", "warning")
+
+        def _try_compose() -> list | None:
+            env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+            # 1. apt docker-compose-plugin (Ubuntu 22.04+ / Docker CE repo)
+            subprocess.run(["apt-get", "install", "-y", "-qq", "docker-compose-plugin"],
+                           capture_output=True, timeout=120, env=env)
+            if subprocess.run(["docker", "compose", "version"],
+                               capture_output=True, timeout=5).returncode == 0:
+                return ["docker", "compose"]
+
+            # 2. Download standalone binary from GitHub
+            _log("Скачиваем docker-compose binary с GitHub...", "info")
+            import urllib.request as _ur
+            import stat as _stat
+            arch = subprocess.run(["uname", "-m"], capture_output=True,
+                                  text=True).stdout.strip() or "x86_64"
+            ver  = "v2.27.1"
+            url  = f"https://github.com/docker/compose/releases/download/{ver}/docker-compose-linux-{arch}"
+            dst  = "/usr/local/bin/docker-compose"
+            try:
+                _ur.urlretrieve(url, dst)
+                os.chmod(dst, os.stat(dst).st_mode | _stat.S_IEXEC | _stat.S_IXGRP | _stat.S_IXOTH)
+                if subprocess.run(["docker-compose", "--version"],
+                                   capture_output=True, timeout=5).returncode == 0:
+                    return ["docker-compose"]
+            except Exception as e:
+                _log(f"Не удалось скачать binary: {e}", "warning")
+
+            # 3. Add Docker CE apt repo and retry
+            _log("Добавляем репозиторий Docker CE...", "info")
+            try:
+                codename = subprocess.run(
+                    ["bash", "-c", ". /etc/os-release && echo ${VERSION_CODENAME:-focal}"],
+                    capture_output=True, text=True).stdout.strip() or "focal"
+                gpg_dir = "/etc/apt/keyrings"
+                os.makedirs(gpg_dir, exist_ok=True)
+                subprocess.run(
+                    ["bash", "-c",
+                     f"curl -fsSL https://download.docker.com/linux/ubuntu/gpg"
+                     f" | gpg --dearmor -o {gpg_dir}/docker.gpg"],
+                    capture_output=True, timeout=30)
+                with open("/etc/apt/sources.list.d/docker-ce.list", "w") as f:
+                    f.write(
+                        f"deb [arch=amd64 signed-by={gpg_dir}/docker.gpg] "
+                        f"https://download.docker.com/linux/ubuntu {codename} stable\n"
+                    )
+                subprocess.run(["apt-get", "update", "-qq"],
+                               capture_output=True, timeout=120, env=env)
+                subprocess.run(["apt-get", "install", "-y", "-qq", "docker-compose-plugin"],
+                               capture_output=True, timeout=180, env=env)
+                if subprocess.run(["docker", "compose", "version"],
+                                   capture_output=True, timeout=5).returncode == 0:
+                    return ["docker", "compose"]
+            except Exception as e:
+                _log(f"Ошибка добавления репозитория: {e}", "warning")
+
+            return None
+
+        compose_cmd = _try_compose()
+
+        if compose_cmd is None:
+            _log("Docker Compose установить не удалось. Установите вручную:", "error")
+            _log("  curl -SL https://github.com/docker/compose/releases/download/"
+                 "v2.27.1/docker-compose-linux-x86_64 \\", "error")
+            _log("       -o /usr/local/bin/docker-compose && "
+                 "chmod +x /usr/local/bin/docker-compose", "error")
+            _install_phase["v"] = "docker_error"
+            _broadcast({"type": "DOCKER_ERROR"})
+            return
+        _log(f"Docker Compose готов: {' '.join(compose_cmd)}", "success")
 
     dc_file = INSTALL_DIR / "docker-compose.yml"
     if not dc_file.exists():
         _log("docker-compose.yml не найден в директории установки.", "error")
-        _broadcast({"type": "error", "message": "no_compose_file"})
+        _install_phase["v"] = "docker_error"
+        _broadcast({"type": "DOCKER_ERROR"})
         return
 
     # Remove any existing container with the same name to avoid name conflicts
@@ -608,33 +813,41 @@ def _task_db_init(db: dict):
     schema_path = INSTALL_DIR / "schema.sql"
     config_path = INSTALL_DIR / "install_config.json"
 
-    # Step 1 — generate schema via server binary
-    _log("Генерация схемы базы данных...", "info")
+    # Step 1 — obtain schema.sql
+    # Priority: pre-bundled schema.sql > generate via binary
     def _fail(msg: str):
         _log(msg, "error")
         _install_phase["v"] = "db_error"
         _broadcast({"type": "DB_ERROR"})
 
-    if not BINARY_PATH.exists():
-        _fail(f"Серверный бинарник не найден: {BINARY_PATH}")
-        return
-
-    try:
-        result = subprocess.run(
-            [str(BINARY_PATH)],
-            input=f"1\n{config_path}\n{schema_path}\n4\n",
-            capture_output=True,
-            text=True,
-            cwd=str(INSTALL_DIR),
-            timeout=30,
-        )
-        if not schema_path.exists():
-            _fail(f"schema.sql не создан. Вывод: {result.stdout[:400]}")
+    if schema_path.exists() and schema_path.stat().st_size > 100:
+        _log(f"Используется готовый schema.sql ({schema_path.stat().st_size} байт).", "success")
+    else:
+        _log("Генерация схемы базы данных через серверный бинарник...", "info")
+        if not BINARY_PATH.exists():
+            _fail(f"Серверный бинарник не найден: {BINARY_PATH}")
             return
-        _log(f"schema.sql создан ({schema_path.stat().st_size} байт)", "success")
-    except Exception as e:
-        _fail(f"Ошибка генерации схемы: {e}")
-        return
+        try:
+            result = subprocess.run(
+                [str(BINARY_PATH)],
+                input=f"1\n{config_path}\n{schema_path}\n4\n",
+                capture_output=True,
+                text=True,
+                cwd=str(INSTALL_DIR),
+                timeout=30,
+            )
+            if not schema_path.exists() or schema_path.stat().st_size < 100:
+                _fail(
+                    "schema.sql не создан. Возможно, бинарник собран под другую ОС. "
+                    "Запустите build_installer.sh на машине сборки чтобы включить "
+                    "готовый schema.sql в пакет. "
+                    f"Вывод бинарника: {result.stdout[:300]}"
+                )
+                return
+            _log(f"schema.sql создан ({schema_path.stat().st_size} байт).", "success")
+        except Exception as e:
+            _fail(f"Ошибка генерации схемы: {e}")
+            return
 
     # Step 2 — create DB user and database
     _log("Создание пользователя и базы данных...", "info")
@@ -867,10 +1080,13 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                     port_free = (s.connect_ex(("localhost", 50501)) != 0)
             except Exception:
                 port_free = True
+            # can_auto_install: Linux + running as root (or sudo)
+            can_auto_install = (platform.system() == "Linux" and os.geteuid() == 0)
             _send_json(self, {
-                "docker":    docker_ok,
-                "compose":   compose_ok,
-                "port_free": port_free,
+                "docker":           docker_ok,
+                "compose":          compose_ok,
+                "port_free":        port_free,
+                "can_auto_install": can_auto_install,
             })
             return
 
@@ -1196,6 +1412,11 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             _send_json(self, {"ok": True})
             return
 
+        if path == "/api/install-deps":
+            threading.Thread(target=_task_install_deps, daemon=True).start()
+            _send_json(self, {"ok": True})
+            return
+
         if path in ("/api/docker/start", "/api/docker/retry"):
             _install_phase["v"] = ""
             threading.Thread(target=_task_docker_start, daemon=True).start()
@@ -1310,9 +1531,239 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
     pass
 
 
+# ── Terminal setup ────────────────────────────────────────────────────────────
+
+def _tprint(msg: str, level: str = ""):
+    """Print to terminal with colour."""
+    GREEN  = "\033[92m"
+    RED    = "\033[91m"
+    YELLOW = "\033[93m"
+    RESET  = "\033[0m"
+    prefix = {"s": GREEN + "  ✓ ", "e": RED + "  ✗ ", "w": YELLOW + "  ! "}.get(level, "  ")
+    print(prefix + msg + RESET)
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    hint = f" [{default}]" if default else ""
+    try:
+        val = input(f"  {prompt}{hint}: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        sys.exit(0)
+    return val or default
+
+
+def _ask_password(prompt: str) -> str:
+    import getpass
+    try:
+        return getpass.getpass(f"  {prompt}: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        sys.exit(0)
+
+
+def _terminal_setup():
+    """Fully interactive terminal installation — no browser required."""
+
+    W = "\033[97m"; B = "\033[94m"; RESET = "\033[0m"
+    print()
+    print(W + "╔══════════════════════════════════════════════════════════╗")
+    print(     "║       Pulse Corporate System — Установка (терминал)      ║")
+    print(     "╚══════════════════════════════════════════════════════════╝" + RESET)
+    print()
+
+    # Override _log so background tasks print to stdout
+    import builtins
+    _orig_broadcast = globals()["_broadcast"]
+    def _terminal_broadcast(event: dict):
+        if "message" in event:
+            lvl = {"success": "s", "error": "e", "warning": "w"}.get(event.get("level", ""), "")
+            _tprint(event["message"], lvl)
+    globals()["_broadcast"] = _terminal_broadcast
+
+    # ── [1] База данных ───────────────────────────────────────────────────────
+    print(B + "─── База данных ───────────────────────────────────────────" + RESET)
+    db_user = _ask("Пользователь PostgreSQL", "pulse")
+    db_pass = _ask_password("Пароль")
+    db_name = _ask("Имя базы данных", "corporate_system")
+    db_port = int(_ask("Порт PostgreSQL", "5432"))
+
+    # ── [2] Сервер ────────────────────────────────────────────────────────────
+    print()
+    print(B + "─── Сервер ────────────────────────────────────────────────" + RESET)
+    http_port  = int(_ask("HTTP порт", "50501"))
+    domain     = _ask("Домен (оставьте пустым если нет)", "")
+    https_on   = (domain != "") and _ask("Включить HTTPS?", "нет").lower() in ("да", "y", "yes", "д")
+    storage    = _ask("Путь для хранилища файлов", str(INSTALL_DIR / "storage"))
+
+    # ── [3] Администратор ────────────────────────────────────────────────────
+    print()
+    print(B + "─── Учётная запись администратора ─────────────────────────" + RESET)
+    adm_name  = _ask("Имя", "Администратор")
+    adm_email = _ask("Email", "admin@pulse.local")
+    adm_pass  = _ask_password("Пароль")
+
+    # ── [4] Подтверждение ────────────────────────────────────────────────────
+    print()
+    print("  Параметры установки:")
+    print(f"    БД:      {db_user}@localhost:{db_port}/{db_name}")
+    print(f"    Сервер:  порт {http_port}" + (f", домен {domain}" if domain else ""))
+    print(f"    Админ:   {adm_name} <{adm_email}>")
+    print()
+    confirm = _ask("Начать установку?", "да")
+    if confirm.lower() not in ("да", "y", "yes", "д", ""):
+        print("  Установка отменена.")
+        return
+
+    # ── Сохранение конфигов ──────────────────────────────────────────────────
+    print()
+    print(B + "─── Сохранение конфигурации ───────────────────────────────" + RESET)
+
+    def _write(filename, data):
+        p = INSTALL_DIR / filename
+        try: p.unlink()
+        except Exception: pass
+        p.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+        try: p.chmod(0o666)
+        except Exception: pass
+
+    _write("db_config.json", {
+        "host": POSTGRES_CONTAINER, "port": 5432,
+        "dbname": db_name, "user": db_user, "password": db_pass,
+    })
+    _write("web_config.json", {"port": http_port, "storage_root": storage})
+    _write("grpc_config.json", {
+        "messenger_grpc_address":    "localhost:50502",
+        "mail_grpc_address":         "localhost:50503",
+        "file_manager_grpc_address": "localhost:50504",
+        "board_grpc_address":        "localhost:50505",
+        "calendar_grpc_address":     "localhost:50506",
+    })
+    _write("install_config.json", {
+        "admin": {"name": adm_name, "email": adm_email, "password": adm_pass},
+        "employees": [], "departments": [], "chats": [],
+    })
+    if https_on and domain:
+        api_base = f"https://{domain}/api/v1"
+    elif domain:
+        api_base = f"http://{domain}:{http_port}/api/v1"
+    else:
+        api_base = ""
+    _write("client_config.json", {"api_base": api_base})
+
+    # Build docker-compose.yml
+    server_ports = (
+        f'      - "{http_port}:50501"\n'
+        '      - "50502:50502"\n      - "50503:50503"\n'
+        '      - "50504:50504"\n      - "50505:50505"\n      - "50506:50506"\n'
+    )
+    compose = (
+        "version: '3.8'\nservices:\n"
+        "  postgres:\n    image: postgres:15-alpine\n"
+        f"    container_name: {POSTGRES_CONTAINER}\n"
+        "    environment:\n"
+        f"      POSTGRES_PASSWORD: {db_pass}\n"
+        f"      POSTGRES_USER: {db_user}\n"
+        f"      POSTGRES_DB: {db_name}\n"
+        f"    ports:\n      - \"{db_port}:5432\"\n"
+        "    volumes:\n      - ./pgdata:/var/lib/postgresql/data\n"
+        "    networks:\n      - pulse-network\n"
+        "    restart: unless-stopped\n    healthcheck:\n"
+        f"      test: [\"CMD-SHELL\", \"pg_isready -U {db_user}\"]\n"
+        "      interval: 5s\n      timeout: 5s\n      retries: 10\n"
+        f"  server:\n    image: {SERVER_IMAGE}\n"
+        f"    container_name: {SERVER_CONTAINER}\n"
+        f"    ports:\n" + server_ports +
+        "    volumes:\n"
+        "      - ./db_config.json:/opt/pulse/db_config.json:ro\n"
+        "      - ./web_config.json:/opt/pulse/web_config.json:ro\n"
+        "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
+        "      - ./client_config.json:/opt/pulse/bin/client_config.json:ro\n"
+        "      - ./storage:/opt/pulse/storage\n"
+        "    depends_on:\n      postgres:\n        condition: service_healthy\n"
+        "    networks:\n      - pulse-network\n"
+        "    restart: unless-stopped\n"
+        "networks:\n  pulse-network:\n    driver: bridge\n"
+    )
+    dc = INSTALL_DIR / "docker-compose.yml"
+    try: dc.unlink()
+    except Exception: pass
+    dc.write_text(compose)
+    try: dc.chmod(0o666)
+    except Exception: pass
+
+    for sub in ["Общее", "Вложения"]:
+        try: (Path(storage) / sub).mkdir(parents=True, exist_ok=True)
+        except Exception: pass
+
+    _tprint("Конфигурация сохранена.", "s")
+
+    # ── Docker — запуск PostgreSQL ────────────────────────────────────────────
+    print()
+    print(B + "─── Запуск базы данных ────────────────────────────────────" + RESET)
+    _task_docker_start()
+    if _install_phase["v"] == "docker_error":
+        _tprint("Не удалось запустить PostgreSQL. Установка прервана.", "e")
+        globals()["_broadcast"] = _orig_broadcast
+        return
+
+    # ── Docker образ сервера ─────────────────────────────────────────────────
+    print()
+    print(B + "─── Сборка образа сервера ─────────────────────────────────" + RESET)
+    ri = subprocess.run(["docker", "image", "inspect", SERVER_IMAGE], capture_output=True)
+    if ri.returncode != 0:
+        if not _task_build_server_image():
+            _tprint("Сборка образа не удалась. Установка прервана.", "e")
+            globals()["_broadcast"] = _orig_broadcast
+            return
+
+    # ── Инициализация БД ─────────────────────────────────────────────────────
+    print()
+    print(B + "─── Инициализация базы данных ─────────────────────────────" + RESET)
+    db_cfg = {"host": POSTGRES_CONTAINER, "port": 5432,
+              "dbname": db_name, "user": db_user, "password": db_pass}
+    _task_db_init(db_cfg)
+    if _install_phase["v"] == "db_error":
+        _tprint("Ошибка инициализации БД.", "e")
+        globals()["_broadcast"] = _orig_broadcast
+        return
+
+    # Restore broadcast
+    globals()["_broadcast"] = _orig_broadcast
+
+    # ── Пост-установка ────────────────────────────────────────────────────────
+    SETUP_DONE_FILE.touch()
+
+    print()
+    print(W + "╔══════════════════════════════════════════════════════════╗")
+    print(     "║             Установка успешно завершена!                 ║")
+    print(     "╚══════════════════════════════════════════════════════════╝" + RESET)
+    if domain and https_on:
+        url = f"https://{domain}"
+    elif domain:
+        url = f"http://{domain}:{http_port}"
+    else:
+        ip_hint = ""
+        try:
+            import socket as _s
+            ip_hint = _s.gethostbyname(_s.gethostname())
+        except Exception:
+            pass
+        url = f"http://{ip_hint or 'YOUR_SERVER_IP'}:{http_port}"
+    print()
+    print(f"  Приложение:         {url}")
+    print(f"  Панель администр.:  {url}/admin")
+    print()
+    print("  Управление:")
+    print(f"    Запустить:   docker compose -f {INSTALL_DIR}/docker-compose.yml up -d")
+    print(f"    Остановить:  docker compose -f {INSTALL_DIR}/docker-compose.yml down")
+    print(f"    Логи:        docker logs {SERVER_CONTAINER} -f")
+    print()
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def main():
+def _browser_mode():
     threading.Thread(target=_backup_scheduler, daemon=True).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", SETUP_PORT), SetupHandler)
@@ -1332,6 +1783,45 @@ def main():
     except KeyboardInterrupt:
         print("\n[Pulse Setup] Остановлен.")
         server.shutdown()
+
+
+def main():
+    args = sys.argv[1:]
+    force_terminal = "--terminal" in args or "-t" in args
+    force_browser  = "--browser"  in args or "-b" in args
+
+    if force_terminal:
+        _terminal_setup()
+        return
+
+    if force_browser:
+        _browser_mode()
+        return
+
+    # Auto-detect: no DISPLAY and not Windows → ask
+    has_display = bool(
+        os.environ.get("DISPLAY") or
+        os.environ.get("WAYLAND_DISPLAY") or
+        platform.system() == "Windows"
+    )
+    if not has_display:
+        print()
+        print("Дисплей не обнаружен. Выберите режим установки:")
+        print("  [1] Браузер  — запустить HTTP-сервер на порту 50500")
+        print("                 (откройте в браузере на любом устройстве)")
+        print("  [2] Терминал — интерактивная установка прямо здесь")
+        print()
+        try:
+            choice = input("Ваш выбор [1/2, по умолчанию 2]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            choice = "2"
+        if choice == "1":
+            _browser_mode()
+        else:
+            _terminal_setup()
+    else:
+        _browser_mode()
 
 
 if __name__ == "__main__":
