@@ -15,6 +15,9 @@ WORKDIR /opt/pulse
 # Prebuilt server binary (placed in bin/ by installer)
 COPY bin/server ./bin/server
 
+# Vue frontend static files (served at /)
+COPY bin/public/ ./bin/public/
+
 # Admin panel (served via /admin route)
 COPY admin/ ./admin/
 
@@ -26,4 +29,4 @@ RUN chmod +x ./bin/server
 # HTTP server + 5 gRPC services
 EXPOSE 50501 50502 50503 50504 50505 50506
 
-CMD ["./bin/server"]
+CMD ["./bin/server", "--start"]

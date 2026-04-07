@@ -15,7 +15,7 @@ echo ""
 
 # ── Очистка ────────────────────────────────────────────────────────────────────
 rm -rf "$PKG"
-mkdir -p "$PKG/pulse/bin" "$PKG/pulse/admin" "$PKG/pulse/sql"
+mkdir -p "$PKG/pulse/bin" "$PKG/pulse/bin/public" "$PKG/pulse/admin" "$PKG/pulse/sql"
 
 # ── Копирование файлов приложения ──────────────────────────────────────────────
 echo "Копирование файлов..."
@@ -39,6 +39,33 @@ cp "$ROOT/packaging/install_config.json" "$PKG/pulse/"
 # сервер (динамически слинкованный, работает в ubuntu:25.10 контейнере)
 cp "$ROOT/build/bin/server"            "$PKG/pulse/bin/server"
 chmod 755                              "$PKG/pulse/bin/server"
+
+# Генерируем schema.sql на машине сборки (бинарник здесь работает нативно)
+echo "Генерация schema.sql..."
+SCHEMA_OUT="$PKG/pulse/schema.sql"
+TEMP_CFG="$(mktemp /tmp/pulse_build_cfg.XXXXXX.json)"
+cat > "$TEMP_CFG" << 'EOF'
+{"admin":{"name":"","email":"","password":""},"employees":[],"departments":[],"chats":[]}
+EOF
+# Запускаем бинарник в режиме генерации схемы (меню: 1 = generate, 4 = exit)
+printf "1\n%s\n%s\n4\n" "$TEMP_CFG" "$SCHEMA_OUT" \
+    | "$ROOT/build/bin/server" > /dev/null 2>&1 || true
+rm -f "$TEMP_CFG"
+if [ -f "$SCHEMA_OUT" ] && [ -s "$SCHEMA_OUT" ]; then
+    echo "  schema.sql готов ($(wc -c < "$SCHEMA_OUT") байт)"
+else
+    echo "  ПРЕДУПРЕЖДЕНИЕ: schema.sql не сгенерирован автоматически."
+    echo "  Убедитесь что build/bin/server поддерживает режим генерации схемы."
+fi
+
+# Vue фронтенд (статика, раздаётся сервером из ./bin/public/)
+if [ -d "$ROOT/build/bin/public" ]; then
+    cp -r "$ROOT/build/bin/public/."   "$PKG/pulse/bin/public/"
+elif [ -d "$ROOT/client/dist" ]; then
+    cp -r "$ROOT/client/dist/."        "$PKG/pulse/bin/public/"
+else
+    echo "ПРЕДУПРЕЖДЕНИЕ: client/dist не найден. Запустите: cd client && npm run build"
+fi
 
 # панель администратора
 cp -r "$ROOT/server/admin/."           "$PKG/pulse/admin/"
@@ -159,6 +186,63 @@ fi
 systemctl enable --now docker 2>/dev/null || true
 [ -n "$REAL_USER" ] && [ "$REAL_USER" != "root" ] && usermod -aG docker "$REAL_USER" 2>/dev/null || true
 
+# Проверить / установить docker compose (plugin v2 или standalone v1)
+_install_compose() {
+    # 1. Попробовать через apt (работает на Ubuntu 22.04+ с Docker CE)
+    apt-get install -y -qq docker-compose-plugin 2>/dev/null && \
+        docker compose version >/dev/null 2>&1 && return 0
+
+    # 2. Скачать standalone binary с GitHub (работает на любой Ubuntu/Debian)
+    echo "  Скачиваем docker-compose standalone binary..."
+    ARCH="$(uname -m)"
+    # GitHub иногда недоступен — пробуем несколько зеркал
+    COMPOSE_VER="v2.27.1"
+    COMPOSE_URL="https://github.com/docker/compose/releases/download/${COMPOSE_VER}/docker-compose-linux-${ARCH}"
+    COMPOSE_DST="/usr/local/bin/docker-compose"
+    if curl -fsSL --connect-timeout 30 "$COMPOSE_URL" -o "$COMPOSE_DST" 2>/dev/null; then
+        chmod +x "$COMPOSE_DST"
+        docker-compose --version >/dev/null 2>&1 && return 0
+    fi
+
+    # 3. Добавить официальный репозиторий Docker и поставить плагин
+    echo "  Добавляем репозиторий Docker CE..."
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+        | gpg --dearmor -o /etc/apt/keyrings/docker.gpg 2>/dev/null || \
+      curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+        | apt-key add - 2>/dev/null || true
+    CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME:-focal}")"
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+https://download.docker.com/linux/ubuntu ${CODENAME} stable" \
+        > /etc/apt/sources.list.d/docker-ce.list 2>/dev/null || \
+    echo "deb [arch=$(dpkg --print-architecture)] \
+https://download.docker.com/linux/ubuntu ${CODENAME} stable" \
+        > /etc/apt/sources.list.d/docker-ce.list
+    apt-get update -qq 2>/dev/null
+    apt-get install -y -qq docker-compose-plugin 2>/dev/null && \
+        docker compose version >/dev/null 2>&1 && return 0
+
+    return 1
+}
+
+COMPOSE_OK=0
+docker compose version >/dev/null 2>&1    && COMPOSE_OK=1
+docker-compose --version >/dev/null 2>&1  && COMPOSE_OK=1
+if [ "$COMPOSE_OK" -eq 0 ]; then
+    echo "  Docker Compose не найден, устанавливаем..."
+    if _install_compose; then
+        COMPOSE_OK=1
+    fi
+fi
+if [ "$COMPOSE_OK" -eq 1 ]; then
+    echo "  $(docker compose version 2>/dev/null || docker-compose --version)"
+else
+    echo "  ОШИБКА: docker compose установить не удалось."
+    echo "  Установите вручную и повторите:"
+    echo "    curl -SL https://github.com/docker/compose/releases/download/v2.27.1/docker-compose-linux-x86_64 \\"
+    echo "         -o /usr/local/bin/docker-compose && chmod +x /usr/local/bin/docker-compose"
+    exit 1
+fi
+
 # [3/5] Копирование файлов
 echo "[3/5] Копирование файлов в $INSTALL_DIR..."
 mkdir -p "$INSTALL_DIR"
@@ -169,28 +253,63 @@ chown -R "$REAL_USER":"$REAL_USER" "$INSTALL_DIR" 2>/dev/null || true
 chmod -R 775 "$INSTALL_DIR"
 echo "  Готово."
 
-# [4/5] Мастер настройки
-echo "[4/5] Запуск мастера настройки..."
+# [4/5] Выбор режима установки
+echo ""
+echo "[4/5] Выбор режима установки..."
+echo ""
 
-# Если setup.py уже запущен — не запускаем второй экземпляр
-WIZARD_PID=""
-if python3 -c \
-    "import urllib.request; urllib.request.urlopen('http://localhost:$SETUP_PORT/api/status', timeout=1)" \
-    2>/dev/null; then
-    echo "  Мастер настройки уже запущен."
+# Определяем наличие дисплея
+HAS_DISPLAY=0
+[ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] && HAS_DISPLAY=1
+
+SETUP_MODE=""
+if [ "${1:-}" = "--terminal" ] || [ "${1:-}" = "-t" ]; then
+    SETUP_MODE="terminal"
+elif [ "${1:-}" = "--browser" ] || [ "${1:-}" = "-b" ]; then
+    SETUP_MODE="browser"
 else
+    echo "  Как вы хотите продолжить установку?"
+    echo ""
+    echo "  [1] Браузер  — откроет мастер настройки на http://ЭТОТ_СЕРВЕР:$SETUP_PORT"
+    echo "                 Удобно если есть доступ к браузеру (локально или по SSH-туннелю)"
+    echo "  [2] Терминал — интерактивная установка прямо в этом окне"
+    echo "                 Подходит для серверов без GUI и удалённых установок"
+    echo ""
+    read -r -p "  Ваш выбор [1/2, по умолчанию 2]: " MODE_CHOICE
+    case "${MODE_CHOICE:-2}" in
+        1) SETUP_MODE="browser" ;;
+        *) SETUP_MODE="terminal" ;;
+    esac
+fi
+
+if [ "$SETUP_MODE" = "terminal" ]; then
+    # [4/5] Терминальная установка
+    echo "  Режим: терминал"
+    echo ""
+    export SUDO_USER="$REAL_USER"
+    python3 "$INSTALL_DIR/setup.py" --terminal
+
+    # [5/5] готово
+    echo "[5/5] Установка завершена."
+else
+    # [4/5] Запуск HTTP-мастера
+    echo "  Режим: браузер"
+    echo ""
+
     # Убиваем зависший старый экземпляр если есть
     pkill -f "python3.*$INSTALL_DIR/setup.py" 2>/dev/null || true
-    # Принудительно освобождаем порт если процесс ещё держит его
     fuser -k "${SETUP_PORT}/tcp" 2>/dev/null || true
     sleep 1
+
+    WIZARD_PID=""
     export SUDO_USER="$REAL_USER"
     if [ "$REAL_USER" != "root" ]; then
-        sudo -u "$REAL_USER" env SUDO_USER="$REAL_USER" python3 "$INSTALL_DIR/setup.py" &
+        sudo -u "$REAL_USER" env SUDO_USER="$REAL_USER" python3 "$INSTALL_DIR/setup.py" --browser &
     else
-        python3 "$INSTALL_DIR/setup.py" &
+        python3 "$INSTALL_DIR/setup.py" --browser &
     fi
     WIZARD_PID=$!
+
     echo "  Ожидание готовности мастера настройки..."
     for i in $(seq 1 20); do
         sleep 1
@@ -198,22 +317,31 @@ else
             "import urllib.request; urllib.request.urlopen('http://localhost:$SETUP_PORT/api/status', timeout=1)" \
             2>/dev/null && break
     done
+
+    # [5/5] Браузер
+    echo "[5/5] Попытка открыть браузер..."
+    _open_browser "$SETUP_URL" "$REAL_USER"
+
+    # Получить внешний IP для подсказки
+    EXT_IP=$(curl -s --connect-timeout 3 ifconfig.me 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo "YOUR_SERVER_IP")
+
+    echo ""
+    echo "╔══════════════════════════════════════════════════════════╗"
+    echo "║         Мастер настройки запущен                         ║"
+    echo "╚══════════════════════════════════════════════════════════╝"
+    echo ""
+    echo "  Локально:       $SETUP_URL"
+    echo "  Удалённо:       http://$EXT_IP:$SETUP_PORT"
+    echo ""
+    echo "  Если подключаетесь по SSH, можно пробросить порт:"
+    echo "    ssh -L $SETUP_PORT:localhost:$SETUP_PORT user@$EXT_IP"
+    echo "  Затем открыть в браузере: $SETUP_URL"
+    echo ""
+    echo "  Нажмите Ctrl+C для остановки мастера настройки."
+    echo ""
+
+    [ -n "$WIZARD_PID" ] && wait $WIZARD_PID 2>/dev/null || true
 fi
-
-# [5/5] Браузер
-echo "[5/5] Открытие браузера..."
-_open_browser "$SETUP_URL" "$REAL_USER"
-
-echo ""
-echo "╔══════════════════════════════════════════════════════════╗"
-echo "║  Мастер настройки запущен: $SETUP_URL          ║"
-echo "╚══════════════════════════════════════════════════════════╝"
-echo ""
-echo "Заполните форму в браузере и нажмите «Установить»."
-echo "После установки на рабочем столе появится ярлык «Pulse — Администратор»."
-echo ""
-
-[ -n "$WIZARD_PID" ] && wait $WIZARD_PID 2>/dev/null || true
 INSTALL_SH
 
 chmod +x "$PKG/install.sh"
