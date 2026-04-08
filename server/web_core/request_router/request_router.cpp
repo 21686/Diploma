@@ -27,12 +27,16 @@ RequestRouterPtr RequestRouter::Create(const std::string& configDir) {
 // ────────────────────────────────────────────────────────────────
 
 RequestRouter::RequestRouter(const Config& config) {
-  static auto logger = kvalog::CreateLogger("web", "RequestRouter");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "RequestRouter";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   // Initialize auth service
   auto [authSvc, authErr] = AuthService::Create(config.dbConfigPath);
   if (authErr) {
-    logger.Error("Failed to create AuthService: " + authErr->What());
+    logger->Error("Failed to create AuthService: " + authErr->What());
   } else {
     this->authService = std::move(authSvc);
   }
@@ -40,7 +44,7 @@ RequestRouter::RequestRouter(const Config& config) {
   // Initialize profile service
   auto [profileSvc, profileErr] = ProfileService::Create(config.dbConfigPath);
   if (profileErr) {
-    logger.Error("Failed to create ProfileService: " + profileErr->What());
+    logger->Error("Failed to create ProfileService: " + profileErr->What());
   } else {
     this->profileService = std::move(profileSvc);
   }
@@ -49,7 +53,7 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [grpcLoader, grpcLoadErr] =
       config::ConfigLoader::Load(config.grpcConfigPath);
   if (grpcLoadErr) {
-    logger.Error("Failed to load gRPC config: " + grpcLoadErr->What());
+    logger->Error("Failed to load gRPC config: " + grpcLoadErr->What());
     return;
   }
 
@@ -57,14 +61,14 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [grpcAddress, grpcAddrErr] =
       grpcLoader.GetString("messenger_grpc_address");
   if (grpcAddrErr) {
-    logger.Error("Failed to read messenger_grpc_address: " +
-                 grpcAddrErr->What());
+    logger->Error("Failed to read messenger_grpc_address: " +
+                  grpcAddrErr->What());
   } else {
     auto [messengerSvc, messengerErr] =
         messenger::MessengerService::Create(grpcAddress);
     if (messengerErr) {
-      logger.Error("Failed to create MessengerService: " +
-                   messengerErr->What());
+      logger->Error("Failed to create MessengerService: " +
+                    messengerErr->What());
     } else {
       this->messengerService = std::move(messengerSvc);
     }
@@ -73,11 +77,11 @@ RequestRouter::RequestRouter(const Config& config) {
   // Initialize mail gRPC client
   auto [mailAddress, mailAddrErr] = grpcLoader.GetString("mail_grpc_address");
   if (mailAddrErr) {
-    logger.Error("Failed to read mail_grpc_address: " + mailAddrErr->What());
+    logger->Error("Failed to read mail_grpc_address: " + mailAddrErr->What());
   } else {
     auto [mailSvcInstance, mailErr] = mailSvc::MailService::Create(mailAddress);
     if (mailErr) {
-      logger.Error("Failed to create MailService: " + mailErr->What());
+      logger->Error("Failed to create MailService: " + mailErr->What());
     } else {
       this->mailService = std::move(mailSvcInstance);
     }
@@ -87,28 +91,29 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [fileMgrAddress, fileMgrAddrErr] =
       grpcLoader.GetString("file_manager_grpc_address");
   if (fileMgrAddrErr) {
-    logger.Error("Failed to read file_manager_grpc_address: " +
-                 fileMgrAddrErr->What());
+    logger->Error("Failed to read file_manager_grpc_address: " +
+                  fileMgrAddrErr->What());
   } else {
     auto [fileMgrSvc, fileMgrErr] =
         fileMgr::FileManagerService::Create(fileMgrAddress);
     if (fileMgrErr) {
-      logger.Error("Failed to create FileManagerService: " +
-                   fileMgrErr->What());
+      logger->Error("Failed to create FileManagerService: " +
+                    fileMgrErr->What());
     } else {
       this->fileManagerService = std::move(fileMgrSvc);
     }
   }
 
   // Initialize board gRPC client
-  auto [boardAddress, boardAddrErr] = grpcLoader.GetString("board_grpc_address");
+  auto [boardAddress, boardAddrErr] =
+      grpcLoader.GetString("board_grpc_address");
   if (boardAddrErr) {
-    logger.Error("Failed to read board_grpc_address: " + boardAddrErr->What());
+    logger->Error("Failed to read board_grpc_address: " + boardAddrErr->What());
   } else {
     auto [boardSvcInstance, boardErr] =
         boardSvc::BoardService::Create(boardAddress);
     if (boardErr) {
-      logger.Error("Failed to create BoardService: " + boardErr->What());
+      logger->Error("Failed to create BoardService: " + boardErr->What());
     } else {
       this->boardService = std::move(boardSvcInstance);
     }
@@ -118,13 +123,13 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [calendarAddress, calendarAddrErr] =
       grpcLoader.GetString("calendar_grpc_address");
   if (calendarAddrErr) {
-    logger.Error("Failed to read calendar_grpc_address: " +
-                 calendarAddrErr->What());
+    logger->Error("Failed to read calendar_grpc_address: " +
+                  calendarAddrErr->What());
   } else {
     auto [calendarSvcInstance, calendarErr] =
         calendarSvc::CalendarService::Create(calendarAddress);
     if (calendarErr) {
-      logger.Error("Failed to create CalendarService: " + calendarErr->What());
+      logger->Error("Failed to create CalendarService: " + calendarErr->What());
     } else {
       this->calendarService = std::move(calendarSvcInstance);
     }
@@ -134,13 +139,13 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [teleMostAddress, teleMostAddrErr] =
       grpcLoader.GetString("telemost_grpc_address");
   if (teleMostAddrErr) {
-    logger.Error("Failed to read telemost_grpc_address: " +
-                 teleMostAddrErr->What());
+    logger->Error("Failed to read telemost_grpc_address: " +
+                  teleMostAddrErr->What());
   } else {
     auto [teleMostSvcInstance, teleMostErr] =
         teleMostSvc::TeleMostService::Create(teleMostAddress);
     if (teleMostErr) {
-      logger.Error("Failed to create TeleMostService: " + teleMostErr->What());
+      logger->Error("Failed to create TeleMostService: " + teleMostErr->What());
     } else {
       this->teleMostService = std::move(teleMostSvcInstance);
     }
@@ -150,11 +155,11 @@ RequestRouter::RequestRouter(const Config& config) {
   auto [webLoader, webLoadErr] =
       config::ConfigLoader::Load(config.webConfigPath);
   if (webLoadErr) {
-    logger.Error("Failed to load web config: " + webLoadErr->What());
+    logger->Error("Failed to load web config: " + webLoadErr->What());
   } else {
     auto [storageRoot, storageRootErr] = webLoader.GetString("storage_root");
     if (storageRootErr) {
-      logger.Error("Failed to read storage_root: " + storageRootErr->What());
+      logger->Error("Failed to read storage_root: " + storageRootErr->What());
     } else {
       this->storageRoot_ = storageRoot;
     }
@@ -206,7 +211,11 @@ void RequestRouter::writeJson(crow::response& res, int code,
 
 error RequestRouter::HandleAuthRequest(const crow::request& req,
                                        crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AuthHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AuthHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->authService) {
     this->writeError(res, 503, "Auth service unavailable");
@@ -216,21 +225,21 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
-    logger.Warning("Failed to parse JSON in auth request");
+    logger->Warning("Failed to parse JSON in auth request");
     this->writeError(res, 400, "Invalid JSON");
     return nullptr;
   }
 
   err = this->validateRequestType(jsonBody, "authRequest");
   if (err) {
-    logger.Warning(err->What());
+    logger->Warning(err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
   auto [authResult, authErr] = this->authService->Authenticate(jsonBody);
   if (authErr) {
-    logger.Error(authErr->What());
+    logger->Error(authErr->What());
     this->writeError(res, 401, authErr->What());
     return nullptr;
   }
@@ -240,8 +249,8 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
   response["user_id"] = authResult.userId;
   response["full_name"] = authResult.fullName;
 
-  logger.Info("Authentication successful for user_id=" +
-              std::to_string(authResult.userId));
+  logger->Info("Authentication successful for user_id=" +
+               std::to_string(authResult.userId));
   this->writeJson(res, 200, response);
   return nullptr;
 }
@@ -251,7 +260,11 @@ error RequestRouter::HandleAuthRequest(const crow::request& req,
 
 error RequestRouter::HandleProfileRequest(const crow::request& req,
                                           crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "ProfileHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "ProfileHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->profileService) {
     this->writeError(res, 503, "Profile service unavailable");
@@ -274,12 +287,12 @@ error RequestRouter::HandleProfileRequest(const crow::request& req,
 
   auto [profileData, profileErr] = this->profileService->GetProfile(userId);
   if (profileErr) {
-    logger.Error("Profile load failed: " + profileErr->What());
+    logger->Error("Profile load failed: " + profileErr->What());
     this->writeError(res, 404, profileErr->What());
     return nullptr;
   }
 
-  logger.Info("Profile returned for user_id=" + std::to_string(userId));
+  logger->Info("Profile returned for user_id=" + std::to_string(userId));
   this->writeJson(res, 200, profileData);
   return nullptr;
 }
@@ -289,7 +302,11 @@ error RequestRouter::HandleProfileRequest(const crow::request& req,
 
 error RequestRouter::HandleProfileChangePassword(const crow::request& req,
                                                  crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "ChangePasswordHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "ChangePasswordHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->profileService) {
     this->writeError(res, 503, "Profile service unavailable");
@@ -310,24 +327,25 @@ error RequestRouter::HandleProfileChangePassword(const crow::request& req,
     return nullptr;
   }
 
-  const auto userId          = body["user_id"].get<int32_t>();
+  const auto userId = body["user_id"].get<int32_t>();
   const auto currentPassword = body["current_password"].get<std::string>();
-  const auto newPassword     = body["new_password"].get<std::string>();
+  const auto newPassword = body["new_password"].get<std::string>();
 
   if (newPassword.size() < policy::MinPasswordLength) {
     this->writeError(res, 400, "Новый пароль должен быть не короче 4 символов");
     return nullptr;
   }
 
-  const auto err = this->profileService->ChangePassword(userId, currentPassword, newPassword);
+  const auto err = this->profileService->ChangePassword(userId, currentPassword,
+                                                        newPassword);
   if (err) {
-    logger.Warning("ChangePassword failed for user_id=" + std::to_string(userId) +
-                   ": " + err->What());
+    logger->Warning("ChangePassword failed for user_id=" +
+                    std::to_string(userId) + ": " + err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
-  logger.Info("Password changed for user_id=" + std::to_string(userId));
+  logger->Info("Password changed for user_id=" + std::to_string(userId));
   this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }
@@ -337,7 +355,11 @@ error RequestRouter::HandleProfileChangePassword(const crow::request& req,
 
 error RequestRouter::HandleMessengerSend(const crow::request& req,
                                          crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MessengerSendHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MessengerSendHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->messengerService) {
     this->writeError(res, 503, "Messenger service unavailable");
@@ -347,14 +369,14 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
-    logger.Warning("Failed to parse JSON: " + err->What());
+    logger->Warning("Failed to parse JSON: " + err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
   err = this->validateRequestType(jsonBody, "sendMessage");
   if (err) {
-    logger.Warning(err->What());
+    logger->Warning(err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
   }
@@ -362,12 +384,12 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
   auto [messageId, sentAt, sendErr] =
       this->messengerService->SendMessage(jsonBody);
   if (sendErr) {
-    logger.Error("Send failed: " + sendErr->What());
+    logger->Error("Send failed: " + sendErr->What());
     this->writeError(res, 500, sendErr->What());
     return nullptr;
   }
 
-  logger.Info("Message sent, id=" + std::to_string(messageId));
+  logger->Info("Message sent, id=" + std::to_string(messageId));
   nlohmann::json response = nlohmann::json::object();
   response["message_id"] = messageId;
   response["sent_at"] = sentAt;
@@ -380,7 +402,11 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
 
 error RequestRouter::HandleMessengerHistory(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MessengerHistoryHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MessengerHistoryHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->messengerService) {
     this->writeError(res, 503, "Messenger service unavailable");
@@ -409,7 +435,7 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
   auto [messages, histErr] =
       this->messengerService->GetHistory(chatId, limit, offset, afterMessage);
   if (histErr) {
-    logger.Error("History load failed: " + histErr->What());
+    logger->Error("History load failed: " + histErr->What());
     this->writeError(res, 500, histErr->What());
     return nullptr;
   }
@@ -424,7 +450,11 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
 // ────────────────────────────────────────────────────────────────────
 error RequestRouter::HandleMailSend(const crow::request& req,
                                     crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailSendHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailSendHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -434,7 +464,7 @@ error RequestRouter::HandleMailSend(const crow::request& req,
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
-    logger.Warning("Failed to parse JSON: " + err->What());
+    logger->Warning("Failed to parse JSON: " + err->What());
     this->writeError(res, 400, err->What());
     return nullptr;
   }
@@ -458,12 +488,12 @@ error RequestRouter::HandleMailSend(const crow::request& req,
 
   auto [mailId, sentAt, sendErr] = this->mailService->SendMail(jsonBody);
   if (sendErr) {
-    logger.Error("Mail send failed: " + sendErr->What());
+    logger->Error("Mail send failed: " + sendErr->What());
     this->writeError(res, 500, sendErr->What());
     return nullptr;
   }
 
-  logger.Info("Mail sent, id=" + std::to_string(mailId));
+  logger->Info("Mail sent, id=" + std::to_string(mailId));
   nlohmann::json response = nlohmann::json::object();
   response["mail_id"] = mailId;
   response["sent_at"] = sentAt;
@@ -476,7 +506,11 @@ error RequestRouter::HandleMailSend(const crow::request& req,
 
 error RequestRouter::HandleMailList(const crow::request& req,
                                     crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailListHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailListHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -511,7 +545,7 @@ error RequestRouter::HandleMailList(const crow::request& req,
   auto [mails, listErr] =
       this->mailService->GetMails(userId, folderId, limit, offset);
   if (listErr) {
-    logger.Error("Mail list failed: " + listErr->What());
+    logger->Error("Mail list failed: " + listErr->What());
     this->writeError(res, 500, listErr->What());
     return nullptr;
   }
@@ -527,7 +561,11 @@ error RequestRouter::HandleMailList(const crow::request& req,
 
 error RequestRouter::HandleMailDelete(const crow::request& req,
                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailDeleteHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailDeleteHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -550,12 +588,12 @@ error RequestRouter::HandleMailDelete(const crow::request& req,
 
   const auto err = this->mailService->DeleteMail(mailId);
   if (err) {
-    logger.Error("Mail delete failed: " + err->What());
+    logger->Error("Mail delete failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
 
-  logger.Info("Mail deleted: id=" + std::to_string(mailId));
+  logger->Info("Mail deleted: id=" + std::to_string(mailId));
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
   this->writeJson(res, 200, response);
@@ -567,7 +605,11 @@ error RequestRouter::HandleMailDelete(const crow::request& req,
 
 error RequestRouter::HandleMailMove(const crow::request& req,
                                     crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailMoveHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailMoveHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -592,7 +634,7 @@ error RequestRouter::HandleMailMove(const crow::request& req,
 
   err = this->mailService->MoveMail(mailId, folderId);
   if (err) {
-    logger.Error("Mail move failed: " + err->What());
+    logger->Error("Mail move failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -608,7 +650,11 @@ error RequestRouter::HandleMailMove(const crow::request& req,
 
 error RequestRouter::HandleMailMarkRead(const crow::request& req,
                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailMarkReadHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailMarkReadHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -631,7 +677,7 @@ error RequestRouter::HandleMailMarkRead(const crow::request& req,
 
   err = this->mailService->MarkRead(mailId);
   if (err) {
-    logger.Error("MarkRead failed: " + err->What());
+    logger->Error("MarkRead failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -647,7 +693,11 @@ error RequestRouter::HandleMailMarkRead(const crow::request& req,
 
 error RequestRouter::HandleMailGetFolders(const crow::request& req,
                                           crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailFoldersHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailFoldersHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -670,7 +720,7 @@ error RequestRouter::HandleMailGetFolders(const crow::request& req,
 
   auto [folders, foldersErr] = this->mailService->GetFolders(userId);
   if (foldersErr) {
-    logger.Error("GetFolders failed: " + foldersErr->What());
+    logger->Error("GetFolders failed: " + foldersErr->What());
     this->writeError(res, 500, foldersErr->What());
     return nullptr;
   }
@@ -686,7 +736,11 @@ error RequestRouter::HandleMailGetFolders(const crow::request& req,
 
 error RequestRouter::HandleMailCreateFolder(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailCreateFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailCreateFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -710,12 +764,12 @@ error RequestRouter::HandleMailCreateFolder(const crow::request& req,
 
   auto [folderId, createErr] = this->mailService->CreateFolder(userId, name);
   if (createErr) {
-    logger.Error("CreateFolder failed: " + createErr->What());
+    logger->Error("CreateFolder failed: " + createErr->What());
     this->writeError(res, 500, createErr->What());
     return nullptr;
   }
 
-  logger.Info("Folder created: id=" + std::to_string(folderId));
+  logger->Info("Folder created: id=" + std::to_string(folderId));
   nlohmann::json response = nlohmann::json::object();
   response["folder_id"] = folderId;
   this->writeJson(res, 201, response);
@@ -727,7 +781,11 @@ error RequestRouter::HandleMailCreateFolder(const crow::request& req,
 
 error RequestRouter::HandleMailRenameFolder(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailRenameFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailRenameFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -752,7 +810,7 @@ error RequestRouter::HandleMailRenameFolder(const crow::request& req,
 
   err = this->mailService->RenameFolder(folderId, newName);
   if (err) {
-    logger.Error("RenameFolder failed: " + err->What());
+    logger->Error("RenameFolder failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -768,7 +826,11 @@ error RequestRouter::HandleMailRenameFolder(const crow::request& req,
 
 error RequestRouter::HandleMailDeleteFolder(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "MailDeleteFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MailDeleteFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->mailService) {
     this->writeError(res, 503, "Mail service unavailable");
@@ -791,7 +853,7 @@ error RequestRouter::HandleMailDeleteFolder(const crow::request& req,
 
   const auto err = this->mailService->DeleteFolder(folderId);
   if (err) {
-    logger.Error("DeleteFolder failed: " + err->What());
+    logger->Error("DeleteFolder failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -807,7 +869,11 @@ error RequestRouter::HandleMailDeleteFolder(const crow::request& req,
 
 error RequestRouter::HandleFileFolders(const crow::request& req,
                                        crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "FileFoldersHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "FileFoldersHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -830,7 +896,7 @@ error RequestRouter::HandleFileFolders(const crow::request& req,
 
   auto [folders, err] = this->fileManagerService->GetAccessibleFolders(userId);
   if (err) {
-    logger.Error("GetAccessibleFolders failed: " + err->What());
+    logger->Error("GetAccessibleFolders failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -846,7 +912,11 @@ error RequestRouter::HandleFileFolders(const crow::request& req,
 
 error RequestRouter::HandleFileContents(const crow::request& req,
                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "FileContentsHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "FileContentsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -857,8 +927,8 @@ error RequestRouter::HandleFileContents(const crow::request& req,
   const auto userIdStr = req.url_params.get("user_id");
 
   if (!folderIdStr || !userIdStr) {
-    this->writeError(res, 400,
-                     "Missing query parameters: folder_id and user_id required");
+    this->writeError(
+        res, 400, "Missing query parameters: folder_id and user_id required");
     return nullptr;
   }
 
@@ -875,7 +945,7 @@ error RequestRouter::HandleFileContents(const crow::request& req,
   auto [contents, err] =
       this->fileManagerService->GetFolderContents(folderId, userId);
   if (err) {
-    logger.Error("GetFolderContents failed: " + err->What());
+    logger->Error("GetFolderContents failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -889,7 +959,11 @@ error RequestRouter::HandleFileContents(const crow::request& req,
 
 error RequestRouter::HandleFileUpload(const crow::request& req,
                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "FileUploadHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "FileUploadHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -941,8 +1015,7 @@ error RequestRouter::HandleFileUpload(const crow::request& req,
 
   // Compute unique relative path: {folderId}/{fileName}
   std::string relPath = std::to_string(folderId) + "/" + fileName;
-  auto fullFsPath =
-      std::filesystem::path(this->storageRoot_) / relPath;
+  auto fullFsPath = std::filesystem::path(this->storageRoot_) / relPath;
   std::filesystem::create_directories(fullFsPath.parent_path());
 
   // Resolve filename collision
@@ -959,7 +1032,7 @@ error RequestRouter::HandleFileUpload(const crow::request& req,
   // Write file bytes to disk
   std::ofstream outFile(fullFsPath, std::ios::binary);
   if (!outFile.is_open()) {
-    logger.Error("Cannot write file: " + fullFsPath.string());
+    logger->Error("Cannot write file: " + fullFsPath.string());
     this->writeError(res, 500, "Failed to write file to storage");
     return nullptr;
   }
@@ -973,17 +1046,17 @@ error RequestRouter::HandleFileUpload(const crow::request& req,
       static_cast<int64_t>(filePart.body.size()));
   if (regErr) {
     std::filesystem::remove(fullFsPath);
-    logger.Error("RegisterUpload failed: " + regErr->What());
+    logger->Error("RegisterUpload failed: " + regErr->What());
     this->writeError(res, 500, regErr->What());
     return nullptr;
   }
 
-  logger.Info("File uploaded: " + fileName +
-              " by user_id=" + std::to_string(userId));
+  logger->Info("File uploaded: " + fileName +
+               " by user_id=" + std::to_string(userId));
   nlohmann::json regResp = nlohmann::json::object();
   regResp["file_id"] = fileId;
   regResp["fs_path"] = relPath;
-  regResp["name"]    = fileName;
+  regResp["name"] = fileName;
   this->writeJson(res, 201, regResp);
   return nullptr;
 }
@@ -993,7 +1066,11 @@ error RequestRouter::HandleFileUpload(const crow::request& req,
 
 error RequestRouter::HandleFileDownload(const crow::request& req,
                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "FileDownloadHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "FileDownloadHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1021,18 +1098,17 @@ error RequestRouter::HandleFileDownload(const crow::request& req,
 
   auto [fileInfo, err] = this->fileManagerService->GetFileInfo(fileId, userId);
   if (err) {
-    logger.Error("GetFileInfo failed: " + err->What());
+    logger->Error("GetFileInfo failed: " + err->What());
     this->writeError(res, 403, err->What());
     return nullptr;
   }
 
-  const auto fsPath =
-      std::filesystem::path(this->storageRoot_) /
-      fileInfo["fs_path"].get<std::string>();
+  const auto fsPath = std::filesystem::path(this->storageRoot_) /
+                      fileInfo["fs_path"].get<std::string>();
 
   std::ifstream inFile(fsPath, std::ios::binary | std::ios::ate);
   if (!inFile.is_open()) {
-    logger.Error("File not found on disk: " + fsPath.string());
+    logger->Error("File not found on disk: " + fsPath.string());
     this->writeError(res, 404, "File not found");
     return nullptr;
   }
@@ -1057,7 +1133,11 @@ error RequestRouter::HandleFileDownload(const crow::request& req,
 
 error RequestRouter::HandleRawFileDownload(const crow::request& req,
                                            crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "RawFileDownloadHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "RawFileDownloadHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (this->storageRoot_.empty()) {
     this->writeError(res, 503, "Storage root not configured");
@@ -1077,12 +1157,11 @@ error RequestRouter::HandleRawFileDownload(const crow::request& req,
     return nullptr;
   }
 
-  const auto fsPath =
-      std::filesystem::path(this->storageRoot_) / relPath;
+  const auto fsPath = std::filesystem::path(this->storageRoot_) / relPath;
 
   std::ifstream inFile(fsPath, std::ios::binary | std::ios::ate);
   if (!inFile.is_open()) {
-    logger.Warning("Raw download: file not found: " + fsPath.string());
+    logger->Warning("Raw download: file not found: " + fsPath.string());
     this->writeError(res, 404, "File not found");
     return nullptr;
   }
@@ -1107,7 +1186,11 @@ error RequestRouter::HandleRawFileDownload(const crow::request& req,
 
 error RequestRouter::HandleFileDelete(const crow::request& req,
                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "FileDeleteHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "FileDeleteHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1137,26 +1220,25 @@ error RequestRouter::HandleFileDelete(const crow::request& req,
   auto [fileInfo, infoErr] =
       this->fileManagerService->GetFileInfo(fileId, userId);
   if (infoErr) {
-    logger.Error("GetFileInfo failed: " + infoErr->What());
+    logger->Error("GetFileInfo failed: " + infoErr->What());
     this->writeError(res, 403, infoErr->What());
     return nullptr;
   }
 
   const auto err = this->fileManagerService->DeleteFile(fileId, userId);
   if (err) {
-    logger.Error("DeleteFile failed: " + err->What());
+    logger->Error("DeleteFile failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
 
   // Remove file from disk
-  const auto fsPath =
-      std::filesystem::path(this->storageRoot_) /
-      fileInfo["fs_path"].get<std::string>();
+  const auto fsPath = std::filesystem::path(this->storageRoot_) /
+                      fileInfo["fs_path"].get<std::string>();
   std::error_code ec;
   std::filesystem::remove(fsPath, ec);
 
-  logger.Info("File deleted: id=" + std::to_string(fileId));
+  logger->Info("File deleted: id=" + std::to_string(fileId));
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
   this->writeJson(res, 200, response);
@@ -1168,7 +1250,11 @@ error RequestRouter::HandleFileDelete(const crow::request& req,
 
 error RequestRouter::HandleAdminGetSessions(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminSessionsHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminSessionsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1181,7 +1267,8 @@ error RequestRouter::HandleAdminGetSessions(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1194,7 +1281,7 @@ error RequestRouter::HandleAdminGetSessions(const crow::request& req,
 
   auto [sessions, err] = this->authService->GetActiveSessions();
   if (err) {
-    logger.Error("GetActiveSessions failed: " + err->What());
+    logger->Error("GetActiveSessions failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1210,7 +1297,11 @@ error RequestRouter::HandleAdminGetSessions(const crow::request& req,
 
 error RequestRouter::HandleAdminRevokeSession(const crow::request& req,
                                               crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminRevokeSessionHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminRevokeSessionHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1223,7 +1314,8 @@ error RequestRouter::HandleAdminRevokeSession(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1250,12 +1342,12 @@ error RequestRouter::HandleAdminRevokeSession(const crow::request& req,
 
   const auto err = this->authService->RevokeSession(sessionId);
   if (err) {
-    logger.Error("RevokeSession failed: " + err->What());
+    logger->Error("RevokeSession failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
 
-  logger.Info("Admin revoked session: id=" + std::to_string(sessionId));
+  logger->Info("Admin revoked session: id=" + std::to_string(sessionId));
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
   this->writeJson(res, 200, response);
@@ -1268,8 +1360,7 @@ error RequestRouter::HandleAdminRevokeSession(const crow::request& req,
 error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
                                            crow::response& res) {
   // Admin panel HTML is copied next to the binary at admin/index.html
-  const auto htmlPath =
-      std::filesystem::path("admin") / "index.html";
+  const auto htmlPath = std::filesystem::path("admin") / "index.html";
 
   std::ifstream inFile(htmlPath);
   if (!inFile.is_open()) {
@@ -1279,7 +1370,7 @@ error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
   }
 
   const std::string content{std::istreambuf_iterator<char>(inFile),
-                             std::istreambuf_iterator<char>()};
+                            std::istreambuf_iterator<char>()};
   res.code = 200;
   res.set_header("Content-Type", "text/html; charset=utf-8");
   res.body = content;
@@ -1290,7 +1381,7 @@ error RequestRouter::HandleAdminServePanel(const crow::request& /*req*/,
 // ──────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleSpaFallback(const crow::request& /*req*/,
-                                        crow::response& res) {
+                                       crow::response& res) {
   const auto htmlPath = std::filesystem::path("public") / "index.html";
 
   std::ifstream inFile(htmlPath);
@@ -1301,7 +1392,7 @@ error RequestRouter::HandleSpaFallback(const crow::request& /*req*/,
   }
 
   const std::string content{std::istreambuf_iterator<char>(inFile),
-                             std::istreambuf_iterator<char>()};
+                            std::istreambuf_iterator<char>()};
   res.code = 200;
   res.set_header("Content-Type", "text/html; charset=utf-8");
   res.body = content;
@@ -1309,7 +1400,7 @@ error RequestRouter::HandleSpaFallback(const crow::request& /*req*/,
 }
 
 error RequestRouter::HandleStaticAsset(const std::string& filePath,
-                                        crow::response& res) {
+                                       crow::response& res) {
   const auto fullPath = std::filesystem::path("public") / filePath;
 
   std::ifstream inFile(fullPath, std::ios::binary);
@@ -1320,17 +1411,24 @@ error RequestRouter::HandleStaticAsset(const std::string& filePath,
   }
 
   const std::string content{std::istreambuf_iterator<char>(inFile),
-                             std::istreambuf_iterator<char>()};
+                            std::istreambuf_iterator<char>()};
 
   const auto ext = fullPath.extension().string();
   std::string mime = "application/octet-stream";
-  if      (ext == ".js")   mime = "application/javascript";
-  else if (ext == ".css")  mime = "text/css";
-  else if (ext == ".svg")  mime = "image/svg+xml";
-  else if (ext == ".png")  mime = "image/png";
-  else if (ext == ".ico")  mime = "image/x-icon";
-  else if (ext == ".woff2") mime = "font/woff2";
-  else if (ext == ".woff") mime = "font/woff";
+  if (ext == ".js")
+    mime = "application/javascript";
+  else if (ext == ".css")
+    mime = "text/css";
+  else if (ext == ".svg")
+    mime = "image/svg+xml";
+  else if (ext == ".png")
+    mime = "image/png";
+  else if (ext == ".ico")
+    mime = "image/x-icon";
+  else if (ext == ".woff2")
+    mime = "font/woff2";
+  else if (ext == ".woff")
+    mime = "font/woff";
 
   res.code = 200;
   res.set_header("Content-Type", mime);
@@ -1343,7 +1441,11 @@ error RequestRouter::HandleStaticAsset(const std::string& filePath,
 
 error RequestRouter::HandleAdminLogin(const crow::request& req,
                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminLoginHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminLoginHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1368,12 +1470,12 @@ error RequestRouter::HandleAdminLogin(const crow::request& req,
   auto [loginResp, loginErr] =
       this->fileManagerService->AdminLogin(email, password);
   if (loginErr) {
-    logger.Warning("Admin login failed for: " + email);
+    logger->Warning("Admin login failed for: " + email);
     this->writeError(res, 401, loginErr->What());
     return nullptr;
   }
 
-  logger.Info("Admin login success: " + email);
+  logger->Info("Admin login success: " + email);
   this->writeJson(res, 200, loginResp);
   return nullptr;
 }
@@ -1395,7 +1497,8 @@ error RequestRouter::HandleAdminValidate(const crow::request& req,
   }
 
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1412,7 +1515,11 @@ error RequestRouter::HandleAdminValidate(const crow::request& req,
 
 error RequestRouter::HandleAdminGetFolders(const crow::request& req,
                                            crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminFoldersHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminFoldersHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1425,7 +1532,8 @@ error RequestRouter::HandleAdminGetFolders(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1433,7 +1541,7 @@ error RequestRouter::HandleAdminGetFolders(const crow::request& req,
 
   auto [folders, err] = this->fileManagerService->GetAllFolders();
   if (err) {
-    logger.Error("GetAllFolders failed: " + err->What());
+    logger->Error("GetAllFolders failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1449,8 +1557,10 @@ error RequestRouter::HandleAdminGetFolders(const crow::request& req,
 
 error RequestRouter::HandleAdminFolderContents(const crow::request& req,
                                                crow::response& res) {
+  kvalog::Logger::Context context;
+  context.moduleName = "AdminFolderContentsHandler";
   static auto logger =
-      kvalog::CreateLogger("web", "AdminFolderContentsHandler");
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1488,7 +1598,7 @@ error RequestRouter::HandleAdminFolderContents(const crow::request& req,
   auto [contents, err] =
       this->fileManagerService->GetFolderContents(folderId, -1);
   if (err) {
-    logger.Error("GetFolderContents failed: " + err->What());
+    logger->Error("GetFolderContents failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1502,7 +1612,11 @@ error RequestRouter::HandleAdminFolderContents(const crow::request& req,
 
 error RequestRouter::HandleAdminCreateFolder(const crow::request& req,
                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminCreateFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminCreateFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1549,12 +1663,12 @@ error RequestRouter::HandleAdminCreateFolder(const crow::request& req,
   auto [folder, createErr] = this->fileManagerService->CreateFolder(
       name, parentId, allowedIds, isShared, adminIdCreate);
   if (createErr) {
-    logger.Error("CreateFolder failed: " + createErr->What());
+    logger->Error("CreateFolder failed: " + createErr->What());
     this->writeError(res, 500, createErr->What());
     return nullptr;
   }
 
-  logger.Info("Admin created folder: " + name);
+  logger->Info("Admin created folder: " + name);
   this->writeJson(res, 201, folder);
   return nullptr;
 }
@@ -1564,7 +1678,11 @@ error RequestRouter::HandleAdminCreateFolder(const crow::request& req,
 
 error RequestRouter::HandleAdminEditFolder(const crow::request& req,
                                            crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminEditFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminEditFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1611,12 +1729,12 @@ error RequestRouter::HandleAdminEditFolder(const crow::request& req,
   auto [folder, editErr] = this->fileManagerService->EditFolder(
       folderId, name, allowedIds, isShared, adminIdEdit);
   if (editErr) {
-    logger.Error("EditFolder failed: " + editErr->What());
+    logger->Error("EditFolder failed: " + editErr->What());
     this->writeError(res, 500, editErr->What());
     return nullptr;
   }
 
-  logger.Info("Admin edited folder: id=" + std::to_string(folderId));
+  logger->Info("Admin edited folder: id=" + std::to_string(folderId));
   this->writeJson(res, 200, folder);
   return nullptr;
 }
@@ -1626,7 +1744,11 @@ error RequestRouter::HandleAdminEditFolder(const crow::request& req,
 
 error RequestRouter::HandleAdminDeleteFolder(const crow::request& req,
                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminDeleteFolderHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminDeleteFolderHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1663,12 +1785,12 @@ error RequestRouter::HandleAdminDeleteFolder(const crow::request& req,
 
   const auto err = this->fileManagerService->DeleteFolder(folderId, adminIdDel);
   if (err) {
-    logger.Error("DeleteFolder failed: " + err->What());
+    logger->Error("DeleteFolder failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
 
-  logger.Info("Admin deleted folder: id=" + std::to_string(folderId));
+  logger->Info("Admin deleted folder: id=" + std::to_string(folderId));
   nlohmann::json response = nlohmann::json::object();
   response["success"] = true;
   this->writeJson(res, 200, response);
@@ -1680,7 +1802,11 @@ error RequestRouter::HandleAdminDeleteFolder(const crow::request& req,
 
 error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminEmployeesHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminEmployeesHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
@@ -1702,7 +1828,7 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
 
   auto [employees, err] = this->fileManagerService->GetEmployees();
   if (err) {
-    logger.Error("GetEmployees failed: " + err->What());
+    logger->Error("GetEmployees failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1718,7 +1844,10 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
 
 error RequestRouter::HandleAdminCreateEmployee(const crow::request& req,
                                                crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminCreateEmployeeHandler");
+  kvalog::Logger::Context context;
+  context.moduleName = "AdminCreateEmployeeHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->fileManagerService || !this->profileService) {
     this->writeError(res, 503, "Service unavailable");
@@ -1732,7 +1861,8 @@ error RequestRouter::HandleAdminCreateEmployee(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1748,27 +1878,30 @@ error RequestRouter::HandleAdminCreateEmployee(const crow::request& req,
 
   if (!body.contains("full_name") || !body.contains("email") ||
       !body.contains("position") || !body.contains("password")) {
-    this->writeError(res, 400, "Missing required fields: full_name, email, position, password");
+    this->writeError(
+        res, 400,
+        "Missing required fields: full_name, email, position, password");
     return nullptr;
   }
 
   const auto employeeData = NewEmployeeData{
-      .fullName     = body["full_name"].get<std::string>(),
-      .email        = body["email"].get<std::string>(),
-      .position     = body["position"].get<std::string>(),
-      .password     = body["password"].get<std::string>(),
+      .fullName = body["full_name"].get<std::string>(),
+      .email = body["email"].get<std::string>(),
+      .position = body["position"].get<std::string>(),
+      .password = body["password"].get<std::string>(),
       .departmentId = body.value("department_id", int32_t{0}),
   };
 
-  auto [newEmployeeId, createErr] = this->profileService->CreateEmployee(employeeData);
+  auto [newEmployeeId, createErr] =
+      this->profileService->CreateEmployee(employeeData);
   if (createErr) {
-    logger.Warning("CreateEmployee failed: " + createErr->What());
+    logger->Warning("CreateEmployee failed: " + createErr->What());
     this->writeError(res, 400, createErr->What());
     return nullptr;
   }
 
-  logger.Info("Employee created: id=" + std::to_string(newEmployeeId) +
-              " email=" + employeeData.email);
+  logger->Info("Employee created: id=" + std::to_string(newEmployeeId) +
+               " email=" + employeeData.email);
   this->writeJson(res, 200,
                   nlohmann::json{{"ok", true}, {"employee_id", newEmployeeId}});
   return nullptr;
@@ -1779,7 +1912,11 @@ error RequestRouter::HandleAdminCreateEmployee(const crow::request& req,
 
 error RequestRouter::HandleAdminGetDepartments(const crow::request& req,
                                                crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "AdminDepartmentsHandler");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminDepartmentsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->profileService) {
     this->writeError(res, 503, "Profile service unavailable");
@@ -1792,7 +1929,8 @@ error RequestRouter::HandleAdminGetDepartments(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1800,7 +1938,7 @@ error RequestRouter::HandleAdminGetDepartments(const crow::request& req,
 
   auto [departments, err] = this->profileService->GetDepartments();
   if (err) {
-    logger.Error("GetDepartments failed: " + err->What());
+    logger->Error("GetDepartments failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1809,11 +1947,72 @@ error RequestRouter::HandleAdminGetDepartments(const crow::request& req,
   return nullptr;
 }
 
+// ── Admin: Create Department
+// ─────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminCreateDepartment(const crow::request& req,
+                                                 crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminCreateDepartmentHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
+    return nullptr;
+  }
+
+  // Verify admin token
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("name")) {
+    this->writeError(res, 400, "Missing required field: name");
+    return nullptr;
+  }
+
+  const auto name        = body["name"].get<std::string>();
+  const auto description = body.value("description", std::string{});
+
+  auto [newDepartmentId, createErr] =
+      this->profileService->CreateDepartment(name, description);
+  if (createErr) {
+    logger->Warning("CreateDepartment failed: " + createErr->What());
+    this->writeError(res, 400, createErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Department created: id=" + std::to_string(newDepartmentId) +
+               " name=" + name);
+  this->writeJson(res, 200,
+                  nlohmann::json{{"ok", true}, {"department_id", newDepartmentId}});
+  return nullptr;
+}
+
 // ── Admin: Get Logs
 // ────────────────────────────────────────────────────────
 
 error RequestRouter::HandleAdminGetLogs(const crow::request& req,
-                                         crow::response& res) {
+                                        crow::response& res) {
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
     return nullptr;
@@ -1825,7 +2024,8 @@ error RequestRouter::HandleAdminGetLogs(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
@@ -1834,11 +2034,14 @@ error RequestRouter::HandleAdminGetLogs(const crow::request& req,
   int maxLines = 200;
   const auto linesParam = req.url_params.get("lines");
   if (linesParam) {
-    try { maxLines = std::stoi(linesParam); } catch (...) {}
+    try {
+      maxLines = std::stoi(linesParam);
+    } catch (...) {
+    }
   }
 
-  const auto logPath = std::filesystem::canonical("/proc/self/exe")
-                           .parent_path() / "server.log";
+  const auto logPath =
+      std::filesystem::canonical("/proc/self/exe").parent_path() / "server.log";
 
   std::vector<std::string> lines;
   std::ifstream file(logPath);
@@ -1877,14 +2080,15 @@ error RequestRouter::HandleAdminGetLogSize(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
   }
 
-  const auto logPath = std::filesystem::canonical("/proc/self/exe")
-                           .parent_path() / "server.log";
+  const auto logPath =
+      std::filesystem::canonical("/proc/self/exe").parent_path() / "server.log";
 
   std::uintmax_t size = 0;
   std::error_code ec;
@@ -1895,7 +2099,7 @@ error RequestRouter::HandleAdminGetLogSize(const crow::request& req,
 
   nlohmann::json response = nlohmann::json::object();
   response["size_bytes"] = size;
-  response["log_path"]   = logPath.string();
+  response["log_path"] = logPath.string();
   this->writeJson(res, 200, response);
   return nullptr;
 }
@@ -1916,14 +2120,15 @@ error RequestRouter::HandleAdminClearLogs(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
   }
 
-  const auto logPath = std::filesystem::canonical("/proc/self/exe")
-                           .parent_path() / "server.log";
+  const auto logPath =
+      std::filesystem::canonical("/proc/self/exe").parent_path() / "server.log";
 
   std::error_code ec;
   if (std::filesystem::exists(logPath, ec)) {
@@ -1944,8 +2149,12 @@ error RequestRouter::HandleAdminClearLogs(const crow::request& req,
 // ───────────────────────────────────────────────────────
 
 error RequestRouter::HandleBoardGetBoards(const crow::request& req,
-                                           crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardGetBoardsHandler");
+                                          crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardGetBoardsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -1968,7 +2177,7 @@ error RequestRouter::HandleBoardGetBoards(const crow::request& req,
 
   auto [boards, err] = this->boardService->GetBoards(userId);
   if (err) {
-    logger.Error("GetBoards failed: " + err->What());
+    logger->Error("GetBoards failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -1983,8 +2192,12 @@ error RequestRouter::HandleBoardGetBoards(const crow::request& req,
 // ────────────────────────────────────
 
 error RequestRouter::HandleBoardGetBoard(const crow::request& req,
-                                          crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardGetBoardHandler");
+                                         crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardGetBoardHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -1995,7 +2208,8 @@ error RequestRouter::HandleBoardGetBoard(const crow::request& req,
   const auto userIdStr = req.url_params.get("user_id");
 
   if (!boardIdStr || !userIdStr) {
-    this->writeError(res, 400, "Missing query parameters: board_id and user_id required");
+    this->writeError(res, 400,
+                     "Missing query parameters: board_id and user_id required");
     return nullptr;
   }
 
@@ -2011,7 +2225,7 @@ error RequestRouter::HandleBoardGetBoard(const crow::request& req,
 
   auto [contents, err] = this->boardService->GetBoard(boardId, userId);
   if (err) {
-    logger.Error("GetBoard failed: " + err->What());
+    logger->Error("GetBoard failed: " + err->What());
     this->writeError(res, 403, err->What());
     return nullptr;
   }
@@ -2024,8 +2238,12 @@ error RequestRouter::HandleBoardGetBoard(const crow::request& req,
 // ────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleBoardCreate(const crow::request& req,
-                                        crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardCreateHandler");
+                                       crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardCreateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2045,30 +2263,39 @@ error RequestRouter::HandleBoardCreate(const crow::request& req,
   }
 
   const auto name = jsonBody["name"].get<std::string>();
+
+  if (!jsonBody["creator_id"].is_number_integer()) {
+    this->writeError(res, 400, "creator_id must be a valid integer");
+    return nullptr;
+  }
   const auto creatorId = jsonBody["creator_id"].get<int32_t>();
 
   std::vector<int32_t> memberIds;
   std::vector<int32_t> adminIds;
   if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
     for (const auto& id : jsonBody["member_ids"]) {
-      memberIds.push_back(id.get<int32_t>());
+      if (id.is_number_integer()) {
+        memberIds.push_back(id.get<int32_t>());
+      }
     }
   }
   if (jsonBody.contains("admin_ids") && jsonBody["admin_ids"].is_array()) {
     for (const auto& id : jsonBody["admin_ids"]) {
-      adminIds.push_back(id.get<int32_t>());
+      if (id.is_number_integer()) {
+        adminIds.push_back(id.get<int32_t>());
+      }
     }
   }
 
   auto [board, createErr] =
       this->boardService->CreateBoard(name, memberIds, adminIds, creatorId);
   if (createErr) {
-    logger.Error("CreateBoard failed: " + createErr->What());
+    logger->Error("CreateBoard failed: " + createErr->What());
     this->writeError(res, 500, createErr->What());
     return nullptr;
   }
 
-  logger.Info("Board created: " + name);
+  logger->Info("Board created: " + name);
   this->writeJson(res, 201, board);
   return nullptr;
 }
@@ -2077,8 +2304,12 @@ error RequestRouter::HandleBoardCreate(const crow::request& req,
 // ────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleBoardUpdate(const crow::request& req,
-                                        crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardUpdateHandler");
+                                       crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardUpdateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2094,7 +2325,8 @@ error RequestRouter::HandleBoardUpdate(const crow::request& req,
 
   if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
       !jsonBody.contains("user_id")) {
-    this->writeError(res, 400, "Missing required fields: board_id, name, user_id");
+    this->writeError(res, 400,
+                     "Missing required fields: board_id, name, user_id");
     return nullptr;
   }
 
@@ -2115,10 +2347,10 @@ error RequestRouter::HandleBoardUpdate(const crow::request& req,
     }
   }
 
-  auto [board, updateErr] =
-      this->boardService->UpdateBoard(boardId, name, memberIds, adminIds, userId);
+  auto [board, updateErr] = this->boardService->UpdateBoard(
+      boardId, name, memberIds, adminIds, userId);
   if (updateErr) {
-    logger.Error("UpdateBoard failed: " + updateErr->What());
+    logger->Error("UpdateBoard failed: " + updateErr->What());
     this->writeError(res, 403, updateErr->What());
     return nullptr;
   }
@@ -2131,8 +2363,12 @@ error RequestRouter::HandleBoardUpdate(const crow::request& req,
 // ────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleBoardDelete(const crow::request& req,
-                                        crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardDeleteHandler");
+                                       crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardDeleteHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2143,7 +2379,8 @@ error RequestRouter::HandleBoardDelete(const crow::request& req,
   const auto userIdStr = req.url_params.get("user_id");
 
   if (!boardIdStr || !userIdStr) {
-    this->writeError(res, 400, "Missing query parameters: board_id and user_id required");
+    this->writeError(res, 400,
+                     "Missing query parameters: board_id and user_id required");
     return nullptr;
   }
 
@@ -2159,7 +2396,7 @@ error RequestRouter::HandleBoardDelete(const crow::request& req,
 
   const auto err = this->boardService->DeleteBoard(boardId, userId);
   if (err) {
-    logger.Error("DeleteBoard failed: " + err->What());
+    logger->Error("DeleteBoard failed: " + err->What());
     this->writeError(res, 403, err->What());
     return nullptr;
   }
@@ -2174,8 +2411,12 @@ error RequestRouter::HandleBoardDelete(const crow::request& req,
 // ───────────────────────────────────────────────────────────
 
 error RequestRouter::HandleColumnCreate(const crow::request& req,
-                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "ColumnCreateHandler");
+                                        crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "ColumnCreateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2191,7 +2432,8 @@ error RequestRouter::HandleColumnCreate(const crow::request& req,
 
   if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
       !jsonBody.contains("user_id")) {
-    this->writeError(res, 400, "Missing required fields: board_id, name, user_id");
+    this->writeError(res, 400,
+                     "Missing required fields: board_id, name, user_id");
     return nullptr;
   }
 
@@ -2202,7 +2444,7 @@ error RequestRouter::HandleColumnCreate(const crow::request& req,
   auto [column, createErr] =
       this->boardService->CreateColumn(boardId, name, userId);
   if (createErr) {
-    logger.Error("CreateColumn failed: " + createErr->What());
+    logger->Error("CreateColumn failed: " + createErr->What());
     this->writeError(res, 403, createErr->What());
     return nullptr;
   }
@@ -2215,8 +2457,12 @@ error RequestRouter::HandleColumnCreate(const crow::request& req,
 // ───────────────────────────────────────────────────────────
 
 error RequestRouter::HandleColumnUpdate(const crow::request& req,
-                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "ColumnUpdateHandler");
+                                        crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "ColumnUpdateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2244,7 +2490,7 @@ error RequestRouter::HandleColumnUpdate(const crow::request& req,
   auto [column, updateErr] =
       this->boardService->UpdateColumn(columnId, boardId, name, userId);
   if (updateErr) {
-    logger.Error("UpdateColumn failed: " + updateErr->What());
+    logger->Error("UpdateColumn failed: " + updateErr->What());
     this->writeError(res, 403, updateErr->What());
     return nullptr;
   }
@@ -2257,8 +2503,12 @@ error RequestRouter::HandleColumnUpdate(const crow::request& req,
 // ───────────────────────────────────────────────────────────
 
 error RequestRouter::HandleColumnDelete(const crow::request& req,
-                                         crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "ColumnDeleteHandler");
+                                        crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "ColumnDeleteHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2270,7 +2520,9 @@ error RequestRouter::HandleColumnDelete(const crow::request& req,
   const auto userIdStr = req.url_params.get("user_id");
 
   if (!columnIdStr || !boardIdStr || !userIdStr) {
-    this->writeError(res, 400, "Missing query parameters: column_id, board_id, user_id required");
+    this->writeError(
+        res, 400,
+        "Missing query parameters: column_id, board_id, user_id required");
     return nullptr;
   }
 
@@ -2288,7 +2540,7 @@ error RequestRouter::HandleColumnDelete(const crow::request& req,
 
   const auto err = this->boardService->DeleteColumn(columnId, boardId, userId);
   if (err) {
-    logger.Error("DeleteColumn failed: " + err->What());
+    logger->Error("DeleteColumn failed: " + err->What());
     this->writeError(res, 403, err->What());
     return nullptr;
   }
@@ -2303,8 +2555,12 @@ error RequestRouter::HandleColumnDelete(const crow::request& req,
 // ─────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleCardCreate(const crow::request& req,
-                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CardCreateHandler");
+                                      crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardCreateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2320,25 +2576,26 @@ error RequestRouter::HandleCardCreate(const crow::request& req,
 
   if (!jsonBody.contains("column_id") || !jsonBody.contains("board_id") ||
       !jsonBody.contains("title") || !jsonBody.contains("creator_id")) {
-    this->writeError(res, 400, "Missing required fields: column_id, board_id, title, creator_id");
+    this->writeError(
+        res, 400,
+        "Missing required fields: column_id, board_id, title, creator_id");
     return nullptr;
   }
 
   const auto columnId = jsonBody["column_id"].get<int64_t>();
   const auto boardId = jsonBody["board_id"].get<int64_t>();
   const auto title = jsonBody["title"].get<std::string>();
-  const auto description =
-      jsonBody.value("description", std::string{});
+  const auto description = jsonBody.value("description", std::string{});
   const auto priority = jsonBody.value("priority", std::string{"medium"});
   const auto deadline = jsonBody.value("deadline", int64_t{0});
   const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
   const auto creatorId = jsonBody["creator_id"].get<int32_t>();
 
-  auto [card, createErr] = this->boardService->CreateCard(
-      columnId, boardId, title, description, priority, deadline, assigneeId,
-      creatorId);
+  auto [card, createErr] =
+      this->boardService->CreateCard(columnId, boardId, title, description,
+                                     priority, deadline, assigneeId, creatorId);
   if (createErr) {
-    logger.Error("CreateCard failed: " + createErr->What());
+    logger->Error("CreateCard failed: " + createErr->What());
     this->writeError(res, 403, createErr->What());
     return nullptr;
   }
@@ -2351,8 +2608,12 @@ error RequestRouter::HandleCardCreate(const crow::request& req,
 // ─────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleCardUpdate(const crow::request& req,
-                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CardUpdateHandler");
+                                      crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardUpdateHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2368,7 +2629,8 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
 
   if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
       !jsonBody.contains("title") || !jsonBody.contains("user_id")) {
-    this->writeError(res, 400, "Missing required fields: card_id, board_id, title, user_id");
+    this->writeError(
+        res, 400, "Missing required fields: card_id, board_id, title, user_id");
     return nullptr;
   }
 
@@ -2381,11 +2643,11 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
   const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
   const auto userId = jsonBody["user_id"].get<int32_t>();
 
-  auto [card, updateErr] = this->boardService->UpdateCard(
-      cardId, boardId, title, description, priority, deadline, assigneeId,
-      userId);
+  auto [card, updateErr] =
+      this->boardService->UpdateCard(cardId, boardId, title, description,
+                                     priority, deadline, assigneeId, userId);
   if (updateErr) {
-    logger.Error("UpdateCard failed: " + updateErr->What());
+    logger->Error("UpdateCard failed: " + updateErr->What());
     this->writeError(res, 403, updateErr->What());
     return nullptr;
   }
@@ -2398,8 +2660,12 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
 // ───────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleCardMove(const crow::request& req,
-                                     crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CardMoveHandler");
+                                    crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardMoveHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2415,7 +2681,9 @@ error RequestRouter::HandleCardMove(const crow::request& req,
 
   if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
       !jsonBody.contains("new_column_id") || !jsonBody.contains("user_id")) {
-    this->writeError(res, 400, "Missing required fields: card_id, board_id, new_column_id, user_id");
+    this->writeError(
+        res, 400,
+        "Missing required fields: card_id, board_id, new_column_id, user_id");
     return nullptr;
   }
 
@@ -2425,11 +2693,10 @@ error RequestRouter::HandleCardMove(const crow::request& req,
   const auto newPosition = jsonBody.value("new_position", int32_t{0});
   const auto userId = jsonBody["user_id"].get<int32_t>();
 
-  auto [card, moveErr] = this->boardService->MoveCard(cardId, boardId,
-                                                       newColumnId, newPosition,
-                                                       userId);
+  auto [card, moveErr] = this->boardService->MoveCard(
+      cardId, boardId, newColumnId, newPosition, userId);
   if (moveErr) {
-    logger.Error("MoveCard failed: " + moveErr->What());
+    logger->Error("MoveCard failed: " + moveErr->What());
     this->writeError(res, 403, moveErr->What());
     return nullptr;
   }
@@ -2442,8 +2709,12 @@ error RequestRouter::HandleCardMove(const crow::request& req,
 // ─────────────────────────────────────────────────────────────
 
 error RequestRouter::HandleCardDelete(const crow::request& req,
-                                       crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CardDeleteHandler");
+                                      crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardDeleteHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2455,7 +2726,9 @@ error RequestRouter::HandleCardDelete(const crow::request& req,
   const auto userIdStr = req.url_params.get("user_id");
 
   if (!cardIdStr || !boardIdStr || !userIdStr) {
-    this->writeError(res, 400, "Missing query parameters: card_id, board_id, user_id required");
+    this->writeError(
+        res, 400,
+        "Missing query parameters: card_id, board_id, user_id required");
     return nullptr;
   }
 
@@ -2473,7 +2746,7 @@ error RequestRouter::HandleCardDelete(const crow::request& req,
 
   const auto err = this->boardService->DeleteCard(cardId, boardId, userId);
   if (err) {
-    logger.Error("DeleteCard failed: " + err->What());
+    logger->Error("DeleteCard failed: " + err->What());
     this->writeError(res, 403, err->What());
     return nullptr;
   }
@@ -2488,8 +2761,12 @@ error RequestRouter::HandleCardDelete(const crow::request& req,
 // ─────────────────────────────────────────────────────
 
 error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
-                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "BoardEmployeesHandler");
+                                             crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "BoardEmployeesHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->boardService) {
     this->writeError(res, 503, "Board service unavailable");
@@ -2498,7 +2775,7 @@ error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
 
   auto [employees, err] = this->boardService->GetEmployees();
   if (err) {
-    logger.Error("GetEmployees failed: " + err->What());
+    logger->Error("GetEmployees failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2514,7 +2791,11 @@ error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
 
 error RequestRouter::HandleCalendarCreateEvent(const crow::request& req,
                                                crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarCreateEvent");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarCreateEvent";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2542,7 +2823,7 @@ error RequestRouter::HandleCalendarCreateEvent(const crow::request& req,
   auto [event, err] = this->calendarService->CreateEvent(
       userId, title, eventDate, eventTime, departmentId);
   if (err) {
-    logger.Error("CreateEvent failed: " + err->What());
+    logger->Error("CreateEvent failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2553,7 +2834,11 @@ error RequestRouter::HandleCalendarCreateEvent(const crow::request& req,
 
 error RequestRouter::HandleCalendarGetEvents(const crow::request& req,
                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarGetEvents");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarGetEvents";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2575,7 +2860,7 @@ error RequestRouter::HandleCalendarGetEvents(const crow::request& req,
   auto [events, err] =
       this->calendarService->GetEvents(userId, dateFrom, dateTo);
   if (err) {
-    logger.Error("GetEvents failed: " + err->What());
+    logger->Error("GetEvents failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2588,7 +2873,11 @@ error RequestRouter::HandleCalendarGetEvents(const crow::request& req,
 
 error RequestRouter::HandleCalendarUpcoming(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarUpcoming");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarUpcoming";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2604,10 +2893,9 @@ error RequestRouter::HandleCalendarUpcoming(const crow::request& req,
   const auto daysStr = req.url_params.get("days");
   const int32_t days = daysStr ? std::stoi(daysStr) : 3;
 
-  auto [events, err] =
-      this->calendarService->GetUpcomingEvents(userId, days);
+  auto [events, err] = this->calendarService->GetUpcomingEvents(userId, days);
   if (err) {
-    logger.Error("GetUpcomingEvents failed: " + err->What());
+    logger->Error("GetUpcomingEvents failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2620,7 +2908,11 @@ error RequestRouter::HandleCalendarUpcoming(const crow::request& req,
 
 error RequestRouter::HandleCalendarMarkRead(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarMarkRead");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarMarkRead";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2642,7 +2934,7 @@ error RequestRouter::HandleCalendarMarkRead(const crow::request& req,
 
   auto [result, err] = this->calendarService->MarkEventRead(eventId, userId);
   if (err) {
-    logger.Error("MarkEventRead failed: " + err->What());
+    logger->Error("MarkEventRead failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2653,7 +2945,11 @@ error RequestRouter::HandleCalendarMarkRead(const crow::request& req,
 
 error RequestRouter::HandleCalendarDeleteEvent(const crow::request& req,
                                                crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarDeleteEvent");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarDeleteEvent";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2672,7 +2968,7 @@ error RequestRouter::HandleCalendarDeleteEvent(const crow::request& req,
 
   if (const auto err = this->calendarService->DeleteEvent(eventId, userId);
       err) {
-    logger.Error("DeleteEvent failed: " + err->What());
+    logger->Error("DeleteEvent failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2683,7 +2979,11 @@ error RequestRouter::HandleCalendarDeleteEvent(const crow::request& req,
 
 error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "CalendarDeptHead");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CalendarDeptHead";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   if (!this->calendarService) {
     this->writeError(res, 503, "Calendar service unavailable");
     return nullptr;
@@ -2699,7 +2999,7 @@ error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
 
   auto [result, err] = this->calendarService->IsUserDepartmentHead(userId);
   if (err) {
-    logger.Error("IsUserDepartmentHead failed: " + err->What());
+    logger->Error("IsUserDepartmentHead failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2712,13 +3012,17 @@ error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
 // ─────────────────────────────────────────
 
 error RequestRouter::HandleGetClientConfig(const crow::request& /*req*/,
-                                            crow::response& res) {
-  const auto configPath = std::filesystem::canonical("/proc/self/exe")
-                              .parent_path() / "client_config.json";
+                                           crow::response& res) {
+  const auto configPath =
+      std::filesystem::canonical("/proc/self/exe").parent_path() /
+      "client_config.json";
   nlohmann::json config = nlohmann::json::object();
   std::ifstream f(configPath);
   if (f.is_open()) {
-    try { config = nlohmann::json::parse(f); } catch (...) {}
+    try {
+      config = nlohmann::json::parse(f);
+    } catch (...) {
+    }
   }
   if (!config.contains("api_base")) config["api_base"] = "";
   this->writeJson(res, 200, config);
@@ -2726,7 +3030,7 @@ error RequestRouter::HandleGetClientConfig(const crow::request& /*req*/,
 }
 
 error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
-                                                   crow::response& res) {
+                                                 crow::response& res) {
   if (!this->fileManagerService) {
     this->writeError(res, 503, "File manager service unavailable");
     return nullptr;
@@ -2737,25 +3041,32 @@ error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
     return nullptr;
   }
   const auto token = authHeader.substr(7);
-  auto [adminInfo, tokenErr] = this->fileManagerService->ValidateAdminToken(token);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
   if (tokenErr) {
     this->writeError(res, 401, tokenErr->What());
     return nullptr;
   }
 
   nlohmann::json body;
-  try { body = nlohmann::json::parse(req.body); }
-  catch (...) { this->writeError(res, 400, "Invalid JSON"); return nullptr; }
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON");
+    return nullptr;
+  }
 
   if (!body.contains("api_base") || !body["api_base"].is_string()) {
     this->writeError(res, 400, "Missing api_base field");
     return nullptr;
   }
 
-  const auto configPath = std::filesystem::canonical("/proc/self/exe")
-                              .parent_path() / "client_config.json";
+  const auto configPath =
+      std::filesystem::canonical("/proc/self/exe").parent_path() /
+      "client_config.json";
   try {
-    if (std::filesystem::exists(configPath)) std::filesystem::remove(configPath);
+    if (std::filesystem::exists(configPath))
+      std::filesystem::remove(configPath);
     std::ofstream f(configPath);
     nlohmann::json cfg;
     cfg["api_base"] = body["api_base"].get<std::string>();
@@ -2769,11 +3080,16 @@ error RequestRouter::HandleAdminSaveClientConfig(const crow::request& req,
   return nullptr;
 }
 
-// ── TeleMost: Create room ─────────────────────────────────────────────────────
+// ── TeleMost: Create room
+// ─────────────────────────────────────────────────────
 
 error RequestRouter::HandleTeleMostCreateRoom(const crow::request& req,
                                               crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "TeleMostCreateRoom");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "TeleMostCreateRoom";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->teleMostService) {
     this->writeError(res, 503, "TeleMost service unavailable");
@@ -2791,24 +3107,29 @@ error RequestRouter::HandleTeleMostCreateRoom(const crow::request& req,
     return nullptr;
   }
 
-  const auto userId  = body["user_id"].get<int32_t>();
-  auto [room, cErr]  = this->teleMostService->CreateRoom(userId);
+  const auto userId = body["user_id"].get<int32_t>();
+  auto [room, cErr] = this->teleMostService->CreateRoom(userId);
   if (cErr) {
-    logger.Error("CreateRoom failed: " + cErr->What());
+    logger->Error("CreateRoom failed: " + cErr->What());
     this->writeError(res, 500, cErr->What());
     return nullptr;
   }
 
-  logger.Info("Room created: " + room["room_id"].get<std::string>());
+  logger->Info("Room created: " + room["room_id"].get<std::string>());
   this->writeJson(res, 201, room);
   return nullptr;
 }
 
-// ── TeleMost: Join room ───────────────────────────────────────────────────────
+// ── TeleMost: Join room
+// ───────────────────────────────────────────────────────
 
 error RequestRouter::HandleTeleMostJoinRoom(const crow::request& req,
                                             crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "TeleMostJoinRoom");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "TeleMostJoinRoom";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->teleMostService) {
     this->writeError(res, 503, "TeleMost service unavailable");
@@ -2826,22 +3147,23 @@ error RequestRouter::HandleTeleMostJoinRoom(const crow::request& req,
     return nullptr;
   }
 
-  const auto roomId  = body["room_id"].get<std::string>();
-  const auto userId  = body["user_id"].get<int32_t>();
+  const auto roomId = body["room_id"].get<std::string>();
+  const auto userId = body["user_id"].get<int32_t>();
 
-  auto [room, jErr]  = this->teleMostService->JoinRoom(roomId, userId);
+  auto [room, jErr] = this->teleMostService->JoinRoom(roomId, userId);
   if (jErr) {
-    logger.Error("JoinRoom failed: " + jErr->What());
+    logger->Error("JoinRoom failed: " + jErr->What());
     this->writeError(res, 500, jErr->What());
     return nullptr;
   }
 
-  logger.Info("User " + std::to_string(userId) + " joined room " + roomId);
+  logger->Info("User " + std::to_string(userId) + " joined room " + roomId);
   this->writeJson(res, 200, room);
   return nullptr;
 }
 
-// ── TeleMost: Get room ────────────────────────────────────────────────────────
+// ── TeleMost: Get room
+// ────────────────────────────────────────────────────────
 
 error RequestRouter::HandleTeleMostGetRoom(const crow::request& req,
                                            crow::response& res) {
@@ -2866,11 +3188,16 @@ error RequestRouter::HandleTeleMostGetRoom(const crow::request& req,
   return nullptr;
 }
 
-// ── TeleMost: Send signal ─────────────────────────────────────────────────────
+// ── TeleMost: Send signal
+// ─────────────────────────────────────────────────────
 
 error RequestRouter::HandleTeleMostSendSignal(const crow::request& req,
                                               crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "TeleMostSendSignal");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "TeleMostSendSignal";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->teleMostService) {
     this->writeError(res, 503, "TeleMost service unavailable");
@@ -2890,16 +3217,16 @@ error RequestRouter::HandleTeleMostSendSignal(const crow::request& req,
     return nullptr;
   }
 
-  const auto roomId     = body["room_id"].get<std::string>();
+  const auto roomId = body["room_id"].get<std::string>();
   const auto fromUserId = body["from_user_id"].get<int32_t>();
-  const auto toUserId   = body.value("to_user_id", 0);
-  const auto type       = body["type"].get<std::string>();
-  const auto payload    = body["payload"].get<std::string>();
+  const auto toUserId = body.value("to_user_id", 0);
+  const auto type = body["type"].get<std::string>();
+  const auto payload = body["payload"].get<std::string>();
 
-  const auto sErr = this->teleMostService->SendSignal(
-      roomId, fromUserId, toUserId, type, payload);
+  const auto sErr = this->teleMostService->SendSignal(roomId, fromUserId,
+                                                      toUserId, type, payload);
   if (sErr) {
-    logger.Error("SendSignal failed: " + sErr->What());
+    logger->Error("SendSignal failed: " + sErr->What());
     this->writeError(res, 500, sErr->What());
     return nullptr;
   }
@@ -2941,11 +3268,16 @@ error RequestRouter::HandleTeleMostGetSignals(const crow::request& req,
   return nullptr;
 }
 
-// ── TeleMost: Close room ──────────────────────────────────────────────────────
+// ── TeleMost: Close room
+// ──────────────────────────────────────────────────────
 
 error RequestRouter::HandleTeleMostCloseRoom(const crow::request& req,
                                              crow::response& res) {
-  static auto logger = kvalog::CreateLogger("web", "TeleMostCloseRoom");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "TeleMostCloseRoom";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->teleMostService) {
     this->writeError(res, 503, "TeleMost service unavailable");
@@ -2969,13 +3301,13 @@ error RequestRouter::HandleTeleMostCloseRoom(const crow::request& req,
 
   const auto lErr = this->teleMostService->CloseRoom(roomIdParam, userId);
   if (lErr) {
-    logger.Error("CloseRoom failed: " + lErr->What());
+    logger->Error("CloseRoom failed: " + lErr->What());
     this->writeError(res, 500, lErr->What());
     return nullptr;
   }
 
-  logger.Info("User " + std::to_string(userId) + " left room " +
-              std::string(roomIdParam));
+  logger->Info("User " + std::to_string(userId) + " left room " +
+               std::string(roomIdParam));
   this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }

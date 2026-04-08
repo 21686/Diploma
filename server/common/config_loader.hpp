@@ -27,7 +27,7 @@ class ConfigLoader {
   const nlohmann::json& Raw() const;
 
  private:
-  nlohmann::json data_;
+  nlohmann::json data;
 };
 
 }  // namespace config

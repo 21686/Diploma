@@ -150,6 +150,9 @@ class RequestRouter {
   /// @brief GET /api/v1/admin/departments
   error HandleAdminGetDepartments(const crow::request& req, crow::response& res);
 
+  /// @brief POST /api/v1/admin/departments/create  body: {name, description}
+  error HandleAdminCreateDepartment(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/admin/logs?lines=N
   error HandleAdminGetLogs(const crow::request& req, crow::response& res);
 

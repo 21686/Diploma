@@ -368,7 +368,11 @@ int64_t MailServiceImpl::getSystemFolderId(int32_t userId,
 grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
                                        const mail::SendMailRequest* request,
                                        mail::SendMailResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "SendMail");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "SendMail";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   const auto& msg = request->mail();
 
@@ -395,7 +399,7 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
                         : int32_t{0};
 
     if (isLocalReceiver) {
-      logger.Info("Local receiver resolved: email=" + msg.receiver_email() +
+      logger->Info("Local receiver resolved: email=" + msg.receiver_email() +
                   " id=" + std::to_string(actualReceiverId));
     }
 
@@ -446,10 +450,10 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
     const auto mailId = receiverInsert[0]["mail_id"].as<int64_t>();
 
     if (isLocalReceiver) {
-      logger.Info("Mail delivered locally: id=" + std::to_string(mailId) +
+      logger->Info("Mail delivered locally: id=" + std::to_string(mailId) +
                   " to user_id=" + std::to_string(actualReceiverId));
     } else {
-      logger.Info("Mail queued for external delivery: id=" +
+      logger->Info("Mail queued for external delivery: id=" +
                   std::to_string(mailId) + " to=" + msg.receiver_email());
     }
 
@@ -485,14 +489,14 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
       const auto sendErr = externalMail::ExternalMailSender::Send(
           msg.receiver_email(), msg.sender_name(), msg.subject(), msg.body());
       if (sendErr) {
-        logger.Warning("External mail send failed (stub): " + sendErr->What());
+        logger->Warning("External mail send failed (stub): " + sendErr->What());
       }
     }
 
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("SendMail DB error: ") + exception.what());
+    logger->Error(std::string("SendMail DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -502,7 +506,11 @@ grpc::Status MailServiceImpl::SendMail(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
                                        const mail::GetMailsRequest* request,
                                        mail::GetMailsResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "GetMails");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "GetMails";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->user_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -571,7 +579,7 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("GetMails DB error: ") + exception.what());
+    logger->Error(std::string("GetMails DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -581,7 +589,11 @@ grpc::Status MailServiceImpl::GetMails(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::DeleteMail(grpc::ServerContext* /*context*/,
                                          const mail::DeleteMailRequest* request,
                                          mail::DeleteMailResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "DeleteMail");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "DeleteMail";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->mail_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -597,11 +609,11 @@ grpc::Status MailServiceImpl::DeleteMail(grpc::ServerContext* /*context*/,
     transaction.commit();
 
     response->set_success(true);
-    logger.Info("Mail deleted: id=" + std::to_string(request->mail_id()));
+    logger->Info("Mail deleted: id=" + std::to_string(request->mail_id()));
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("DeleteMail DB error: ") + exception.what());
+    logger->Error(std::string("DeleteMail DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -611,7 +623,11 @@ grpc::Status MailServiceImpl::DeleteMail(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
                                        const mail::MoveMailRequest* request,
                                        mail::MoveMailResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "MoveMail");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "MoveMail";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->mail_id() <= 0 || request->folder_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -632,7 +648,7 @@ grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("MoveMail DB error: ") + exception.what());
+    logger->Error(std::string("MoveMail DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -642,7 +658,11 @@ grpc::Status MailServiceImpl::MoveMail(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::MarkRead(grpc::ServerContext* /*context*/,
                                        const mail::MarkReadRequest* request,
                                        mail::MarkReadResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "MarkRead");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "MarkRead";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->mail_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -661,7 +681,7 @@ grpc::Status MailServiceImpl::MarkRead(grpc::ServerContext* /*context*/,
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("MarkRead DB error: ") + exception.what());
+    logger->Error(std::string("MarkRead DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -671,7 +691,11 @@ grpc::Status MailServiceImpl::MarkRead(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
                                          const mail::GetFoldersRequest* request,
                                          mail::GetFoldersResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "GetFolders");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "GetFolders";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->user_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -707,7 +731,7 @@ grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("GetFolders DB error: ") + exception.what());
+    logger->Error(std::string("GetFolders DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -717,7 +741,11 @@ grpc::Status MailServiceImpl::GetFolders(grpc::ServerContext* /*context*/,
 grpc::Status MailServiceImpl::CreateFolder(
     grpc::ServerContext* /*context*/, const mail::CreateFolderRequest* request,
     mail::CreateFolderResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "CreateFolder");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "CreateFolder";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->user_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -741,11 +769,11 @@ grpc::Status MailServiceImpl::CreateFolder(
     const auto folderId = result[0]["folder_id"].as<int64_t>();
     response->set_folder_id(folderId);
 
-    logger.Info("Folder created: id=" + std::to_string(folderId));
+    logger->Info("Folder created: id=" + std::to_string(folderId));
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("CreateFolder DB error: ") + exception.what());
+    logger->Error(std::string("CreateFolder DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -755,7 +783,11 @@ grpc::Status MailServiceImpl::CreateFolder(
 grpc::Status MailServiceImpl::RenameFolder(
     grpc::ServerContext* /*context*/, const mail::RenameFolderRequest* request,
     mail::RenameFolderResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "RenameFolder");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "RenameFolder";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->folder_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -792,7 +824,7 @@ grpc::Status MailServiceImpl::RenameFolder(
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("RenameFolder DB error: ") + exception.what());
+    logger->Error(std::string("RenameFolder DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }
@@ -802,7 +834,11 @@ grpc::Status MailServiceImpl::RenameFolder(
 grpc::Status MailServiceImpl::DeleteFolder(
     grpc::ServerContext* /*context*/, const mail::DeleteFolderRequest* request,
     mail::DeleteFolderResponse* response) {
-  static auto logger = kvalog::CreateLogger("mail", "DeleteFolder");
+  kvalog::Logger::Context context;
+  context.appName = "mail";
+  context.moduleName = "DeleteFolder";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (request->folder_id() <= 0) {
     return grpc::Status(grpc::StatusCode::INVALID_ARGUMENT,
@@ -840,11 +876,11 @@ grpc::Status MailServiceImpl::DeleteFolder(
     transaction.commit();
 
     response->set_success(true);
-    logger.Info("Folder deleted: id=" + std::to_string(request->folder_id()));
+    logger->Info("Folder deleted: id=" + std::to_string(request->folder_id()));
     return grpc::Status::OK;
 
   } catch (const std::exception& exception) {
-    logger.Error(std::string("DeleteFolder DB error: ") + exception.what());
+    logger->Error(std::string("DeleteFolder DB error: ") + exception.what());
     return grpc::Status(grpc::StatusCode::INTERNAL, exception.what());
   }
 }

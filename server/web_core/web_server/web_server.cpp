@@ -37,8 +37,11 @@ void WebServer::setupRoutes() {
 
   CROW_ROUTE((*this->app_), "/api/v1/auth/login")
       .methods("POST"_method)([this](const crow::request& req) {
-        static auto logger = kvalog::CreateLogger("web", "AuthHandler");
-        logger.Info("HandleAuthRequest invoked");
+        static auto logger = kvalog::CreateLogger(
+            kvalog::LogProfile::ColoredDefault,
+            kvalog::Logger::Context{.appName = "web",
+                                    .moduleName = "AuthHandler"});
+        logger->Info("HandleAuthRequest invoked");
         crow::response res;
         this->router_->HandleAuthRequest(req, res);
         return res;
@@ -266,6 +269,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateDepartment(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/admin/logs")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
@@ -452,7 +462,8 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // ── TeleMost (WebRTC signaling) ──────────────────────────────────────────────
+  // ── TeleMost (WebRTC signaling)
+  // ──────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
       .methods("POST"_method)([this](const crow::request& req) {
@@ -496,25 +507,27 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // ── Static assets (JS/CSS/fonts/images from public/assets/) ─────────────────
+  // ── Static assets (JS/CSS/fonts/images from public/assets/)
+  // ─────────────────
   CROW_ROUTE((*this->app_), "/assets/<path>")
-      .methods("GET"_method)([this](const crow::request& /*req*/,
-                                    const std::string& path) {
-        crow::response res;
-        this->router_->HandleStaticAsset("assets/" + path, res);
-        return res;
-      });
+      .methods("GET"_method)(
+          [this](const crow::request& /*req*/, const std::string& path) {
+            crow::response res;
+            this->router_->HandleStaticAsset("assets/" + path, res);
+            return res;
+          });
 
-  // ── SPA catch-all — serve public/index.html for unknown GET routes ──────────
+  // ── SPA catch-all — serve public/index.html for unknown GET routes
+  // ──────────
   CROW_CATCHALL_ROUTE((*this->app_))
-      ([this](const crow::request& req) {
-        if (req.method == crow::HTTPMethod::Get) {
-          crow::response res;
-          this->router_->HandleSpaFallback(req, res);
-          return res;
-        }
-        return crow::response(404);
-      });
+  ([this](const crow::request& req) {
+    if (req.method == crow::HTTPMethod::Get) {
+      crow::response res;
+      this->router_->HandleSpaFallback(req, res);
+      return res;
+    }
+    return crow::response(404);
+  });
 }
 
 // ── Start / Stop
@@ -537,8 +550,12 @@ error WebServer::Start() {
     }
   });
 
-  static auto logger = kvalog::CreateLogger("web", "WebServer");
-  logger.Info("Web server started on port " + std::to_string(this->port_));
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "WebServer";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+  logger->Info("Web server started on port {}", this->port_);
   return nullptr;
 }
 
@@ -554,8 +571,12 @@ error WebServer::Stop() {
     this->serverThread_.join();
   }
 
-  static auto logger = kvalog::CreateLogger("web", "WebServer");
-  logger.Info("Web server stopped");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "WebServer";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+  logger->Info("Web server stopped");
   return nullptr;
 }
 

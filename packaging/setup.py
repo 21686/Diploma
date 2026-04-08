@@ -781,6 +781,13 @@ def _task_build_server_image() -> bool:
         _log(f"Dockerfile.server не найден в {INSTALL_DIR}", "error")
         return False
 
+    # Clean dangling layers and build cache from previous deployments
+    subprocess.run(
+        ["docker", "system", "prune", "-f"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
     cmd = [
         "docker", "build",
         "-f", str(dockerfile),
@@ -1377,6 +1384,7 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
                 "      - ./client_config.json:/opt/pulse/bin/client_config.json:ro\n"
                 "      - ./storage:/opt/pulse/storage\n"
+                "    command: [\"./bin/server\", \"--start\"]\n"
                 "    depends_on:\n"
                 "      postgres:\n"
                 "        condition: service_healthy\n"

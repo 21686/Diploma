@@ -19,6 +19,7 @@ find_package(kvalog    CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(jsoncpp   CONFIG REQUIRED)
 find_package(libpqxx   REQUIRED CONFIG)
+find_package(CURL      REQUIRED)
 
 # =======================================================
 # Protobuf / gRPC code generation
@@ -189,6 +190,7 @@ target_link_libraries(server PRIVATE
     libpqxx::pqxx
     yaml-cpp::yaml-cpp
     Threads::Threads
+    CURL::libcurl
 )
 
 set_target_properties(server PROPERTIES

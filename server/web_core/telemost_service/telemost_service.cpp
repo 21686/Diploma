@@ -9,7 +9,7 @@ namespace teleMostSvc {
 // ─────────────────────────────────────────────────────────────────────────────
 
 TeleMostService::TeleMostService(std::shared_ptr<grpc::Channel> channel)
-    : stub_(telemost::TeleMostService::NewStub(channel)) {}
+    : stub(telemost::TeleMostService::NewStub(channel)) {}
 
 std::tuple<TeleMostServicePtr, error> TeleMostService::Create(
     const std::string& grpcAddress) {
@@ -27,7 +27,7 @@ std::tuple<nlohmann::json, error> TeleMostService::CreateRoom(int32_t userId) {
   req.set_user_id(userId);
 
   telemost::RoomResponse res;
-  const auto status = this->stub_->CreateRoom(&ctx, req, &res);
+  const auto status = this->stub->CreateRoom(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -52,7 +52,7 @@ std::tuple<nlohmann::json, error> TeleMostService::JoinRoom(
   req.set_user_id(userId);
 
   telemost::RoomResponse res;
-  const auto status = this->stub_->JoinRoom(&ctx, req, &res);
+  const auto status = this->stub->JoinRoom(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -69,9 +69,8 @@ std::tuple<nlohmann::json, error> TeleMostService::JoinRoom(
           nullptr};
 }
 
-error TeleMostService::SendSignal(const std::string& roomId,
-                                  int32_t fromUserId, int32_t toUserId,
-                                  const std::string& type,
+error TeleMostService::SendSignal(const std::string& roomId, int32_t fromUserId,
+                                  int32_t toUserId, const std::string& type,
                                   const std::string& payload) {
   grpc::ClientContext ctx;
   telemost::SendSignalRequest req;
@@ -82,7 +81,7 @@ error TeleMostService::SendSignal(const std::string& roomId,
   req.set_payload(payload);
 
   telemost::StatusResponse res;
-  const auto status = this->stub_->SendSignal(&ctx, req, &res);
+  const auto status = this->stub->SendSignal(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -98,7 +97,7 @@ std::tuple<nlohmann::json, error> TeleMostService::GetSignals(int32_t userId) {
   req.set_user_id(userId);
 
   telemost::SignalList res;
-  const auto status = this->stub_->GetSignals(&ctx, req, &res);
+  const auto status = this->stub->GetSignals(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -124,7 +123,7 @@ std::tuple<nlohmann::json, error> TeleMostService::GetRoom(
   req.set_room_id(roomId);
 
   telemost::RoomResponse res;
-  const auto status = this->stub_->GetRoom(&ctx, req, &res);
+  const auto status = this->stub->GetRoom(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -148,7 +147,7 @@ error TeleMostService::CloseRoom(const std::string& roomId, int32_t userId) {
   req.set_user_id(userId);
 
   telemost::StatusResponse res;
-  const auto status = this->stub_->CloseRoom(&ctx, req, &res);
+  const auto status = this->stub->CloseRoom(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -163,8 +162,7 @@ error TeleMostService::CloseRoom(const std::string& roomId, int32_t userId) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 std::string TeleMostServiceImpl::generateRoomId() {
-  static const char chars[] =
-      "abcdefghijklmnopqrstuvwxyz0123456789";
+  static const char chars[] = "abcdefghijklmnopqrstuvwxyz0123456789";
   static thread_local std::mt19937 rng(std::random_device{}());
   std::uniform_int_distribution<> dist(0, sizeof(chars) - 2);
   std::string id;
@@ -182,19 +180,18 @@ int64_t TeleMostServiceImpl::nowUnix() {
 }
 
 grpc::Status TeleMostServiceImpl::CreateRoom(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::CreateRoomRequest* req,
+    grpc::ServerContext* /*ctx*/, const telemost::CreateRoomRequest* req,
     telemost::RoomResponse* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
   Room room;
-  room.room_id    = generateRoomId();
+  room.room_id = generateRoomId();
   room.creator_id = req->user_id();
   room.created_at = nowUnix();
   room.participant_ids.push_back(req->user_id());
 
   const std::string roomId = room.room_id;
-  this->rooms_[roomId]     = std::move(room);
+  this->rooms_[roomId] = std::move(room);
 
   const auto& r = this->rooms_[roomId];
   res->set_room_id(r.room_id);
@@ -204,10 +201,9 @@ grpc::Status TeleMostServiceImpl::CreateRoom(
   return grpc::Status::OK;
 }
 
-grpc::Status TeleMostServiceImpl::JoinRoom(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::JoinRoomRequest* req,
-    telemost::RoomResponse* res) {
+grpc::Status TeleMostServiceImpl::JoinRoom(grpc::ServerContext* /*ctx*/,
+                                           const telemost::JoinRoomRequest* req,
+                                           telemost::RoomResponse* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
   auto it = this->rooms_.find(req->room_id());
@@ -218,11 +214,9 @@ grpc::Status TeleMostServiceImpl::JoinRoom(
 
   Room& room = it->second;
   // Add user if not already a participant
-  const bool already = std::any_of(room.participant_ids.begin(),
-                                   room.participant_ids.end(),
-                                   [&](int32_t id) {
-                                     return id == req->user_id();
-                                   });
+  const bool already =
+      std::any_of(room.participant_ids.begin(), room.participant_ids.end(),
+                  [&](int32_t id) { return id == req->user_id(); });
   if (!already) {
     room.participant_ids.push_back(req->user_id());
   }
@@ -235,8 +229,7 @@ grpc::Status TeleMostServiceImpl::JoinRoom(
 }
 
 grpc::Status TeleMostServiceImpl::SendSignal(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::SendSignalRequest* req,
+    grpc::ServerContext* /*ctx*/, const telemost::SendSignalRequest* req,
     telemost::StatusResponse* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
@@ -250,11 +243,11 @@ grpc::Status TeleMostServiceImpl::SendSignal(
   const Room& room = it->second;
 
   PendingSignal sig;
-  sig.room_id      = req->room_id();
+  sig.room_id = req->room_id();
   sig.from_user_id = req->from_user_id();
-  sig.type         = req->type();
-  sig.payload      = req->payload();
-  sig.sent_at      = nowUnix();
+  sig.type = req->type();
+  sig.payload = req->payload();
+  sig.sent_at = nowUnix();
 
   if (req->to_user_id() != 0) {
     // Unicast
@@ -273,8 +266,7 @@ grpc::Status TeleMostServiceImpl::SendSignal(
 }
 
 grpc::Status TeleMostServiceImpl::GetSignals(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::GetSignalsRequest* req,
+    grpc::ServerContext* /*ctx*/, const telemost::GetSignalsRequest* req,
     telemost::SignalList* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
@@ -297,10 +289,9 @@ grpc::Status TeleMostServiceImpl::GetSignals(
   return grpc::Status::OK;
 }
 
-grpc::Status TeleMostServiceImpl::GetRoom(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::GetRoomRequest* req,
-    telemost::RoomResponse* res) {
+grpc::Status TeleMostServiceImpl::GetRoom(grpc::ServerContext* /*ctx*/,
+                                          const telemost::GetRoomRequest* req,
+                                          telemost::RoomResponse* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
   auto it = this->rooms_.find(req->room_id());
@@ -318,8 +309,7 @@ grpc::Status TeleMostServiceImpl::GetRoom(
 }
 
 grpc::Status TeleMostServiceImpl::CloseRoom(
-    grpc::ServerContext* /*ctx*/,
-    const telemost::CloseRoomRequest* req,
+    grpc::ServerContext* /*ctx*/, const telemost::CloseRoomRequest* req,
     telemost::StatusResponse* res) {
   std::lock_guard<std::mutex> lock(this->mtx_);
 
@@ -340,11 +330,11 @@ grpc::Status TeleMostServiceImpl::CloseRoom(
 
   // Broadcast "leave" signal to remaining participants
   PendingSignal leaveSig;
-  leaveSig.room_id      = req->room_id();
+  leaveSig.room_id = req->room_id();
   leaveSig.from_user_id = req->user_id();
-  leaveSig.type         = "leave";
-  leaveSig.payload      = "{}";
-  leaveSig.sent_at      = nowUnix();
+  leaveSig.type = "leave";
+  leaveSig.payload = "{}";
+  leaveSig.sent_at = nowUnix();
 
   for (const auto id : room.participant_ids) {
     this->signalQueues_[id].push_back(leaveSig);

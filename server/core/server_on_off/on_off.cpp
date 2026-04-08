@@ -46,20 +46,23 @@ error server::Run() {
     return errors::Wrap(err, "Failed to initialize signal handlers");
   }
 
-  static auto logger = kvalog::CreateLogger("Server", "ControlThread");
-  logger.Info("Control thread started. Waiting for shutdown signal...");
+  static auto logger = kvalog::CreateLogger(
+      kvalog::LogProfile::ColoredDefault,
+      kvalog::Logger::Context{.appName = "Server",
+                              .moduleName = "ControlThread"});
+  logger->Info("Control thread started. Waiting for shutdown signal...");
 
   // Управляющий цикл — минимальный spin, не тратит CPU
   while (!server::shutdownFlag.load(std::memory_order_relaxed)) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
 
-  logger.Info("Shutdown requested. Waiting for worker threads to finish...");
+  logger->Info("Shutdown requested. Waiting for worker threads to finish...");
 
   // Даём рабочим потокам время завершить текущие запросы
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-  logger.Info("All services stopped gracefully.");
+  logger->Info("All services stopped gracefully.");
   return nullptr;
 }
 

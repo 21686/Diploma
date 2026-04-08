@@ -14,8 +14,11 @@ window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 
 const mobileFolderOpen = ref(false)
 
 const folderPanelCollapsed = ref(
-  window.innerWidth <= 768 ? true : localStorage.getItem('mailFolderPanelCollapsed') === 'true'
+  localStorage.getItem('mailFolderPanelCollapsed') === 'true'
 )
+
+// На мобайле имена папок всегда показываются (панель — оверлей, не свёрнутый сайдбар)
+const showFolderNames = computed(() => isMobile.value || !folderPanelCollapsed.value)
 function toggleFolderPanel() {
   if (isMobile.value) {
     mobileFolderOpen.value = !mobileFolderOpen.value
@@ -325,7 +328,7 @@ function showToast(message, type = 'success') {
         }"
       >
         <div class="panel-header">
-          <button v-if="!folderPanelCollapsed" class="compose-btn" @click="openCompose">Написать</button>
+          <button v-if="showFolderNames" class="compose-btn" @click="openCompose">Написать</button>
           <button v-else class="compose-btn compose-btn-icon" title="Написать" @click="openCompose">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -352,7 +355,7 @@ function showToast(message, type = 'success') {
               <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
               <polyline points="22,6 12,13 2,6"/>
             </svg>
-            <span v-if="!folderPanelCollapsed" class="folder-name">Все письма</span>
+            <span v-if="showFolderNames" class="folder-name">Все письма</span>
             <span v-if="!folderPanelCollapsed && unreadCount" class="badge">{{ unreadCount }}</span>
           </button>
 
@@ -376,7 +379,7 @@ function showToast(message, type = 'success') {
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
 
-            <span v-if="!folderPanelCollapsed" class="folder-name">{{ folder.name }}</span>
+            <span v-if="showFolderNames" class="folder-name">{{ folder.name }}</span>
 
             <!-- Кнопки управления пользовательскими папками -->
             <span v-if="!folderPanelCollapsed && !folder.is_system" class="folder-actions" @click.stop>
@@ -402,7 +405,7 @@ function showToast(message, type = 'success') {
         </div>
 
         <!-- Создание новой папки -->
-        <div v-if="!folderPanelCollapsed" class="new-folder">
+        <div v-if="showFolderNames" class="new-folder">
           <button v-if="!showFolderInput" class="btn-sm folder-add-btn" title="Создать папку" @click="showFolderInput = true">+</button>
           <template v-else>
             <input
@@ -1261,7 +1264,6 @@ function showToast(message, type = 'success') {
     inset: 0;
     background: rgba(0,0,0,0.5);
     z-index: 299;
-    backdrop-filter: blur(2px);
   }
 
   /* Хедер списка писем: flex-row с кнопками по краям */

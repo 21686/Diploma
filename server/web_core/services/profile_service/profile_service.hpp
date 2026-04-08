@@ -60,8 +60,13 @@ class ProfileService {
   /// @return [new employee_id, error]
   std::tuple<int32_t, error> CreateEmployee(const NewEmployeeData & data);
 
-  /// @brief Returns all departments as a JSON array [{department_id, name}, ...].
+  /// @brief Returns all departments as a JSON array [{department_id, name, description, head_id}, ...].
   std::tuple<nlohmann::json, error> GetDepartments();
+
+  /// @brief Creates a new department and returns its id.
+  /// @return [new department_id, error]
+  std::tuple<int32_t, error> CreateDepartment(const std::string & name,
+                                              const std::string & description);
 
   /// [Construction & Destruction]
 

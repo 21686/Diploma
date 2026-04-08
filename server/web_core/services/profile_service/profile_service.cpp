@@ -14,7 +14,11 @@ namespace webCore {
 
 std::tuple<ProfileServicePtr, error> ProfileService::Create(
     const std::string & dbConfigPath) {
-  static auto logger = kvalog::CreateLogger("profile", "ProfileService");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "ProfileService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   // Load database configuration
   auto [loader, loadErr] = config::ConfigLoader::Load(dbConfigPath);
@@ -46,12 +50,16 @@ std::tuple<ProfileServicePtr, error> ProfileService::Create(
 // ─────────────────────────────────────────────────────
 
 ProfileService::ProfileService(const Config & config) {
-  static auto logger = kvalog::CreateLogger("profile", "ProfileService");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "ProfileService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   try {
     this->dbConnection =
         std::make_unique<pqxx::connection>(config.connectionString);
   } catch (const std::exception & exception) {
-    logger.Error("Failed to connect to DB: " + std::string(exception.what()));
+    logger->Error("Failed to connect to DB: " + std::string(exception.what()));
   }
 }
 
@@ -61,7 +69,11 @@ ProfileService::~ProfileService() = default;
 // ────────────────────────────────────────────────────────────────────
 
 std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
-  static auto logger = kvalog::CreateLogger("profile", "ProfileService");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "ProfileService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {nlohmann::json{}, errors::New("Database connection is not available")};
@@ -102,17 +114,17 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
       try {
         folders = nlohmann::json::parse(row["accessible_folders"].c_str());
       } catch (...) {
-        logger.Warning("Failed to parse accessible_folders JSON for user_id=" +
+        logger->Warning("Failed to parse accessible_folders JSON for user_id=" +
                        std::to_string(userId));
       }
     }
     profileData["folders_list"] = folders;
 
-    logger.Info("Profile loaded for employee_id=" + std::to_string(userId));
+    logger->Info("Profile loaded for employee_id=" + std::to_string(userId));
     return {profileData, nullptr};
 
   } catch (const std::exception & exception) {
-    logger.Error("DB error loading profile: " + std::string(exception.what()));
+    logger->Error("DB error loading profile: " + std::string(exception.what()));
     return {nlohmann::json{}, errors::New("Database query failed")};
   }
 }
@@ -123,7 +135,11 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
 error ProfileService::ChangePassword(int32_t userId,
                                      const std::string & currentPassword,
                                      const std::string & newPassword) {
-  static auto logger = kvalog::CreateLogger("profile", "ChangePassword");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "ChangePassword";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Database connection is not available");
@@ -159,11 +175,11 @@ error ProfileService::ChangePassword(int32_t userId,
         transaction.quote(userId));
     transaction.commit();
 
-    logger.Info("Password changed for employee_id=" + std::to_string(userId));
+    logger->Info("Password changed for employee_id=" + std::to_string(userId));
     return nullptr;
 
   } catch (const std::exception & exception) {
-    logger.Error("ChangePassword DB error: " + std::string(exception.what()));
+    logger->Error("ChangePassword DB error: " + std::string(exception.what()));
     return errors::New("Database query failed");
   }
 }
@@ -173,7 +189,11 @@ error ProfileService::ChangePassword(int32_t userId,
 
 std::tuple<int32_t, error> ProfileService::CreateEmployee(
     const NewEmployeeData & data) {
-  static auto logger = kvalog::CreateLogger("profile", "CreateEmployee");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "CreateEmployee";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {0, errors::New("Database connection is not available")};
@@ -225,12 +245,12 @@ std::tuple<int32_t, error> ProfileService::CreateEmployee(
 
     transaction.commit();
 
-    logger.Info("Created employee id=" + std::to_string(newEmployeeId) +
+    logger->Info("Created employee id=" + std::to_string(newEmployeeId) +
                 " email=" + data.email);
     return {newEmployeeId, nullptr};
 
   } catch (const std::exception & exception) {
-    logger.Error("CreateEmployee DB error: " + std::string(exception.what()));
+    logger->Error("CreateEmployee DB error: " + std::string(exception.what()));
     return {0, errors::New("Database query failed")};
   }
 }
@@ -239,7 +259,11 @@ std::tuple<int32_t, error> ProfileService::CreateEmployee(
 // ────────────────────────────────────────────────────────────
 
 std::tuple<nlohmann::json, error> ProfileService::GetDepartments() {
-  static auto logger = kvalog::CreateLogger("profile", "GetDepartments");
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "GetDepartments";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {nlohmann::json::array(), errors::New("Database connection is not available")};
@@ -264,8 +288,64 @@ std::tuple<nlohmann::json, error> ProfileService::GetDepartments() {
     return {departments, nullptr};
 
   } catch (const std::exception & exception) {
-    logger.Error("GetDepartments DB error: " + std::string(exception.what()));
+    logger->Error("GetDepartments DB error: " + std::string(exception.what()));
     return {nlohmann::json::array(), errors::New("Database query failed")};
+  }
+}
+
+// ── CreateDepartment
+// ────────────────────────────────────────────────────────────
+
+std::tuple<int32_t, error> ProfileService::CreateDepartment(
+    const std::string & name, const std::string & description) {
+  kvalog::Logger::Context context;
+  context.appName = "profile";
+  context.moduleName = "CreateDepartment";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
+    return {0, errors::New("Database connection is not available")};
+  }
+
+  if (name.empty()) {
+    return {0, errors::New("Department name is required")};
+  }
+
+  try {
+    pqxx::work transaction{*this->dbConnection};
+
+    // Ensure department name is unique
+    const auto existing = transaction.exec(
+        "SELECT department_id FROM Departments WHERE name = " +
+        transaction.quote(name));
+
+    if (!existing.empty()) {
+      transaction.abort();
+      return {0, errors::New("Отдел с таким названием уже существует")};
+    }
+
+    // Insert new department record
+    const auto insertResult = transaction.exec(
+        "INSERT INTO Departments (name, description) VALUES (" +
+        transaction.quote(name) + ", " + transaction.quote(description) +
+        ") RETURNING department_id");
+
+    if (insertResult.empty()) {
+      transaction.abort();
+      return {0, errors::New("Insert returned no rows")};
+    }
+
+    const auto newDepartmentId = insertResult[0]["department_id"].as<int32_t>();
+    transaction.commit();
+
+    logger->Info("Created department id=" + std::to_string(newDepartmentId) +
+                 " name=" + name);
+    return {newDepartmentId, nullptr};
+
+  } catch (const std::exception & exception) {
+    logger->Error("CreateDepartment DB error: " + std::string(exception.what()));
+    return {0, errors::New("Database query failed")};
   }
 }
 

@@ -38,19 +38,17 @@
                 <span v-if="!isCollapsed" class="nav-label">Уведомления</span>
             </button>
 
-            <!-- Dropdown -->
-            <div v-if="showBell" class="bell-dropdown">
+            <!-- Мобайл: dropdown внутри сайдбара -->
+            <div v-if="showBell && isMobile" class="bell-dropdown">
                 <div class="bell-dropdown-header">
                     <span>Ближайшие 3 дня</span>
                     <span v-if="hasUnread" class="bell-unread-count">
                         {{ allNotifications.filter(n => !n.isRead).length }} новых
                     </span>
                 </div>
-
                 <div v-if="allNotifications.length === 0" class="bell-empty">
                     Нет предстоящих уведомлений
                 </div>
-
                 <div
                     v-for="notif in allNotifications"
                     :key="notif.id"
@@ -71,24 +69,85 @@
                             <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"/>
                         </svg>
                     </div>
-
                     <div class="bell-ev-content">
                         <div class="bell-ev-title">{{ notif.title }}</div>
                         <div class="bell-ev-meta">
                             <span class="bell-ev-date">{{ formatDate(notif.date) }}</span>
-                            <span v-if="notif.type === 'event' && notif.time" class="bell-ev-time">
-                                · {{ notif.time }}
-                            </span>
-                            <span v-if="notif.type === 'card'" class="bell-ev-board">
-                                · {{ notif.boardName }}
-                            </span>
+                            <span v-if="notif.type === 'event' && notif.time" class="bell-ev-time">· {{ notif.time }}</span>
+                            <span v-if="notif.type === 'card'" class="bell-ev-board">· {{ notif.boardName }}</span>
                         </div>
                     </div>
-
                     <span v-if="!notif.isRead" class="bell-new-dot"></span>
                 </div>
             </div>
         </div>
+
+        <!-- Десктоп: модальное окно уведомлений -->
+        <Teleport to="body">
+            <div v-if="showBell && !isMobile" class="notif-modal-backdrop" @click.self="showBell = false">
+                <div class="notif-modal">
+                    <div class="notif-modal-header">
+                        <div class="notif-modal-title">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                            </svg>
+                            Уведомления
+                            <span v-if="hasUnread" class="notif-modal-badge">
+                                {{ allNotifications.filter(n => !n.isRead).length }} новых
+                            </span>
+                        </div>
+                        <button class="notif-modal-close" @click="showBell = false">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="18" y1="6" x2="6" y2="18"/>
+                                <line x1="6" y1="6" x2="18" y2="18"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div v-if="allNotifications.length === 0" class="notif-modal-empty">
+                        Нет предстоящих уведомлений на ближайшие 3 дня
+                    </div>
+
+                    <div class="notif-modal-list">
+                        <div
+                            v-for="notif in allNotifications"
+                            :key="notif.id"
+                            class="notif-modal-item"
+                            :class="{ unread: !notif.isRead }"
+                            @click="markRead(notif)"
+                        >
+                            <div class="notif-modal-icon" :class="notif.type">
+                                <svg v-if="notif.type === 'event'" width="16" height="16" viewBox="0 0 24 24"
+                                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                    <rect x="3" y="4" width="18" height="18" rx="2"/>
+                                    <line x1="16" y1="2" x2="16" y2="6"/>
+                                    <line x1="8" y1="2" x2="8" y2="6"/>
+                                    <line x1="3" y1="10" x2="21" y2="10"/>
+                                </svg>
+                                <svg v-else width="16" height="16" viewBox="0 0 24 24"
+                                     fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                                    <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"/>
+                                </svg>
+                            </div>
+
+                            <div class="notif-modal-content">
+                                <div class="notif-modal-item-title">{{ notif.title }}</div>
+                                <div class="notif-modal-meta">
+                                    <span class="notif-modal-date">{{ formatDate(notif.date) }}</span>
+                                    <span v-if="notif.type === 'event' && notif.time" class="notif-modal-time">· {{ notif.time }}</span>
+                                    <span v-if="notif.type === 'card'" class="notif-modal-board">· {{ notif.boardName }}</span>
+                                </div>
+                            </div>
+
+                            <span v-if="!notif.isRead" class="notif-modal-unread-dot"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </Teleport>
 
         <nav class="sidebar-nav">
             <router-link
@@ -396,6 +455,7 @@ function formatDate(ts) {
 }
 
 function onDocClick(e) {
+    if (!isMobile.value) return
     if (!e.target.closest('.bell-wrap')) showBell.value = false
 }
 
@@ -805,5 +865,155 @@ const navItems = [
         border-bottom: none;
         z-index: 1300;
     }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   МОДАЛЬНОЕ ОКНО УВЕДОМЛЕНИЙ (десктоп)
+══════════════════════════════════════════════════════════════════════════════ */
+.notif-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(3px);
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.notif-modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    width: 480px;
+    max-width: 90vw;
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+}
+
+.notif-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-alt);
+    flex-shrink: 0;
+}
+
+.notif-modal-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.notif-modal-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.12);
+    padding: 2px 7px;
+    border-radius: 20px;
+}
+
+.notif-modal-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.notif-modal-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: white;
+}
+
+.notif-modal-empty {
+    padding: 40px 18px;
+    text-align: center;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+.notif-modal-list {
+    overflow-y: auto;
+    flex: 1;
+}
+
+.notif-modal-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.notif-modal-item:last-child { border-bottom: none; }
+.notif-modal-item:hover { background: var(--surface-alt); }
+.notif-modal-item.unread { background: var(--accent-glow); }
+
+.notif-modal-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.notif-modal-icon.event {
+    background: rgba(124, 58, 237, 0.15);
+    color: var(--accent);
+}
+
+.notif-modal-icon.card {
+    background: rgba(16, 185, 129, 0.15);
+    color: #10b981;
+}
+
+.notif-modal-content { flex: 1; min-width: 0; }
+
+.notif-modal-item-title {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.notif-modal-meta {
+    display: flex;
+    gap: 4px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 3px;
+}
+
+.notif-modal-date  { color: var(--accent); font-weight: 600; }
+.notif-modal-board { color: #10b981; }
+
+.notif-modal-unread-dot {
+    width: 8px;
+    height: 8px;
+    background: #ef4444;
+    border-radius: 50%;
+    flex-shrink: 0;
 }
 </style>

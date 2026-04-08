@@ -39,6 +39,7 @@ cp "$ROOT/packaging/install_config.json" "$PKG/pulse/"
 # сервер (динамически слинкованный, работает в ubuntu:25.10 контейнере)
 cp "$ROOT/build/bin/server"            "$PKG/pulse/bin/server"
 chmod 755                              "$PKG/pulse/bin/server"
+strip                                  "$PKG/pulse/bin/server"
 
 # Генерируем schema.sql на машине сборки (бинарник здесь работает нативно)
 echo "Генерация schema.sql..."

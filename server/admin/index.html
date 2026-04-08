@@ -701,6 +701,15 @@
           </svg>
           Сотрудники
         </div>
+        <div class="user-nav-item" id="nav-departments" onclick="switchView('departments')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="14" rx="2"/>
+            <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+            <line x1="12" y1="12" x2="12" y2="16"/>
+            <line x1="10" y1="14" x2="14" y2="14"/>
+          </svg>
+          Отделы
+        </div>
       </div>
       <!-- File tree (shown in files view) -->
       <div class="folder-tree" id="folder-tree"></div>
@@ -886,6 +895,25 @@
         </div>
       </div>
 
+      <!-- Departments panel -->
+      <div class="employees-panel" id="departments-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <div>
+            <h2 style="font-size:1.1rem;margin-bottom:4px">Отделы</h2>
+            <p style="color:var(--text-muted);font-size:.85rem">Список отделов организации. Вы можете создать новый отдел.</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-outline" onclick="loadDepartmentsList()">Обновить</button>
+            <button class="btn btn-accent" onclick="openCreateDeptModal()">+ Создать отдел</button>
+          </div>
+        </div>
+        <div class="employees-table-card">
+          <div id="departments-body">
+            <div class="employees-empty">Загрузка...</div>
+          </div>
+        </div>
+      </div>
+
       <!-- Backup panel -->
       <div class="backup-panel" id="backup-panel">
 
@@ -1040,6 +1068,26 @@
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="closeCreateEmployeeModal()">Отмена</button>
       <button class="btn btn-accent" onclick="submitCreateEmployee()">Создать</button>
+    </div>
+  </div>
+</div>
+
+<!-- Create Department Modal -->
+<div class="modal-backdrop" id="create-dept-modal" style="display:none" onclick="if(event.target===this) closeCreateDeptModal()">
+  <div class="modal">
+    <h3>Создать отдел</h3>
+    <div class="modal-field">
+      <label>Название отдела</label>
+      <input type="text" id="dept-name" placeholder="Отдел продаж" />
+    </div>
+    <div class="modal-field">
+      <label>Описание</label>
+      <input type="text" id="dept-description" placeholder="Краткое описание отдела" />
+    </div>
+    <div class="error-msg" id="create-dept-error" style="min-height:18px;font-size:.82rem;color:var(--danger)"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeCreateDeptModal()">Отмена</button>
+      <button class="btn btn-accent" onclick="submitCreateDept()">Создать</button>
     </div>
   </div>
 </div>
@@ -1467,15 +1515,17 @@ function switchView(view) {
   const settingsPanel = document.getElementById('settings-panel');
   const backupPanel     = document.getElementById('backup-panel');
   const sessionsPanel   = document.getElementById('sessions-panel');
-  const employeesPanel  = document.getElementById('employees-panel');
-  const folderTree      = document.getElementById('folder-tree');
-  const navFiles        = document.getElementById('nav-files');
-  const navServer       = document.getElementById('nav-server');
-  const navLogs         = document.getElementById('nav-logs');
-  const navSettings     = document.getElementById('nav-settings');
-  const navBackup       = document.getElementById('nav-backup');
-  const navSessions     = document.getElementById('nav-sessions');
-  const navEmployees    = document.getElementById('nav-employees');
+  const employeesPanel   = document.getElementById('employees-panel');
+  const departmentsPanel = document.getElementById('departments-panel');
+  const folderTree       = document.getElementById('folder-tree');
+  const navFiles         = document.getElementById('nav-files');
+  const navServer        = document.getElementById('nav-server');
+  const navLogs          = document.getElementById('nav-logs');
+  const navSettings      = document.getElementById('nav-settings');
+  const navBackup        = document.getElementById('nav-backup');
+  const navSessions      = document.getElementById('nav-sessions');
+  const navEmployees     = document.getElementById('nav-employees');
+  const navDepartments   = document.getElementById('nav-departments');
 
   // Reset all
   filesPanel.style.display = 'none';
@@ -1486,6 +1536,7 @@ function switchView(view) {
   backupPanel.classList.remove('active');
   sessionsPanel.classList.remove('active');
   employeesPanel.classList.remove('active');
+  departmentsPanel.classList.remove('active');
   navFiles.classList.remove('nav-active');
   navServer.classList.remove('nav-active');
   navLogs.classList.remove('nav-active');
@@ -1493,6 +1544,7 @@ function switchView(view) {
   navBackup.classList.remove('nav-active');
   navSessions.classList.remove('nav-active');
   navEmployees.classList.remove('nav-active');
+  navDepartments.classList.remove('nav-active');
   stopSrvPoll();
   stopLogsPoll();
   stopSessionsPoll();
@@ -1523,6 +1575,10 @@ function switchView(view) {
     employeesPanel.classList.add('active');
     navEmployees.classList.add('nav-active');
     loadEmployeesList();
+  } else if (view === 'departments') {
+    departmentsPanel.classList.add('active');
+    navDepartments.classList.add('nav-active');
+    loadDepartmentsList();
   } else {
     filesPanel.style.display = '';
     folderTree.style.display = '';
@@ -1739,6 +1795,76 @@ async function submitCreateEmployee() {
     closeCreateEmployeeModal();
     showToast('Сотрудник создан', 'ok');
     loadEmployeesList();
+  } catch {
+    errEl.textContent = 'Нет связи с сервером';
+  }
+}
+
+// ── Departments ───────────────────────────────────────────────────────────────
+
+async function loadDepartmentsList() {
+  const body = document.getElementById('departments-body');
+  try {
+    const response = await fetch(`${API}/admin/departments`, { headers: authHeaders() });
+    if (!response.ok) { body.innerHTML = '<div class="employees-empty">Ошибка загрузки</div>'; return; }
+    const data = await response.json();
+    const list = data.departments || [];
+    if (!list.length) {
+      body.innerHTML = '<div class="employees-empty">Нет отделов</div>';
+      return;
+    }
+    const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    body.innerHTML = `<table class="employees-table">
+      <thead><tr>
+        <th>#</th>
+        <th>Название</th>
+      </tr></thead>
+      <tbody>${list.map(d => `<tr>
+        <td style="color:var(--text-muted);font-family:monospace">${d.department_id}</td>
+        <td>${esc(d.name)}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+  } catch {
+    body.innerHTML = '<div class="employees-empty">Нет связи с сервером</div>';
+  }
+}
+
+function openCreateDeptModal() {
+  document.getElementById('dept-name').value = '';
+  document.getElementById('dept-description').value = '';
+  document.getElementById('create-dept-error').textContent = '';
+  document.getElementById('create-dept-modal').style.display = 'flex';
+}
+
+function closeCreateDeptModal() {
+  document.getElementById('create-dept-modal').style.display = 'none';
+}
+
+async function submitCreateDept() {
+  const name        = document.getElementById('dept-name').value.trim();
+  const description = document.getElementById('dept-description').value.trim();
+  const errEl       = document.getElementById('create-dept-error');
+  errEl.textContent = '';
+
+  if (!name) {
+    errEl.textContent = 'Введите название отдела';
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API}/admin/departments/create`, {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description }),
+    });
+    const data = await response.json();
+    if (!response.ok || data.error) {
+      errEl.textContent = data.error || 'Ошибка создания';
+      return;
+    }
+    closeCreateDeptModal();
+    showToast('Отдел создан', 'ok');
+    loadDepartmentsList();
   } catch {
     errEl.textContent = 'Нет связи с сервером';
   }

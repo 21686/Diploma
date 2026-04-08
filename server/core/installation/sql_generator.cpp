@@ -521,12 +521,6 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
 std::tuple<std::string, error> SqlGenerator::generateChatsAndParticipants(
     const Json::Value& root,
     const std::unordered_map<std::string, int>& employeeIds) const {
-  if (!root.isMember("chats") || !root["chats"].isArray()) {
-    return {"", errors::New("Config: 'chats' array is required")};
-  }
-
-  const auto& chats = root["chats"];
-
   std::ostringstream sql;
   sql << "-- Initial data: Chats and ChatParticipants\n";
   sql << "START TRANSACTION;\n\n";
@@ -539,33 +533,41 @@ std::tuple<std::string, error> SqlGenerator::generateChatsAndParticipants(
   sql << "TRUNCATE TABLE Messages, ChatParticipants, Chats RESTART IDENTITY "
          "CASCADE;\n\n";
 
-  sql << "-- Chats and their participants\n";
-  int chatId = 1;
-  for (const auto& chat : chats) {
-    if (!chat.isObject()) {
-      continue;
-    }
+  sql << "-- General chat (always created, all employees are participants)\n";
+  sql << "INSERT INTO Chats (chat_id, name) VALUES (1, 'Общий чат');\n";
+  for (const auto& [name, employeeId] : employeeIds) {
+    sql << "INSERT INTO ChatParticipants (chat_id, employee_id) VALUES (1, "
+        << employeeId << ");\n";
+  }
+  sql << "\n";
 
-    const auto name = chat.get("name", "").asString();
+  // Additional chats from config (optional)
+  int chatId = 2;
+  if (root.isMember("chats") && root["chats"].isArray()) {
+    const auto& chats = root["chats"];
+    sql << "-- Additional chats from install config\n";
+    for (const auto& chat : chats) {
+      if (!chat.isObject()) {
+        continue;
+      }
 
-    sql << "INSERT INTO Chats (chat_id, name) "
-           "VALUES ("
-        << chatId << ", '" << escapeSqlString(name) << "');\n";
+      const auto name = chat.get("name", "").asString();
+      sql << "INSERT INTO Chats (chat_id, name) VALUES ("
+          << chatId << ", '" << escapeSqlString(name) << "');\n";
 
-    // Insert participants
-    if (chat.isMember("participants") && chat["participants"].isArray()) {
-      for (const auto& participant : chat["participants"]) {
-        const auto participantName = participant.asString();
-        if (employeeIds.count(participantName)) {
-          sql << "INSERT INTO ChatParticipants (chat_id, employee_id) "
-                 "VALUES ("
-              << chatId << ", " << employeeIds.at(participantName) << ");\n";
+      if (chat.isMember("participants") && chat["participants"].isArray()) {
+        for (const auto& participant : chat["participants"]) {
+          const auto participantName = participant.asString();
+          if (employeeIds.count(participantName)) {
+            sql << "INSERT INTO ChatParticipants (chat_id, employee_id) VALUES ("
+                << chatId << ", " << employeeIds.at(participantName) << ");\n";
+          }
         }
       }
-    }
 
-    sql << "\n";
-    ++chatId;
+      sql << "\n";
+      ++chatId;
+    }
   }
 
   // Sync sequence

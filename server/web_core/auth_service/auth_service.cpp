@@ -23,7 +23,11 @@ inline constexpr auto authFailed = "Invalid email or password";
 
 std::tuple<AuthServicePtr, error> AuthService::Create(
     const std::string& dbConfigPath) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   // Load database configuration
   auto [loader, loadErr] = config::ConfigLoader::Load(dbConfigPath);
@@ -56,12 +60,16 @@ std::tuple<AuthServicePtr, error> AuthService::Create(
 // ─────────────────────────────────────────────────────
 
 AuthService::AuthService(const Config& config) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
   try {
     this->dbConnection =
         std::make_unique<pqxx::connection>(config.connectionString);
   } catch (const std::exception& exception) {
-    logger.Error("Failed to connect to DB: " + std::string(exception.what()));
+    logger->Error("Failed to connect to DB: " + std::string(exception.what()));
   }
 }
 
@@ -95,7 +103,11 @@ error AuthService::validateInput(const nlohmann::json& input,
 // В production использовать bcrypt/argon2 и константное сравнение.
 std::tuple<int32_t, std::string, error> AuthService::verifyCredentials(
     const std::string& email, const std::string& password) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {0, "", errors::New("Database connection is not available")};
@@ -117,19 +129,19 @@ std::tuple<int32_t, std::string, error> AuthService::verifyCredentials(
     transaction.commit();
 
     if (result.empty()) {
-      logger.Warning("Auth failed for email: " + email);
+      logger->Warning("Auth failed for email: " + email);
       return {0, "", errors::New(policy::authFailed)};
     }
 
     const auto employeeId = result[0]["employee_id"].as<int32_t>();
     const auto fullName = result[0]["full_name"].c_str();
 
-    logger.Info("Auth success for: " + email +
+    logger->Info("Auth success for: " + email +
                 " (id=" + std::to_string(employeeId) + ")");
     return {employeeId, fullName, nullptr};
 
   } catch (const std::exception& exception) {
-    logger.Error("DB error during auth: " + std::string(exception.what()));
+    logger->Error("DB error during auth: " + std::string(exception.what()));
     return {0, "", errors::New("Database query failed")};
   }
 }
@@ -151,7 +163,11 @@ std::string AuthService::generateToken(const std::string& /*email*/) {
 // ──────────────────────────────────────────────────────
 
 error AuthService::saveSession(int32_t employeeId, const std::string& token) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Database connection is not available");
@@ -175,18 +191,22 @@ error AuthService::saveSession(int32_t employeeId, const std::string& token) {
         "CURRENT_TIMESTAMP + INTERVAL '24 hours')");
 
     transaction.commit();
-    logger.Info("Session saved for employee_id=" + std::to_string(employeeId));
+    logger->Info("Session saved for employee_id=" + std::to_string(employeeId));
     return nullptr;
 
   } catch (const std::exception& exception) {
-    logger.Error("Failed to save session: " + std::string(exception.what()));
+    logger->Error("Failed to save session: " + std::string(exception.what()));
     return errors::New("Failed to save session to database");
   }
 }
 
 std::tuple<int32_t, std::string, error> AuthService::ValidateToken(
     const std::string& token) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {0, "", errors::New("Database connection is not available")};
@@ -218,11 +238,11 @@ std::tuple<int32_t, std::string, error> AuthService::ValidateToken(
     const auto employeeId = result[0]["employee_id"].as<int32_t>();
     const auto fullName = std::string(result[0]["full_name"].c_str());
 
-    logger.Info("Token valid for employee_id=" + std::to_string(employeeId));
+    logger->Info("Token valid for employee_id=" + std::to_string(employeeId));
     return {employeeId, fullName, nullptr};
 
   } catch (const std::exception& exception) {
-    logger.Error("DB error during token validation: " +
+    logger->Error("DB error during token validation: " +
                  std::string(exception.what()));
     return {0, "", errors::New("Database query failed")};
   }
@@ -232,7 +252,11 @@ std::tuple<int32_t, std::string, error> AuthService::ValidateToken(
 // ───────────────────────────────────────────────────────────────
 
 std::tuple<nlohmann::json, error> AuthService::GetActiveSessions() {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return {nlohmann::json::array(),
@@ -267,13 +291,17 @@ std::tuple<nlohmann::json, error> AuthService::GetActiveSessions() {
     return {sessions, nullptr};
 
   } catch (const std::exception& exception) {
-    logger.Error("GetActiveSessions failed: " + std::string(exception.what()));
+    logger->Error("GetActiveSessions failed: " + std::string(exception.what()));
     return {nlohmann::json::array(), errors::New("Database query failed")};
   }
 }
 
 error AuthService::RevokeSession(int32_t sessionId) {
-  static auto logger = kvalog::CreateLogger("auth", "AuthService");
+  kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
   if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Database connection is not available");
@@ -284,11 +312,11 @@ error AuthService::RevokeSession(int32_t sessionId) {
     tx.exec("DELETE FROM public.sessions WHERE session_id = " +
             tx.quote(sessionId));
     tx.commit();
-    logger.Info("Session revoked: id=" + std::to_string(sessionId));
+    logger->Info("Session revoked: id=" + std::to_string(sessionId));
     return nullptr;
 
   } catch (const std::exception& exception) {
-    logger.Error("RevokeSession failed: " + std::string(exception.what()));
+    logger->Error("RevokeSession failed: " + std::string(exception.what()));
     return errors::New("Database query failed");
   }
 }
@@ -318,8 +346,12 @@ std::tuple<AuthResult, error> AuthService::Authenticate(
   const auto sessionErr = this->saveSession(employeeId, token);
   if (sessionErr) {
     // Не блокируем вход при ошибке сессии — логируем и продолжаем
-    static auto logger = kvalog::CreateLogger("auth", "AuthService");
-    logger.Warning("Session save failed: " + sessionErr->What());
+    kvalog::Logger::Context context;
+  context.appName = "auth";
+  context.moduleName = "AuthService";
+    static auto logger =
+        kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+    logger->Warning("Session save failed: " + sessionErr->What());
   }
 
   const auto result = AuthResult{

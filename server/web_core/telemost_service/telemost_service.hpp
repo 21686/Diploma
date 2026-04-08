@@ -28,7 +28,7 @@ class TeleMostServiceImpl;
 
 // Type aliases
 using TeleMostServicePtr = std::shared_ptr<TeleMostService>;
-using TeleMostServerPtr  = std::shared_ptr<TeleMostServer>;
+using TeleMostServerPtr = std::shared_ptr<TeleMostServer>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TeleMostService — gRPC client (used by RequestRouter)
@@ -68,7 +68,7 @@ class TeleMostService {
 #pragma endregion
 
  private:
-  std::unique_ptr<telemost::TeleMostService::Stub> stub_;
+  std::unique_ptr<telemost::TeleMostService::Stub> stub;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -107,7 +107,7 @@ class TeleMostServiceImpl final : public telemost::TeleMostService::Service {
  private:
   struct Room {
     std::string room_id;
-    int32_t     creator_id{};
+    int32_t creator_id{};
     std::vector<int32_t> participant_ids;
     int64_t created_at{};
   };
@@ -115,17 +115,17 @@ class TeleMostServiceImpl final : public telemost::TeleMostService::Service {
   // Signal pending delivery to a user
   struct PendingSignal {
     std::string room_id;
-    int32_t     from_user_id{};
+    int32_t from_user_id{};
     std::string type;
     std::string payload;
-    int64_t     sent_at{};
+    int64_t sent_at{};
   };
 
   static std::string generateRoomId();
-  static int64_t     nowUnix();
+  static int64_t nowUnix();
 
   std::mutex mtx_;
-  std::unordered_map<std::string, Room>                   rooms_;
+  std::unordered_map<std::string, Room> rooms_;
   std::unordered_map<int32_t, std::vector<PendingSignal>> signalQueues_;
 };
 
@@ -148,10 +148,11 @@ class TeleMostServer {
  private:
   TeleMostServer() = default;
   std::unique_ptr<TeleMostServiceImpl> serviceImpl_;
-  std::unique_ptr<grpc::Server>        server_;
+  std::unique_ptr<grpc::Server> server_;
 };
 
-// ── Free function ─────────────────────────────────────────────────────────────
+// ── Free function
+// ─────────────────────────────────────────────────────────────
 
 error RunTeleMostServer(const std::string& address,
                         const std::atomic<bool>& shutdownFlag);
