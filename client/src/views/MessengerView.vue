@@ -6,11 +6,17 @@
     <div class="chat-list-panel" :class="{ 'mobile-hidden': isMobile && !showChatList }">
       <div class="chat-list-header">
         <h2>Чаты</h2>
+        <button class="new-chat-btn" title="Создать чат" @click="openNewChatModal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+        </button>
       </div>
       <div class="chat-search">
         <input v-model="searchQuery" type="text" placeholder="Поиск по чатам..." />
       </div>
       <div class="chat-list">
+        <div v-if="loadingChats" class="chat-list-loading">Загрузка...</div>
         <div
           v-for="chat in filteredChats"
           :key="chat.id"
@@ -23,6 +29,40 @@
             <div class="chat-name">{{ chat.name }}</div>
             <div class="chat-preview">{{ chatPreviews[chat.id] || '...' }}</div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно: создать чат -->
+    <div v-if="newChatModal.show" class="modal-backdrop" @click.self="closeNewChatModal">
+      <div class="modal-card">
+        <h3>Новый чат</h3>
+        <div class="modal-field">
+          <label>Название чата</label>
+          <input v-model="newChatModal.name" type="text" placeholder="Введите название..." @keyup.enter="submitNewChat" />
+        </div>
+        <div class="modal-field">
+          <label>Участники</label>
+          <input v-model="newChatModal.search" type="text" placeholder="Поиск сотрудников..." />
+          <div class="emp-list">
+            <label
+              v-for="emp in filteredModalEmployees"
+              :key="emp.id"
+              class="emp-check-row"
+            >
+              <input type="checkbox" :value="emp.id" v-model="newChatModal.selectedIds" />
+              <span>{{ emp.full_name }}</span>
+              <span class="emp-pos">{{ emp.position }}</span>
+            </label>
+            <div v-if="filteredModalEmployees.length === 0" class="emp-empty">Нет сотрудников</div>
+          </div>
+        </div>
+        <div v-if="newChatModal.error" class="modal-error">{{ newChatModal.error }}</div>
+        <div class="modal-actions">
+          <button class="btn-cancel" @click="closeNewChatModal">Отмена</button>
+          <button class="btn-create" :disabled="newChatModal.loading" @click="submitNewChat">
+            {{ newChatModal.loading ? 'Создание...' : 'Создать' }}
+          </button>
         </div>
       </div>
     </div>
@@ -150,15 +190,111 @@ function onWindowResize() {
 const POLL_INTERVAL = 3000
 
 // ── Данные чатов ─────────────────────────────────────────────────────────────
-const CHATS = [
-  { id: 1, name: 'Общий чат',        initials: 'ОЧ' },
-  { id: 2, name: 'Отдел разработки', initials: 'ОР' },
-  { id: 3, name: 'Маркетинг',        initials: 'МК' },
-]
+const chats        = ref([])
+const loadingChats = ref(false)
+
+function chatInitials(name) {
+  return name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?'
+}
+
+async function loadChats() {
+  const userId = session.userId
+  if (!userId || userId <= 0) { return }
+  loadingChats.value = true
+  try {
+    const res = await fetch(`${API_BASE}/messenger/chats?user_id=${userId}`)
+    if (!res.ok) { return }
+    const data = await res.json()
+    chats.value = (data.chats || []).map(c => ({
+      ...c,
+      initials: chatInitials(c.name),
+    }))
+    if (chats.value.length > 0 && currentChatId.value === null) {
+      currentChatId.value = chats.value[0].id
+      startPolling()
+    }
+  } catch {
+    // ignore
+  } finally {
+    loadingChats.value = false
+  }
+}
+
+// ── Создание чата ─────────────────────────────────────────────────────────────
+const employees = ref([])
+
+async function loadEmployees() {
+  try {
+    const res = await fetch(`${API_BASE}/boards/employees`)
+    if (!res.ok) { return }
+    const data = await res.json()
+    employees.value = data.employees || []
+  } catch {
+    // ignore
+  }
+}
+
+const newChatModal = ref({
+  show: false,
+  name: '',
+  search: '',
+  selectedIds: [],
+  loading: false,
+  error: '',
+})
+
+function openNewChatModal() {
+  newChatModal.value = { show: true, name: '', search: '', selectedIds: [], loading: false, error: '' }
+  if (employees.value.length === 0) { loadEmployees() }
+}
+
+function closeNewChatModal() {
+  newChatModal.value.show = false
+}
+
+async function submitNewChat() {
+  const modal = newChatModal.value
+  if (!modal.name.trim()) { modal.error = 'Введите название чата'; return }
+  modal.error = ''
+  modal.loading = true
+  try {
+    const res = await fetch(`${API_BASE}/messenger/chats/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: modal.name.trim(),
+        creator_id: session.userId,
+        member_ids: modal.selectedIds,
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok) { modal.error = data.error || `Ошибка ${res.status}`; return }
+    closeNewChatModal()
+    await loadChats()
+    if (data.chat_id) {
+      const created = chats.value.find(c => c.id === data.chat_id)
+      if (created) { selectChat(created) }
+    }
+  } catch {
+    modal.error = 'Нет связи с сервером'
+  } finally {
+    modal.loading = false
+  }
+}
+
+const filteredModalEmployees = computed(() => {
+  const q = newChatModal.value.search.trim().toLowerCase()
+  const list = employees.value.filter(e => e.id !== session.userId)
+  if (!q) { return list }
+  return list.filter(e =>
+    (e.full_name || '').toLowerCase().includes(q) ||
+    (e.position  || '').toLowerCase().includes(q)
+  )
+})
 
 // ── Состояние ─────────────────────────────────────────────────────────────────
 const searchQuery   = ref('')
-const currentChatId = ref(CHATS[0].id)
+const currentChatId = ref(null)
 const messages      = ref([])
 const messageText   = ref('')
 const selectedFile  = ref(null)
@@ -188,11 +324,11 @@ const fileInput   = ref(null)
 // ── Computed ──────────────────────────────────────────────────────────────────
 const filteredChats = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) { return CHATS }
-  return CHATS.filter(c => c.name.toLowerCase().includes(q))
+  if (!q) { return chats.value }
+  return chats.value.filter(c => c.name.toLowerCase().includes(q))
 })
 
-const currentChat = computed(() => CHATS.find(c => c.id === currentChatId.value))
+const currentChat = computed(() => chats.value.find(c => c.id === currentChatId.value))
 
 // ── Поллинг ───────────────────────────────────────────────────────────────────
 let pollTimer = null
@@ -396,7 +532,7 @@ function getInitials(name, isOwn) {
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 onMounted(() => {
-  startPolling()
+  loadChats()
   window.addEventListener('resize', onWindowResize)
 })
 
@@ -927,4 +1063,160 @@ textarea::placeholder { color: var(--text-muted); }
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* ── Кнопка нового чата ── */
+.new-chat-btn {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+  flex-shrink: 0;
+}
+.new-chat-btn:hover { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
+
+/* ── Загрузка чатов ── */
+.chat-list-loading {
+  padding: 16px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ── Модальное окно ── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-card h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.modal-field input[type="text"] {
+  padding: 8px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color var(--transition);
+}
+.modal-field input[type="text"]:focus { border-color: var(--accent); }
+
+.emp-list {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface-alt);
+}
+
+.emp-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--text);
+  transition: background var(--transition);
+}
+.emp-check-row:hover { background: var(--accent-glow); }
+.emp-check-row input[type="checkbox"] { accent-color: var(--accent); flex-shrink: 0; }
+
+.emp-pos {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.emp-empty {
+  padding: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.modal-error {
+  font-size: 0.8rem;
+  color: var(--danger, #dc2626);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.btn-cancel {
+  padding: 8px 16px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.btn-cancel:hover { background: var(--surface-alt); }
+
+.btn-create {
+  padding: 8px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: white;
+  font-size: 0.875rem;
+  cursor: pointer;
+  font-weight: 600;
+  transition: background var(--transition);
+}
+.btn-create:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-create:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

@@ -26,9 +26,17 @@
         <!-- Карточка пользователя -->
         <div class="profile-card">
           <div class="avatar-wrap">
-            <div class="avatar">
-              {{ avatarLetters }}
+            <div class="avatar" :style="avatarBgStyle" @click="triggerAvatarUpload" title="Сменить аватар">
+              <img v-if="profile.avatar_path" :src="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(profile.avatar_path)}&user_id=${session.userId}`" class="avatar-img" alt="Аватар" />
+              <span v-else>{{ avatarLetters }}</span>
+              <div class="avatar-overlay">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+              </div>
             </div>
+            <input ref="avatarInputRef" type="file" accept="image/*" class="avatar-file-input" @change="uploadAvatar" />
           </div>
 
           <div class="user-info">
@@ -230,8 +238,10 @@ const PALETTE_LIST = Object.entries(PALETTES).map(([id, data]) => ({
 const showPalettePicker = ref(false)
 const currentSwatch = computed(() => PALETTES[session.palette]?.swatch ?? '#7c3aed')
 
-const profile   = ref({})
-const isLoading = ref(true)
+const profile        = ref({})
+const isLoading      = ref(true)
+const avatarInputRef = ref(null)
+const avatarUploading = ref(false)
 
 // Change password
 const pwCurrent = ref('')
@@ -240,6 +250,37 @@ const pwConfirm = ref('')
 const pwError   = ref('')
 const pwSuccess = ref('')
 const pwLoading = ref(false)
+
+const avatarBgStyle = computed(() =>
+  profile.value.avatar_path ? { background: 'transparent' } : {}
+)
+
+function triggerAvatarUpload() {
+  avatarInputRef.value?.click()
+}
+
+async function uploadAvatar(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  avatarUploading.value = true
+  try {
+    const formData = new FormData()
+    formData.append('user_id', String(session.userId))
+    formData.append('avatar', file)
+    const res = await fetch(`${API_BASE}/profile/avatar`, { method: 'POST', body: formData })
+    const data = await res.json()
+    if (!res.ok || data.error) {
+      pwError.value = data.error || 'Ошибка загрузки аватара'
+      return
+    }
+    profile.value.avatar_path = data.avatar_path
+  } catch {
+    pwError.value = 'Нет связи с сервером'
+  } finally {
+    avatarUploading.value = false
+    event.target.value = ''
+  }
+}
 
 const avatarLetters = computed(() => {
   const name = profile.value.full_name || session.userName || ''
@@ -390,7 +431,7 @@ onMounted(loadProfile)
   box-shadow: var(--shadow);
 }
 
-.avatar-wrap { flex-shrink: 0; }
+.avatar-wrap { flex-shrink: 0; position: relative; }
 
 .avatar {
   width: 72px;
@@ -405,6 +446,33 @@ onMounted(loadProfile)
   font-weight: 700;
   letter-spacing: 0.02em;
   box-shadow: 0 4px 16px rgba(124, 58, 237, 0.3);
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.avatar-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.avatar:hover .avatar-overlay { opacity: 1; }
+
+.avatar-file-input {
+  display: none;
 }
 
 .user-info { flex: 1; }

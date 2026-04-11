@@ -506,7 +506,13 @@ async function initiateCall(employee) {
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ user_id: myUserId.value }),
     })
+    if (!r.ok) {
+      throw new Error('Сервер Телемоста недоступен (код ' + r.status + '). Проверьте grpc_config.json на сервере.')
+    }
     const room = await r.json()
+    if (!room.room_id) {
+      throw new Error('Не удалось получить ID комнаты от сервера')
+    }
     roomId.value = room.room_id
 
     // 2. Setup local media + peer connection
@@ -525,8 +531,8 @@ async function initiateCall(employee) {
       payload:      JSON.stringify(pc.localDescription),
     })
 
-    // 4. Notify callee via messenger
-    sendCallInvite(employee, roomId.value)
+    // 4. Notify callee via bell notification
+    sendCallNotification(employee, roomId.value)
 
     // 5. Start polling for answer + ICE
     startPolling()
@@ -676,24 +682,17 @@ async function sendSignal(payload) {
   } catch (_) {}
 }
 
-// ── Messenger invite (WR-05) ──────────────────────────────────────────────────
+// ── Call notification (bell) ──────────────────────────────────────────────────
 
-async function sendCallInvite(employee, rId) {
+async function sendCallNotification(employee, rId) {
   try {
-    // Find a chat between current user and the employee
-    const histR = await fetch(
-      `${getApiBase()}/messenger/history?user_id=${myUserId.value}&contact_id=${employee.id}&limit=1`
-    )
-    if (!histR.ok) return
-
-    await fetch(`${getApiBase()}/messenger/send`, {
+    await fetch(`${getApiBase()}/telemost/notify`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        requestType: 'sendMessage',
-        sender_id:   myUserId.value,
-        receiver_id: employee.id,
-        content:     `[Видеозвонок] Присоединитесь к звонку. ID комнаты: ${rId}`,
+        callee_id:   employee.id,
+        caller_name: session.userName || 'Сотрудник',
+        room_id:     rId,
       }),
     })
   } catch (_) {}

@@ -711,6 +711,10 @@ function showToast(message, type = 'success') {
   justify-content: center;
 }
 
+.folders-panel.collapsed .compose-btn-icon {
+  display: none;
+}
+
 .folder-list {
   display: flex;
   flex-direction: column;
@@ -785,12 +789,14 @@ function showToast(message, type = 'success') {
 .rename-form,
 .new-folder {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   padding: 6px 10px 10px;
 }
 
 .input-sm {
   flex: 1;
+  min-width: 0;
   padding: 6px 9px;
   border-radius: 6px;
   border: 1px solid var(--border, #2a2a3d);
@@ -1233,26 +1239,43 @@ function showToast(message, type = 'success') {
    МОБАЙЛ (≤ 768px)
    ═══════════════════════════════════════════════════════════ */
 @media (max-width: 768px) {
+  .page-layout { position: relative; }
 
   /* Папки — скрыты по умолчанию, выезжают как оверлей */
   .folders-panel {
     position: fixed;
     left: 0; top: 0; bottom: 0;
     z-index: 300;
-    width: 260px;
-    min-width: 260px;
+    width: 280px;
+    min-width: 280px;
+    /* Светлее чем основной фон, чтобы оверлей был читаем */
+    background: var(--surface-alt, #252535);
     transform: translateX(-100%);
     transition: transform 0.25s ease;
-    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+    box-shadow: 4px 0 24px rgba(0,0,0,0.35);
+    /* Панель скроллируема целиком — new-folder всегда виден */
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .folders-panel.mobile-open {
     transform: translateX(0);
   }
 
-  /* Шапка папок — ниже бургер-кнопки */
+  /* folder-list не занимает всё — оставляет место new-folder */
+  .folder-list {
+    flex: 0 1 auto;
+    overflow-y: visible;
+  }
+
+  /* new-folder всегда виден, не сжимается */
+  .new-folder {
+    flex-shrink: 0;
+  }
+
+  /* Шапка папок — ниже системной строки */
   .panel-header {
-    padding-top: 64px;
+    padding-top: 16px;
   }
 
   /* Кнопку collapse в панели на мобиле скрываем — не нужна */
@@ -1265,6 +1288,9 @@ function showToast(message, type = 'success') {
     background: rgba(0,0,0,0.5);
     z-index: 299;
   }
+
+  /* Основная область всегда 100% ширины */
+  .mail-main { width: 100%; }
 
   /* Хедер списка писем: flex-row с кнопками по краям */
   .mail-list-header {
@@ -1310,39 +1336,28 @@ function showToast(message, type = 'success') {
     flex-shrink: 0;
   }
 
-  /* Строки писем — упрощённая сетка */
+  /* Строка письма */
   .mail-row {
-    grid-template-columns: 1fr auto;
-    padding: 12px 16px;
-    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 10px 16px;
   }
-  .mail-row-subject { display: none; }
-  .mail-row-from    { font-size: 0.875rem; }
+  .mail-row-from    { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
+  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
+  .mail-row-meta    { flex-shrink: 0; font-size: 0.7rem; }
 
-  /* Просмотр письма */
-  .mail-view {
-    padding: 16px;
-    max-width: 100%;
-  }
+  /* Просмотр письма и форма */
+  .mail-view,
+  .compose-view { padding: 16px; max-width: 100%; box-sizing: border-box; }
 
-  /* Форма написания — full-width, не налезает на ничего */
-  .compose-view {
-    padding: 16px;
-    max-width: 100%;
-    box-sizing: border-box;
-  }
-
-  /* Тулбар «← Отмена» — отступ под бургер-кнопку */
-  .compose-toolbar {
-    padding-left: 60px;
-  }
+  /* Тулбар «← Отмена» */
+  .compose-toolbar { padding-left: 16px; }
 
   .field-row {
-    grid-template-columns: 52px 1fr;
-    gap: 8px;
+    grid-template-columns: 1fr;
   }
-
-  .field-textarea { font-size: 0.875rem; }
+  .field-row label { padding-top: 0; font-size: 0.8rem; }
 
   /* Скрываем зону drag-n-drop на мобиле — только кнопка выбора */
   .drop-zone { min-height: 48px; padding: 12px; }
@@ -1352,49 +1367,4 @@ function showToast(message, type = 'success') {
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to    { opacity: 0; transform: translateY(10px); }
-
-/* ══════════════════════════════════════════════════════════
-   МОБАЙЛ (≤ 768px)
-══════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-  .page-layout { position: relative; }
-
-  /* Панель папок — floating overlay над контентом */
-  .folders-panel {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 50;
-    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
-  }
-  /* Когда свёрнута — иконочная полоска 56px, не перекрывает текст */
-  .folders-panel.collapsed {
-    box-shadow: none;
-  }
-
-  /* Основная область всегда 100% ширины */
-  .mail-main { width: 100%; }
-
-  /* Строка письма: 2 строки вместо 3 колонок */
-  .mail-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    padding: 10px 16px 10px 76px; /* отступ слева, чтобы не перекрывала иконочная панель */
-  }
-  .mail-row-from   { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
-  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
-  .mail-row-meta   { flex-shrink: 0; font-size: 0.7rem; }
-
-  /* Письмо + форма написания — меньше паддинги */
-  .mail-view,
-  .compose-view { padding: 16px; }
-
-  /* Поля формы: убираем колонку с лейблами */
-  .field-row {
-    grid-template-columns: 1fr;
-  }
-  .field-row label { padding-top: 0; font-size: 0.8rem; }
-}
 </style>
