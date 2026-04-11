@@ -86,7 +86,7 @@ async function connect() {
       return
     }
 
-    setServerUrl(raw)
+    await setServerUrl(raw)
     resultText.value  = 'Подключено! Переход к входу...'
     resultClass.value = 'success'
     setTimeout(() => router.push({ name: 'auth' }), 600)

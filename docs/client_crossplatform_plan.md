@@ -430,18 +430,65 @@ Linux и Android можно собирать на Linux.
 
 ### Этап 2 — Desktop (Tauri)
 
-| Задача | Статус |
-|--------|--------|
-| 2.1–2.6 Tauri init, сборка | Ожидает |
+| Задача | Статус | Файлы |
+|--------|--------|-------|
+| 2.1 Инициализация Tauri | **Выполнено** | `client/src-tauri/` |
+| 2.2 Настройка окна | **Выполнено** | `src-tauri/tauri.conf.json` (1280×800, min 900×600) |
+| 2.3 Tauri Store | **Выполнено** | `src-tauri/Cargo.toml`, `src-tauri/src/lib.rs`, `client/src/api.js` |
+| 2.4 Windows build | Требует Windows-машину / GitHub Actions |
+| 2.5 Linux build | Требует: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev` |
+| 2.6 Автообновление | Отложено |
+
+**Детали:**
+- `tauri.conf.json`: `identifier=ru.pulse.app`, окно 1280×800, `.deb` depends прописаны
+- `Cargo.toml`: добавлены `tauri-plugin-store` и `tauri-plugin-shell`
+- `api.js`: если `__TAURI_INTERNALS__` в window — читает/пишет адрес сервера через `Store('pulse.json')`, синхронизирует в localStorage
+
+**Команды для запуска:**
+```bash
+# Разработка
+source ~/.cargo/env && npm run tauri:dev
+
+# Сборка Linux (.deb + .AppImage)
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+npm run tauri:build
+```
 
 ### Этап 3 — Android (Capacitor)
 
-| Задача | Статус |
-|--------|--------|
-| 3.1–3.7 Capacitor init, APK | Ожидает |
+| Задача | Статус | Файлы |
+|--------|--------|-------|
+| 3.1 Инициализация Capacitor | **Выполнено** | `client/android/` |
+| 3.2 capacitor.config.ts | **Выполнено** | `client/capacitor.config.ts` |
+| 3.3 Разрешения Android | **Выполнено** | `android/.../AndroidManifest.xml` |
+| 3.4 HTTP-трафик | **Выполнено** | `android/.../xml/network_security_config.xml` |
+| 3.5 Иконки и сплэш | Требует Android Studio / `npx capacitor-assets generate` |
+| 3.6 Сборка APK | Требует JDK 17 + Android SDK |
+| 3.7 Хранение адреса (@capacitor/preferences) | **Выполнено** | `client/src/api.js` (абстракция через localStorage) |
+
+**Детали:**
+- `android/` создан через `npx cap add android`
+- `AndroidManifest.xml`: добавлены CAMERA, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS + `networkSecurityConfig`
+- `network_security_config.xml`: `cleartextTrafficPermitted=true` — позволяет HTTP без HTTPS
+- `@capacitor/preferences` установлен; хранение в `api.js` через localStorage (одна абстракция для всех платформ)
+
+**Команды для сборки APK:**
+```bash
+# Синхронизировать веб-сборку с Android проектом
+npm run build && npx cap sync android
+
+# Собрать debug APK (нужен JDK 17 + Android SDK)
+cd android && ./gradlew assembleDebug
+# APK: android/app/build/outputs/apk/debug/app-debug.apk
+
+# Или открыть в Android Studio
+npx cap open android
+```
 
 ### Этап 4 — Сборочный скрипт
 
-| Задача | Статус |
-|--------|--------|
-| build_client.sh | Ожидает (после Этапов 2 и 3) |
+| Задача | Статус | Файлы |
+|--------|--------|-------|
+| build_client.sh | **Выполнено** | `build_client.sh` (корень проекта) |
+
+Скрипт: собирает Vue → Tauri (если Rust доступен) → синхронизирует Android. Копирует артефакты в `dist_client/`.
