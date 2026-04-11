@@ -459,6 +459,7 @@
     font-size: .75rem; font-weight: 500;
   }
   .emp-status-badge.active { background: rgba(22,163,74,.12); color: #16a34a; }
+  .emp-status-badge.fired { background: var(--danger-bg); color: var(--danger); }
   .employees-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: .875rem; }
 
   /* ── Sessions panel ── */
@@ -1072,6 +1073,48 @@
   </div>
 </div>
 
+<!-- Edit Employee Modal -->
+<div class="modal-backdrop" id="edit-employee-modal" style="display:none" onclick="if(event.target===this) closeEditEmployeeModal()">
+  <div class="modal">
+    <h3>Редактировать сотрудника</h3>
+    <input type="hidden" id="edit-emp-id" />
+    <div class="modal-field">
+      <label>ФИО</label>
+      <input type="text" id="edit-emp-fullname" placeholder="Иванов Иван Иванович" />
+    </div>
+    <div class="modal-field">
+      <label>Email</label>
+      <input type="email" id="edit-emp-email" placeholder="ivanov@company.ru" />
+    </div>
+    <div class="modal-field">
+      <label>Должность</label>
+      <input type="text" id="edit-emp-position" placeholder="Менеджер" />
+    </div>
+    <div class="modal-field">
+      <label>Отдел</label>
+      <select id="edit-emp-department" style="padding:9px 12px;background:var(--surface-alt);border:1.5px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.875rem;outline:none;width:100%;font-family:inherit;">
+        <option value="0">— Без отдела —</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label>Статус</label>
+      <select id="edit-emp-status" style="padding:9px 12px;background:var(--surface-alt);border:1.5px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:.875rem;outline:none;width:100%;font-family:inherit;">
+        <option value="работает">работает</option>
+        <option value="уволен">уволен</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label>Новый пароль <span style="color:var(--text-muted);font-size:.78rem">(оставьте пустым, чтобы не менять)</span></label>
+      <input type="password" id="edit-emp-password" placeholder="••••••••" />
+    </div>
+    <div class="error-msg" id="edit-emp-error" style="min-height:18px;font-size:.82rem;color:var(--danger)"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeEditEmployeeModal()">Отмена</button>
+      <button class="btn btn-accent" onclick="submitEditEmployee()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
 <!-- Create Department Modal -->
 <div class="modal-backdrop" id="create-dept-modal" style="display:none" onclick="if(event.target===this) closeCreateDeptModal()">
   <div class="modal">
@@ -1084,10 +1127,31 @@
       <label>Описание</label>
       <input type="text" id="dept-description" placeholder="Краткое описание отдела" />
     </div>
+    <div class="modal-field">
+      <label>Сотрудники отдела</label>
+      <div class="employee-list" id="dept-members-list" style="max-height:200px;overflow-y:auto"></div>
+    </div>
     <div class="error-msg" id="create-dept-error" style="min-height:18px;font-size:.82rem;color:var(--danger)"></div>
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="closeCreateDeptModal()">Отмена</button>
       <button class="btn btn-accent" onclick="submitCreateDept()">Создать</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Department Members Modal -->
+<div class="modal-backdrop" id="edit-dept-modal" style="display:none" onclick="if(event.target===this) closeEditDeptModal()">
+  <div class="modal">
+    <h3 id="edit-dept-modal-title">Участники отдела</h3>
+    <input type="hidden" id="edit-dept-id" />
+    <div class="modal-field">
+      <label>Выберите сотрудников</label>
+      <div class="employee-list" id="edit-dept-members-list" style="max-height:260px;overflow-y:auto"></div>
+    </div>
+    <div class="error-msg" id="edit-dept-error" style="min-height:18px;font-size:.82rem;color:var(--danger)"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeEditDeptModal()">Отмена</button>
+      <button class="btn btn-accent" onclick="submitEditDeptMembers()">Сохранить</button>
     </div>
   </div>
 </div>
@@ -1714,17 +1778,28 @@ async function loadEmployeesList() {
       body.innerHTML = '<div class="employees-empty">Нет сотрудников</div>';
       return;
     }
-    const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     body.innerHTML = `<table class="employees-table">
       <thead><tr>
         <th>#</th>
         <th>ФИО</th>
+        <th>Email</th>
+        <th>Должность</th>
+        <th>Отдел</th>
         <th>Статус</th>
+        <th></th>
       </tr></thead>
       <tbody>${list.map(e => `<tr>
         <td style="color:var(--text-muted);font-family:monospace">${e.employee_id}</td>
         <td>${esc(e.full_name)}</td>
-        <td><span class="emp-status-badge active">работает</span></td>
+        <td style="color:var(--text-muted);font-size:.82rem">${esc(e.email || '')}</td>
+        <td style="font-size:.82rem">${esc(e.position || '')}</td>
+        <td style="font-size:.82rem;color:var(--text-muted)">${esc(e.department_name || '—')}</td>
+        <td><span class="emp-status-badge ${e.status === 'уволен' ? 'fired' : 'active'}">${esc(e.status || 'работает')}</span></td>
+        <td style="white-space:nowrap;display:flex;gap:6px">
+          <button class="btn btn-outline" style="padding:4px 10px;font-size:.75rem" onclick="openEditEmployeeModal(${e.employee_id},'${esc(e.full_name)}','${esc(e.email||'')}','${esc(e.position||'')}','${esc(e.status||'работает')}',${e.department_id||0})">Ред.</button>
+          <button class="btn" style="padding:4px 10px;font-size:.75rem;background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger)" onclick="deleteEmployee(${e.employee_id},'${esc(e.full_name)}')">Удалить</button>
+        </td>
       </tr>`).join('')}</tbody>
     </table>`;
   } catch {
@@ -1739,14 +1814,13 @@ async function openCreateEmployeeModal() {
   document.getElementById('emp-password').value = '';
   document.getElementById('create-emp-error').textContent = '';
 
-  // Load departments into the dropdown
   const select = document.getElementById('emp-department');
   select.innerHTML = '<option value="0">— Без отдела —</option>';
   try {
     const r = await fetch(`${API}/admin/departments`, { headers: authHeaders() });
     if (r.ok) {
       const data = await r.json();
-      const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       (data.departments || []).forEach(dept => {
         const opt = document.createElement('option');
         opt.value = dept.department_id;
@@ -1800,6 +1874,100 @@ async function submitCreateEmployee() {
   }
 }
 
+async function openEditEmployeeModal(id, fullName, email, position, status, departmentId) {
+  document.getElementById('edit-emp-id').value       = id;
+  document.getElementById('edit-emp-fullname').value = fullName;
+  document.getElementById('edit-emp-email').value    = email;
+  document.getElementById('edit-emp-position').value = position;
+  document.getElementById('edit-emp-status').value   = status;
+  document.getElementById('edit-emp-password').value = '';
+  document.getElementById('edit-emp-error').textContent = '';
+
+  const select = document.getElementById('edit-emp-department');
+  select.innerHTML = '<option value="0">— Без отдела —</option>';
+  try {
+    const r = await fetch(`${API}/admin/departments`, { headers: authHeaders() });
+    if (r.ok) {
+      const data = await r.json();
+      const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      (data.departments || []).forEach(dept => {
+        const opt = document.createElement('option');
+        opt.value = dept.department_id;
+        opt.textContent = esc(dept.name);
+        select.appendChild(opt);
+      });
+    }
+  } catch (_) {}
+  select.value = departmentId || 0;
+
+  document.getElementById('edit-employee-modal').style.display = 'flex';
+}
+
+function closeEditEmployeeModal() {
+  document.getElementById('edit-employee-modal').style.display = 'none';
+}
+
+async function submitEditEmployee() {
+  const employeeId = parseInt(document.getElementById('edit-emp-id').value);
+  const fullName   = document.getElementById('edit-emp-fullname').value.trim();
+  const email      = document.getElementById('edit-emp-email').value.trim();
+  const position   = document.getElementById('edit-emp-position').value.trim();
+  const status     = document.getElementById('edit-emp-status').value;
+  const password   = document.getElementById('edit-emp-password').value;
+  const errEl      = document.getElementById('edit-emp-error');
+  errEl.textContent = '';
+
+  if (!fullName || !email || !position) {
+    errEl.textContent = 'ФИО, Email и Должность обязательны';
+    return;
+  }
+  if (password && password.length < 4) {
+    errEl.textContent = 'Пароль должен быть не короче 4 символов';
+    return;
+  }
+
+  const departmentId = parseInt(document.getElementById('edit-emp-department').value) || 0;
+  const payload = { employee_id: employeeId, full_name: fullName, email, position, status, department_id: departmentId };
+  if (password) payload.password = password;
+
+  try {
+    const r = await fetch(`${API}/admin/employees/update`, {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) {
+      errEl.textContent = data.error || 'Ошибка обновления';
+      return;
+    }
+    closeEditEmployeeModal();
+    showToast('Данные сотрудника обновлены', 'ok');
+    loadEmployeesList();
+  } catch {
+    errEl.textContent = 'Нет связи с сервером';
+  }
+}
+
+async function deleteEmployee(id, name) {
+  if (!confirm(`Удалить сотрудника «${name}»? Это действие необратимо.`)) return;
+  try {
+    const r = await fetch(`${API}/admin/employees/delete?employee_id=${id}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) {
+      showToast(data.error || 'Ошибка удаления', 'error');
+      return;
+    }
+    showToast('Сотрудник удалён', 'ok');
+    loadEmployeesList();
+  } catch {
+    showToast('Нет связи с сервером', 'error');
+  }
+}
+
 // ── Departments ───────────────────────────────────────────────────────────────
 
 async function loadDepartmentsList() {
@@ -1813,15 +1981,21 @@ async function loadDepartmentsList() {
       body.innerHTML = '<div class="employees-empty">Нет отделов</div>';
       return;
     }
-    const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     body.innerHTML = `<table class="employees-table">
       <thead><tr>
         <th>#</th>
         <th>Название</th>
+        <th>Участники</th>
+        <th></th>
       </tr></thead>
       <tbody>${list.map(d => `<tr>
         <td style="color:var(--text-muted);font-family:monospace">${d.department_id}</td>
         <td>${esc(d.name)}</td>
+        <td style="color:var(--text-muted);font-size:.82rem">${(d.members||[]).map(m=>esc(m.full_name)).join(', ') || '—'}</td>
+        <td>
+          <button class="btn btn-outline" style="padding:4px 10px;font-size:.75rem" data-dept-id="${d.department_id}" data-dept-name="${esc(d.name)}" data-members="${esc(JSON.stringify((d.members||[]).map(m=>m.employee_id)))}" onclick="openEditDeptModal(this.dataset.deptId, this.dataset.deptName, this.dataset.members)">Участники</button>
+        </td>
       </tr>`).join('')}</tbody>
     </table>`;
   } catch {
@@ -1829,11 +2003,29 @@ async function loadDepartmentsList() {
   }
 }
 
-function openCreateDeptModal() {
+async function openCreateDeptModal() {
   document.getElementById('dept-name').value = '';
   document.getElementById('dept-description').value = '';
   document.getElementById('create-dept-error').textContent = '';
+
+  const listEl = document.getElementById('dept-members-list');
+  listEl.innerHTML = '<div style="color:var(--text-muted);font-size:.82rem">Загрузка...</div>';
   document.getElementById('create-dept-modal').style.display = 'flex';
+
+  try {
+    const r = await fetch(`${API}/admin/employees`, { headers: authHeaders() });
+    if (!r.ok) { listEl.innerHTML = '<div style="color:var(--danger)">Ошибка загрузки</div>'; return; }
+    const data = await r.json();
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    listEl.innerHTML = (data.employees || []).map(e => `
+      <label class="employee-check-row" style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer">
+        <input type="checkbox" name="dept-member" value="${e.employee_id}" />
+        <span>${esc(e.full_name)}</span>
+        <span style="color:var(--text-muted);font-size:.78rem">${esc(e.position||'')}</span>
+      </label>`).join('') || '<div style="color:var(--text-muted)">Нет сотрудников</div>';
+  } catch (_) {
+    listEl.innerHTML = '<div style="color:var(--danger)">Нет связи с сервером</div>';
+  }
 }
 
 function closeCreateDeptModal() {
@@ -1851,11 +2043,15 @@ async function submitCreateDept() {
     return;
   }
 
+  const memberIds = Array.from(
+    document.querySelectorAll('#dept-members-list input[type=checkbox]:checked')
+  ).map(cb => parseInt(cb.value));
+
   try {
     const response = await fetch(`${API}/admin/departments/create`, {
       method: 'POST',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description }),
+      body: JSON.stringify({ name, description, member_ids: memberIds }),
     });
     const data = await response.json();
     if (!response.ok || data.error) {
@@ -1864,6 +2060,65 @@ async function submitCreateDept() {
     }
     closeCreateDeptModal();
     showToast('Отдел создан', 'ok');
+    loadDepartmentsList();
+  } catch {
+    errEl.textContent = 'Нет связи с сервером';
+  }
+}
+
+async function openEditDeptModal(deptId, deptName, currentMemberIdsJson) {
+  document.getElementById('edit-dept-id').value = deptId;
+  document.getElementById('edit-dept-modal-title').textContent = `Участники: ${deptName}`;
+  document.getElementById('edit-dept-error').textContent = '';
+
+  const listEl = document.getElementById('edit-dept-members-list');
+  listEl.innerHTML = '<div style="color:var(--text-muted);font-size:.82rem">Загрузка...</div>';
+  document.getElementById('edit-dept-modal').style.display = 'flex';
+
+  const currentIds = new Set(JSON.parse(currentMemberIdsJson));
+
+  try {
+    const r = await fetch(`${API}/admin/employees`, { headers: authHeaders() });
+    if (!r.ok) { listEl.innerHTML = '<div style="color:var(--danger)">Ошибка загрузки</div>'; return; }
+    const data = await r.json();
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    listEl.innerHTML = (data.employees || []).map(e => `
+      <label class="employee-check-row" style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer">
+        <input type="checkbox" name="edit-dept-member" value="${e.employee_id}" ${currentIds.has(e.employee_id) ? 'checked' : ''} />
+        <span>${esc(e.full_name)}</span>
+        <span style="color:var(--text-muted);font-size:.78rem">${esc(e.position||'')}</span>
+      </label>`).join('') || '<div style="color:var(--text-muted)">Нет сотрудников</div>';
+  } catch (_) {
+    listEl.innerHTML = '<div style="color:var(--danger)">Нет связи с сервером</div>';
+  }
+}
+
+function closeEditDeptModal() {
+  document.getElementById('edit-dept-modal').style.display = 'none';
+}
+
+async function submitEditDeptMembers() {
+  const deptId  = parseInt(document.getElementById('edit-dept-id').value);
+  const errEl   = document.getElementById('edit-dept-error');
+  errEl.textContent = '';
+
+  const memberIds = Array.from(
+    document.querySelectorAll('#edit-dept-members-list input[type=checkbox]:checked')
+  ).map(cb => parseInt(cb.value));
+
+  try {
+    const r = await fetch(`${API}/admin/departments/members`, {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ department_id: deptId, member_ids: memberIds }),
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) {
+      errEl.textContent = data.error || 'Ошибка сохранения';
+      return;
+    }
+    closeEditDeptModal();
+    showToast('Состав отдела обновлён', 'ok');
     loadDepartmentsList();
   } catch {
     errEl.textContent = 'Нет связи с сервером';
