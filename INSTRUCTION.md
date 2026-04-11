@@ -2,6 +2,7 @@
 
 ## Содержание
 
+0. [Обновление сервера (пересборка и перезапуск контейнера)](#0-обновление-сервера)
 1. [Требования](#1-требования)
 2. [Структура системы](#2-структура-системы)
 3. [Запуск через установщик (рекомендуется)](#3-запуск-через-установщик)
@@ -18,6 +19,89 @@
 14. [Настройка HTTPS через Nginx](#14-настройка-https-через-nginx)
 15. [Настройка TURN-сервера (coturn) для Телемоста](#15-настройка-turn-сервера-coturn)
 16. [Частые проблемы](#16-частые-проблемы)
+
+---
+
+## 0. Обновление сервера
+
+Используется когда изменился C++ код, фронтенд или `admin/index.html` и нужно задеплоить на удалённый сервер.
+
+### Шаг 1 — собрать дистрибутив локально
+
+```bash
+# Сборка C++ бинарника
+mkdir -p build && cd build
+cmake .. -DCMAKE_BUILD_TYPE=Release
+make -j$(nproc)
+cd ..
+
+# Сборка Vue фронтенда
+cd client && npm run build && cd ..
+
+# Упаковка в архив (копирует бинарник + публику + admin/index.html)
+bash build_installer.sh
+```
+
+### Шаг 2 — загрузить архив на сервер
+
+```bash
+scp dist/pulse-installer.tar.gz root@<IP>:~/
+```
+
+### Шаг 3 — на сервере: распаковать и скопировать файлы
+
+```bash
+cd ~
+tar xzf pulse-installer.tar.gz
+
+# Копируем только бинарник, статику и admin — конфиги НЕ трогаем
+sudo cp pulse-installer/pulse/bin/server      /opt/pulse/bin/server
+sudo cp -r pulse-installer/pulse/bin/public/  /opt/pulse/bin/public/
+sudo cp -r pulse-installer/pulse/admin/       /opt/pulse/admin/
+```
+
+### Шаг 4 — пересобрать Docker-образ
+
+```bash
+cd /opt/pulse
+docker build -f Dockerfile.server -t pulse-server:latest .
+```
+
+### Шаг 5 — пересоздать контейнер с новым образом
+
+> **Важно:** `docker restart` НЕ меняет образ — контейнер нужно удалить и создать заново.
+
+```bash
+# Остановить и удалить старый контейнер
+docker stop pulse_server
+docker rm pulse_server
+
+# Если предыдущий запуск упал с ошибкой и оставил мёртвый контейнер:
+# docker rm $(docker ps -aq --filter name=pulse_server)
+
+# Запустить новый контейнер с новым образом
+docker run -d \
+  --name pulse_server \
+  --network pulse-net \
+  -p 50501-50506:50501-50506 \
+  -v /opt/pulse/db_config.json:/opt/pulse/db_config.json:ro \
+  -v /opt/pulse/grpc_config.json:/opt/pulse/grpc_config.json:ro \
+  -v /opt/pulse/web_config.json:/opt/pulse/web_config.json:ro \
+  -v /opt/pulse/client_config.json:/opt/pulse/client_config.json:ro \
+  -v pulse_storage:/opt/pulse/storage \
+  --restart unless-stopped \
+  pulse-server:latest
+```
+
+### Проверка
+
+```bash
+# Убедиться что IMAGE — pulse-server:latest, а не старый hash
+docker ps
+
+# Посмотреть логи запуска
+docker logs pulse_server --tail 30
+```
 
 ---
 
@@ -935,6 +1019,8 @@ scp -r client/dist/. root@<IP_сервера>:/var/www/pulse/
 Телемост использует WebRTC для видеозвонков. При работе через интернет (не в одной локальной сети) браузерам необходим **TURN-сервер** — он ретранслирует медиапоток, когда прямое peer-to-peer соединение невозможно из-за NAT или firewall.
 
 Без TURN-сервера звонок зависнет на статусе «Соединение...» или подключится без видео и звука собеседника.
+
+> **Автоустановка:** если вы разворачиваете Pulse через установщик (`sudo python3 setup.py`), coturn устанавливается и настраивается автоматически на шаге «Установить зависимости». Ручная установка ниже нужна только при проблемах или повторной настройке.
 
 ### 15.1 Установка coturn
 

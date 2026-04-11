@@ -29,4 +29,4 @@ RUN chmod +x ./bin/server
 # HTTP server + 5 gRPC services
 EXPOSE 50501 50502 50503 50504 50505 50506
 
-CMD ["./bin/server", "--start"]
+CMD ["sh", "-c", "./bin/server --start 2>&1 | tee ./bin/server.log"]
