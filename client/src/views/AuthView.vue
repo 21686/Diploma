@@ -46,7 +46,10 @@
         {{ resultText }}
       </div>
 
-      <div class="card-footer-line">Pulse &copy;</div>
+      <div class="card-footer-line">
+        Pulse &copy; &nbsp;·&nbsp;
+        <a class="change-server-link" @click.prevent="changeServer">Сменить сервер</a>
+      </div>
     </div>
   </div>
 </template>
@@ -55,7 +58,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { API_BASE, clearServerUrl } from '../api.js'
 
 const router  = useRouter()
 const session = useSessionStore()
@@ -135,6 +138,11 @@ async function login() {
   } finally {
     loading.value = false
   }
+}
+
+function changeServer() {
+  clearServerUrl()
+  router.push({ name: 'connect' })
 }
 </script>
 
@@ -285,6 +293,14 @@ input::placeholder { color: var(--text-muted); opacity: 0.7; }
   font-size: 0.8rem;
   color: var(--text-muted);
 }
+
+.change-server-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.change-server-link:hover { text-decoration: underline; }
 
 @keyframes pulseTrace {
   0%   { stroke-dashoffset: 400; }

@@ -396,3 +396,52 @@ Linux и Android можно собирать на Linux.
 | Linux | `.AppImage` | ~10–15 МБ |
 | Android | `.apk` (debug) | ~15–25 МБ |
 | Browser | PWA (кэш) | ~3–5 МБ |
+
+---
+
+## Отчёт о выполнении
+
+### Этап 0 — Подключение к серверу
+
+| Задача | Статус | Файлы |
+|--------|--------|-------|
+| 0.1 ConnectView.vue | **Выполнено** | `client/src/views/ConnectView.vue` |
+| 0.2 api.js — приоритет localStorage | **Выполнено** | `client/src/api.js` |
+| 0.3 router guard + маршрут /connect | **Выполнено** | `client/src/router/index.js` |
+| 0.4 GET /api/v1/ping на сервере | **Выполнено** | `request_router.hpp/.cpp`, `web_server.cpp` |
+
+**Детали:**
+- `ConnectView.vue` — экран ввода адреса сервера, проверяет `/api/v1/ping`, сохраняет URL через `setServerUrl()`, редирект на `/auth`
+- `api.js` — добавлены `setServerUrl()` и `clearServerUrl()`; приоритет: `localStorage('pulse_server_url')` → `VITE_API_BASE` → autoDetect
+- `router/index.js` — guard проверяет `localStorage('pulse_server_url')`; если не задан — редирект на `/connect`
+- `AuthView.vue` — добавлена ссылка «Сменить сервер» → очищает localStorage, редирект на `/connect`
+- `HandlePing` — возвращает `{"status":"ok","app":"pulse"}`, без авторизации
+
+### Этап 1 — PWA (Browser)
+
+| Задача | Статус | Файлы |
+|--------|--------|-------|
+| 1.1 Offline-страница | **Выполнено** | `client/public/sw.js` |
+| 1.2 PNG иконки | Пропущено — браузеры поддерживают SVG в манифесте |
+| 1.3 HTTPS документация | Уже есть в INSTRUCTION.md §14 |
+
+**Детали:**
+- `sw.js` обновлён до `pulse-v2`: кешируются SHELL_ASSETS при install; при отсутствии сети — встроенная HTML offline-страница с кнопкой «Повторить»; обновление кеша при каждом успешном fetch
+
+### Этап 2 — Desktop (Tauri)
+
+| Задача | Статус |
+|--------|--------|
+| 2.1–2.6 Tauri init, сборка | Ожидает |
+
+### Этап 3 — Android (Capacitor)
+
+| Задача | Статус |
+|--------|--------|
+| 3.1–3.7 Capacitor init, APK | Ожидает |
+
+### Этап 4 — Сборочный скрипт
+
+| Задача | Статус |
+|--------|--------|
+| build_client.sh | Ожидает (после Этапов 2 и 3) |

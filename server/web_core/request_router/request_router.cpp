@@ -3404,6 +3404,16 @@ error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
   return nullptr;
 }
 
+// ── Ping (public availability check)
+// ────────────────────────────────────────────────────────────────────────────
+
+error RequestRouter::HandlePing(const crow::request& /*req*/,
+                                crow::response& res) {
+  this->writeJson(res, 200,
+                  nlohmann::json{{"status", "ok"}, {"app", "pulse"}});
+  return nullptr;
+}
+
 // ── Client Config (public GET + admin POST)
 // ─────────────────────────────────────────
 

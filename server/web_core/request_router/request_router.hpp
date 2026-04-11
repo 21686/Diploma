@@ -186,6 +186,9 @@ class RequestRouter {
   /// @brief DELETE /api/v1/admin/sessions/revoke?session_id=N
   error HandleAdminRevokeSession(const crow::request& req, crow::response& res);
 
+  /// @brief GET /api/v1/ping (public, no auth — server availability check)
+  error HandlePing(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/client-config (public)
   error HandleGetClientConfig(const crow::request& req, crow::response& res);
 

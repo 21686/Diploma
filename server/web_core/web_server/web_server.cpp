@@ -353,6 +353,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/ping")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandlePing(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/client-config")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
