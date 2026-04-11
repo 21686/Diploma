@@ -446,6 +446,102 @@ error RequestRouter::HandleMessengerHistory(const crow::request& req,
   return nullptr;
 }
 
+// ── Messenger: List Chats
+// ────────────────────────────────────────────────────────
+
+error RequestRouter::HandleMessengerListChats(const crow::request& req,
+                                              crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MessengerListChatsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
+
+  const auto userIdStr = req.url_params.get("user_id");
+  if (!userIdStr) {
+    this->writeError(res, 400, "Missing query parameter: user_id");
+    return nullptr;
+  }
+
+  const auto userId = static_cast<int32_t>(std::stoi(userIdStr));
+  auto [chats, err] = this->profileService->ListUserChats(userId);
+  if (err) {
+    logger->Error("ListUserChats failed: " + err->What());
+    this->writeError(res, 500, err->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["chats"] = chats;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Messenger: Create Chat
+// ───────────────────────────────────────────────
+
+error RequestRouter::HandleMessengerCreateChat(const crow::request& req,
+                                               crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MessengerCreateChatHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    logger->Warning("Failed to parse JSON: " + err->What());
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("name") || !jsonBody["name"].is_string()) {
+    this->writeError(res, 400, "Missing required field: name");
+    return nullptr;
+  }
+  if (!jsonBody.contains("creator_id") || !jsonBody["creator_id"].is_number_integer()) {
+    this->writeError(res, 400, "Missing required field: creator_id");
+    return nullptr;
+  }
+
+  const auto name      = jsonBody["name"].get<std::string>();
+  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
+
+  std::vector<int32_t> memberIds;
+  if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
+    for (const auto & idVal : jsonBody["member_ids"]) {
+      if (idVal.is_number_integer()) {
+        memberIds.push_back(idVal.get<int32_t>());
+      }
+    }
+  }
+
+  auto [chatId, createErr] =
+      this->profileService->CreateChat(name, creatorId, memberIds);
+  if (createErr) {
+    logger->Error("CreateChat failed: " + createErr->What());
+    this->writeError(res, 500, createErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Chat created id=" + std::to_string(chatId));
+  nlohmann::json response = nlohmann::json::object();
+  response["chat_id"] = chatId;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
 // ── Mail: Send
 // ────────────────────────────────────────────────────────────────────
 error RequestRouter::HandleMailSend(const crow::request& req,
@@ -1808,8 +1904,8 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
   static auto logger =
       kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
-  if (!this->fileManagerService) {
-    this->writeError(res, 503, "File manager service unavailable");
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
     return nullptr;
   }
 
@@ -1826,9 +1922,9 @@ error RequestRouter::HandleAdminGetEmployees(const crow::request& req,
     return nullptr;
   }
 
-  auto [employees, err] = this->fileManagerService->GetEmployees();
+  auto [employees, err] = this->profileService->GetAllEmployees();
   if (err) {
-    logger->Error("GetEmployees failed: " + err->What());
+    logger->Error("GetAllEmployees failed: " + err->What());
     this->writeError(res, 500, err->What());
     return nullptr;
   }
@@ -2003,8 +2099,308 @@ error RequestRouter::HandleAdminCreateDepartment(const crow::request& req,
 
   logger->Info("Department created: id=" + std::to_string(newDepartmentId) +
                " name=" + name);
+
+  // Optionally assign initial members
+  if (body.contains("member_ids") && body["member_ids"].is_array()) {
+    std::vector<int32_t> memberIds;
+    for (const auto & id : body["member_ids"]) {
+      if (id.is_number_integer()) {
+        memberIds.push_back(id.get<int32_t>());
+      }
+    }
+    if (!memberIds.empty()) {
+      const auto membersErr =
+          this->profileService->SetDepartmentMembers(newDepartmentId, memberIds);
+      if (membersErr) {
+        logger->Warning("SetDepartmentMembers failed: " + membersErr->What());
+      }
+    }
+  }
+
   this->writeJson(res, 200,
                   nlohmann::json{{"ok", true}, {"department_id", newDepartmentId}});
+  return nullptr;
+}
+
+// ── Admin: Update Employee
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminUpdateEmployee(const crow::request& req,
+                                               crow::response& res) {
+  kvalog::Logger::Context context;
+  context.moduleName = "AdminUpdateEmployeeHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
+    return nullptr;
+  }
+
+  // Verify admin token
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("employee_id") || !body["employee_id"].is_number_integer()) {
+    this->writeError(res, 400, "Missing required field: employee_id");
+    return nullptr;
+  }
+
+  const auto updateData = UpdateEmployeeData{
+      .employeeId   = body["employee_id"].get<int32_t>(),
+      .fullName     = body.value("full_name", std::string{}),
+      .email        = body.value("email",     std::string{}),
+      .position     = body.value("position",  std::string{}),
+      .status       = body.value("status",    std::string{}),
+      .password     = body.value("password",  std::string{}),
+      .departmentId = body.contains("department_id") && body["department_id"].is_number_integer()
+                          ? body["department_id"].get<int32_t>()
+                          : int32_t{-1},
+  };
+
+  const auto updateErr = this->profileService->UpdateEmployee(updateData);
+  if (updateErr) {
+    logger->Warning("UpdateEmployee failed: " + updateErr->What());
+    this->writeError(res, 400, updateErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Employee updated: id=" + std::to_string(updateData.employeeId));
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── Admin: Delete Employee
+// ───────────────────────────────────────────────────
+
+error RequestRouter::HandleAdminDeleteEmployee(const crow::request& req,
+                                               crow::response& res) {
+  kvalog::Logger::Context context;
+  context.moduleName = "AdminDeleteEmployeeHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
+    return nullptr;
+  }
+
+  // Verify admin token
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  const auto employeeIdParam = req.url_params.get("employee_id");
+  if (!employeeIdParam) {
+    this->writeError(res, 400, "Missing query param: employee_id");
+    return nullptr;
+  }
+
+  int32_t employeeId = 0;
+  try {
+    employeeId = static_cast<int32_t>(std::stoi(employeeIdParam));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid employee_id");
+    return nullptr;
+  }
+
+  const auto deleteErr = this->profileService->DeleteEmployee(employeeId);
+  if (deleteErr) {
+    logger->Warning("DeleteEmployee failed: " + deleteErr->What());
+    this->writeError(res, 400, deleteErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Employee deleted: id=" + std::to_string(employeeId));
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── Admin: Set Department Members
+// ────────────────────────────────────────────
+
+error RequestRouter::HandleAdminSetDepartmentMembers(const crow::request& req,
+                                                     crow::response& res) {
+  kvalog::Logger::Context context;
+  context.moduleName = "AdminSetDeptMembersHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->fileManagerService || !this->profileService) {
+    this->writeError(res, 503, "Service unavailable");
+    return nullptr;
+  }
+
+  // Verify admin token
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("department_id") || !body["department_id"].is_number_integer()) {
+    this->writeError(res, 400, "Missing required field: department_id");
+    return nullptr;
+  }
+
+  const auto departmentId = body["department_id"].get<int32_t>();
+  std::vector<int32_t> memberIds;
+  if (body.contains("member_ids") && body["member_ids"].is_array()) {
+    for (const auto & id : body["member_ids"]) {
+      if (id.is_number_integer()) {
+        memberIds.push_back(id.get<int32_t>());
+      }
+    }
+  }
+
+  const auto setErr =
+      this->profileService->SetDepartmentMembers(departmentId, memberIds);
+  if (setErr) {
+    logger->Warning("SetDepartmentMembers failed: " + setErr->What());
+    this->writeError(res, 400, setErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Members updated for department id=" + std::to_string(departmentId));
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── Profile: Upload Avatar
+// ────────────────────────────────────────────────────
+
+error RequestRouter::HandleProfileUploadAvatar(const crow::request& req,
+                                               crow::response& res) {
+  kvalog::Logger::Context context;
+  context.moduleName = "ProfileAvatarHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->profileService) {
+    this->writeError(res, 503, "Profile service unavailable");
+    return nullptr;
+  }
+
+  if (this->storageRoot_.empty()) {
+    this->writeError(res, 503, "Storage root not configured");
+    return nullptr;
+  }
+
+  // Parse multipart form data
+  crow::multipart::message mp(req);
+  const auto userIdPart  = mp.get_part_by_name("user_id");
+  const auto filePart    = mp.get_part_by_name("avatar");
+
+  if (userIdPart.body.empty() || filePart.body.empty()) {
+    this->writeError(res, 400, "Multipart fields required: user_id, avatar");
+    return nullptr;
+  }
+
+  int32_t userId = 0;
+  try {
+    userId = static_cast<int32_t>(std::stoi(userIdPart.body));
+  } catch (...) {
+    this->writeError(res, 400, "Invalid user_id");
+    return nullptr;
+  }
+
+  // Extract filename from Content-Disposition
+  std::string fileName = "avatar.jpg";
+  const auto cdHeaderIt = filePart.headers.find("Content-Disposition");
+  if (cdHeaderIt != filePart.headers.end()) {
+    const auto & cd = cdHeaderIt->second.value;
+    const auto fnPos = cd.find("filename=\"");
+    if (fnPos != std::string::npos) {
+      const auto start = fnPos + 10;
+      const auto end   = cd.find('"', start);
+      if (end != std::string::npos) {
+        fileName = cd.substr(start, end - start);
+      }
+    }
+  }
+
+  // Determine extension and build destination path
+  const auto ext     = std::filesystem::path(fileName).extension().string();
+  const auto outName = "avatar_" + std::to_string(userId) + ext;
+
+  // "Вложения/avatars/{userId}{ext}" relative to storageRoot
+  constexpr auto attachmentsPath = "\xD0\x92\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F";  // "Вложения"
+  const auto avatarDir  = std::filesystem::path(this->storageRoot_) / attachmentsPath / "avatars";
+  std::error_code ec;
+  std::filesystem::create_directories(avatarDir, ec);
+  if (ec) {
+    this->writeError(res, 500, "Cannot create avatars directory");
+    return nullptr;
+  }
+
+  const auto outPath = avatarDir / outName;
+
+  // Write file to disk
+  std::ofstream outFile(outPath, std::ios::binary);
+  if (!outFile.is_open()) {
+    this->writeError(res, 500, "Failed to write avatar to storage");
+    return nullptr;
+  }
+  outFile.write(filePart.body.data(),
+                static_cast<std::streamsize>(filePart.body.size()));
+  outFile.close();
+
+  // Relative path stored in DB (served via /api/v1/files/rawdownload)
+  const auto relativePath =
+      std::string(attachmentsPath) + "/avatars/" + outName;
+
+  const auto updateErr = this->profileService->UpdateAvatar(userId, relativePath);
+  if (updateErr) {
+    logger->Error("UpdateAvatar failed: " + updateErr->What());
+    this->writeError(res, 500, updateErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Avatar uploaded for user_id=" + std::to_string(userId));
+  this->writeJson(res, 200,
+                  nlohmann::json{{"ok", true}, {"avatar_path", relativePath}});
   return nullptr;
 }
 
@@ -3308,6 +3704,58 @@ error RequestRouter::HandleTeleMostCloseRoom(const crow::request& req,
 
   logger->Info("User " + std::to_string(userId) + " left room " +
                std::string(roomIdParam));
+  this->writeJson(res, 200, nlohmann::json{{"ok", true}});
+  return nullptr;
+}
+
+// ── TeleMost: Notify callee about incoming call
+// ──────────────────────────────────────────────
+
+error RequestRouter::HandleTeleMostNotify(const crow::request& req,
+                                          crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "TeleMostNotify";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->calendarService) {
+    this->writeError(res, 503, "Calendar service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  if (const auto err = this->parseJsonBody(req.body, body); err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!body.contains("callee_id") || !body["callee_id"].is_number_integer() ||
+      !body.contains("caller_name") || !body.contains("room_id")) {
+    this->writeError(res, 400, "Missing fields: callee_id, caller_name, room_id");
+    return nullptr;
+  }
+
+  const auto calleeId   = body["callee_id"].get<int32_t>();
+  const auto callerName = body["caller_name"].get<std::string>();
+  const auto roomId     = body["room_id"].get<std::string>();
+
+  // Create an unread calendar notification visible only to the callee
+  const auto title = callerName + " приглашает вас в видеозвонок. ID комнаты: " + roomId;
+  const auto nowUnix =
+      std::chrono::duration_cast<std::chrono::seconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count();
+
+  auto [eventJson, createErr] = this->calendarService->CreateEvent(
+      calleeId, title, nowUnix, "00:00", 0);
+  if (createErr) {
+    logger->Warning("Failed to create call notification: " + createErr->What());
+    this->writeError(res, 500, createErr->What());
+    return nullptr;
+  }
+
+  logger->Info("Call notification sent to user_id=" + std::to_string(calleeId));
   this->writeJson(res, 200, nlohmann::json{{"ok", true}});
   return nullptr;
 }

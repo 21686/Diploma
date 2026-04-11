@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace pqxx {
 class connection;
@@ -31,6 +32,24 @@ struct NewEmployeeData {
   std::string password;
   /// @brief Department id to assign the employee to (0 = no department)
   int32_t departmentId = 0;
+};
+
+/// @brief Data required to update an existing employee
+struct UpdateEmployeeData {
+  /// @brief Employee id to update
+  int32_t employeeId = 0;
+  /// @brief New full name (empty = unchanged)
+  std::string fullName;
+  /// @brief New email (empty = unchanged)
+  std::string email;
+  /// @brief New position (empty = unchanged)
+  std::string position;
+  /// @brief New status ('работает' or 'уволен'; empty = unchanged)
+  std::string status;
+  /// @brief New password (empty = unchanged)
+  std::string password;
+  /// @brief New department id (-1 = unchanged, 0 = remove from department, >0 = assign)
+  int32_t departmentId = -1;
 };
 
 ///
@@ -60,13 +79,42 @@ class ProfileService {
   /// @return [new employee_id, error]
   std::tuple<int32_t, error> CreateEmployee(const NewEmployeeData & data);
 
-  /// @brief Returns all departments as a JSON array [{department_id, name, description, head_id}, ...].
+  /// @brief Updates an existing employee's fields (only non-empty fields are changed).
+  /// @return error
+  error UpdateEmployee(const UpdateEmployeeData & data);
+
+  /// @brief Deletes an employee by id (cascades via FK).
+  /// @return error
+  error DeleteEmployee(int32_t employeeId);
+
+  /// @brief Returns all departments as a JSON array with member lists.
   std::tuple<nlohmann::json, error> GetDepartments();
 
   /// @brief Creates a new department and returns its id.
   /// @return [new department_id, error]
   std::tuple<int32_t, error> CreateDepartment(const std::string & name,
                                               const std::string & description);
+
+  /// @brief Assigns a list of employees to a department (replaces existing members).
+  /// @return error
+  error SetDepartmentMembers(int32_t departmentId,
+                             const std::vector<int32_t> & employeeIds);
+
+  /// @brief Updates an employee's avatar path in DB.
+  /// @return error
+  error UpdateAvatar(int32_t userId, const std::string & avatarPath);
+
+  /// @brief Returns all employees as a JSON array with full fields for admin panel.
+  /// Each entry: {employee_id, full_name, email, position, status}
+  std::tuple<nlohmann::json, error> GetAllEmployees();
+
+  /// @brief Returns all chats the user participates in as a JSON array [{chat_id, name}].
+  std::tuple<nlohmann::json, error> ListUserChats(int32_t userId);
+
+  /// @brief Creates a new chat with the given name and adds creator + memberIds as participants.
+  /// @return [new chat_id, error]
+  std::tuple<int32_t, error> CreateChat(const std::string & name, int32_t creatorId,
+                                         const std::vector<int32_t> & memberIds);
 
   /// [Construction & Destruction]
 

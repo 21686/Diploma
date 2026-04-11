@@ -63,6 +63,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/profile/avatar")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileUploadAvatar(req, res);
+        return res;
+      });
+
   // ── Messenger ────────────────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/messenger/send")
@@ -76,6 +83,20 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleMessengerHistory(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/chats")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerListChats(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/chats/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerCreateChat(req, res);
         return res;
       });
 
@@ -262,6 +283,20 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminUpdateEmployee(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminDeleteEmployee(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/admin/departments")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
@@ -273,6 +308,13 @@ void WebServer::setupRoutes() {
       .methods("POST"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleAdminCreateDepartment(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments/members")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminSetDepartmentMembers(req, res);
         return res;
       });
 
@@ -504,6 +546,13 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleTeleMostGetSignals(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/notify")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostNotify(req, res);
         return res;
       });
 

@@ -393,6 +393,37 @@ error FileManagerServiceImpl::Init() {
         return errors::New("Cannot create shared dir: " + ec.message());
       }
     }
+
+    // Ensure "Вложения" (system attachments folder) exists
+    const std::string attachmentsPath =
+        "\xD0\x92\xD0\xBB\xD0\xBE\xD0\xB6\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F";  // "Вложения"
+    const auto attachResult = tx.exec(
+        "SELECT folder_id FROM FileServerFolders "
+        "WHERE name = " +
+        tx.quote(attachmentsPath) + " AND parent_id IS NULL");
+
+    if (attachResult.empty()) {
+      tx.exec(
+          "INSERT INTO FileServerFolders (name, parent_id, fs_path, "
+          "allowed_employee_ids, is_shared) VALUES (" +
+          tx.quote(attachmentsPath) + ", NULL, " +
+          tx.quote(attachmentsPath) + ", '[]', FALSE)");
+    }
+
+    std::filesystem::create_directories(this->storageRoot_ / attachmentsPath, ec);
+    if (ec) {
+      tx.abort();
+      return errors::New("Cannot create attachments dir: " + ec.message());
+    }
+
+    // Ensure avatars subfolder exists on disk
+    std::filesystem::create_directories(
+        this->storageRoot_ / attachmentsPath / "avatars", ec);
+    if (ec) {
+      tx.abort();
+      return errors::New("Cannot create avatars dir: " + ec.message());
+    }
+
     tx.commit();
     logger->Info("Storage ready at: " + this->storageRoot_.string());
   } catch (const std::exception& e) {

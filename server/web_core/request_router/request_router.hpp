@@ -59,6 +59,12 @@ class RequestRouter {
   /// @brief GET /api/v1/messenger/history
   error HandleMessengerHistory(const crow::request& req, crow::response& res);
 
+  /// @brief GET /api/v1/messenger/chats?user_id=N
+  error HandleMessengerListChats(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/messenger/chats/create  body: {creator_id, name, member_ids[]}
+  error HandleMessengerCreateChat(const crow::request& req, crow::response& res);
+
   /// [Route Handlers — Mail]
 
   /// @brief POST /api/v1/mail/send
@@ -147,11 +153,23 @@ class RequestRouter {
   /// @brief POST /api/v1/admin/employees/create  body: {full_name, email, position, password, department_id}
   error HandleAdminCreateEmployee(const crow::request& req, crow::response& res);
 
+  /// @brief PUT /api/v1/admin/employees/update  body: {employee_id, full_name, email, position, status, password}
+  error HandleAdminUpdateEmployee(const crow::request& req, crow::response& res);
+
+  /// @brief DELETE /api/v1/admin/employees/delete?employee_id=N
+  error HandleAdminDeleteEmployee(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/admin/departments
   error HandleAdminGetDepartments(const crow::request& req, crow::response& res);
 
-  /// @brief POST /api/v1/admin/departments/create  body: {name, description}
+  /// @brief POST /api/v1/admin/departments/create  body: {name, description, member_ids[]}
   error HandleAdminCreateDepartment(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/admin/departments/members  body: {department_id, member_ids[]}
+  error HandleAdminSetDepartmentMembers(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/profile/avatar (multipart: user_id + avatar file)
+  error HandleProfileUploadAvatar(const crow::request& req, crow::response& res);
 
   /// @brief GET /api/v1/admin/logs?lines=N
   error HandleAdminGetLogs(const crow::request& req, crow::response& res);
@@ -254,6 +272,9 @@ class RequestRouter {
 
   /// @brief DELETE /api/v1/telemost/rooms?room_id=X&user_id=N
   error HandleTeleMostCloseRoom(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/telemost/notify  body: {callee_id, caller_name, room_id}
+  error HandleTeleMostNotify(const crow::request& req, crow::response& res);
 
   /// [Construction & Destruction]
 
