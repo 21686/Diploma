@@ -220,16 +220,20 @@ Diploma/
 
 ## Network ports
 
-| Service                | Port  | Protocol | Purpose                               |
-|------------------------|-------|----------|---------------------------------------|
-| HTTP API               | 50501 | HTTP     | Crow web server (all REST endpoints)  |
-| MessengerService       | 50502 | gRPC     | Async real-time messenger             |
-| MailService            | 50503 | gRPC     | Corporate mail (send/receive/folders) |
-| FileManagerService     | 50504 | gRPC     | File upload/download/listing          |
-| BoardService           | 50505 | gRPC     | Kanban boards, columns, cards         |
-| CalendarService        | 50506 | gRPC     | Events, department calendar           |
-| PostgreSQL             | 5432  | TCP      | Database                              |
-| Vue dev server         | 8000  | HTTP     | Vite frontend (development only)      |
+| Service                | Port  | Protocol | Purpose                                          |
+|------------------------|-------|----------|--------------------------------------------------|
+| HTTP API               | 50501 | HTTP     | Crow web server (all REST endpoints + SPA)       |
+| MessengerService       | 50502 | gRPC     | Async real-time messenger (CompletionQueue)      |
+| MailService            | 50503 | gRPC     | Corporate mail (send/receive/folders)            |
+| FileManagerService     | 50504 | gRPC     | File upload/download/listing                     |
+| BoardService           | 50505 | gRPC     | Kanban boards, columns, cards                    |
+| CalendarService        | 50506 | gRPC     | Events, department calendar, notifications       |
+| TelemostService        | 50507 | gRPC     | WebRTC signaling (offer/answer/ICE, in-memory)   |
+| PostgreSQL             | 5432  | TCP      | Database                                         |
+| Vue dev server         | 8000  | HTTP     | Vite frontend (development only)                 |
+| node_exporter          | 9100  | HTTP     | Host metrics (CPU/RAM/disk/network)              |
+| Prometheus             | 9090  | HTTP     | Metrics time-series DB                           |
+| Grafana                | 3000  | HTTP     | Dashboards and alerts                            |
 
 ---
 
@@ -279,7 +283,8 @@ main() — Control Thread (signal handlers, shutdown flag)
     ├── gRPC Thread: MailService        (sync,  port 50503) -> PostgreSQL
     ├── gRPC Thread: FileManagerService (sync,  port 50504) -> PostgreSQL + filesystem
     ├── gRPC Thread: BoardService       (sync,  port 50505) -> PostgreSQL
-    └── gRPC Thread: CalendarService    (sync,  port 50506) -> PostgreSQL
+    ├── gRPC Thread: CalendarService    (sync,  port 50506) -> PostgreSQL
+    └── gRPC Thread: TelemostService    (sync,  port 50507) -> in-memory (rooms + signal queues)
 ```
 
 Layer architecture is used throughout: **transport layer** (Crow HTTP, gRPC) → **service layer** (business logic) → **data layer** (PostgreSQL via libpqxx, filesystem).
@@ -289,9 +294,13 @@ Layer architecture is used throughout: **transport layer** (Crow HTTP, gRPC) →
 ## Database tables
 
 Base tables (created by `sql_generator.cpp` on first run):
-- `Employees`, `Departments`, `Positions`
-- `Chats`, `ChatMembers`, `Messages`
+- `Employees` (with `avatar_path VARCHAR(1024)`), `Departments`, `EmployeeDepartments`
+- `sessions` (opaque token + `expires_at`)
+- `Chats`, `ChatParticipants`, `Messages`
 - `Boards`, `BoardColumns`, `BoardCards`, `BoardAuditLog`
+- `Admins`, `AdminSessions`, `AdminAuditLog`
+- `FileServerFolders`, `FileServerFiles`, `FileServerAuditLog`
+- `EventCalendar`
 
 Mail tables (`sql/mail_schema.sql`):
 - `MailFolders(folder_id, user_id, name, is_system, created_at)`
@@ -316,8 +325,9 @@ All endpoints are served by the Crow HTTP server on port **50501** under `/api/v
 
 | Method | Endpoint               | Description                          |
 |--------|------------------------|--------------------------------------|
-| POST   | `/api/v1/auth/login`   | Login with email + password → JWT    |
-| GET    | `/api/v1/profile`      | Get employee profile by `user_id`    |
+| POST   | `/api/v1/auth/login`   | Login with email + password → opaque token |
+| GET    | `/api/v1/profile`      | Get employee profile by `user_id`          |
+| POST   | `/api/v1/profile/avatar` | Upload avatar image (multipart/form-data) |
 
 ### Messenger
 
@@ -380,20 +390,32 @@ All endpoints are served by the Crow HTTP server on port **50501** under `/api/v
 | GET    | `/api/v1/calendar/upcoming`           | Get upcoming events (next 3 days)   |
 | GET    | `/api/v1/calendar/department-head`    | Check if user is department head    |
 
+### Telemost (Video calls)
+
+| Method | Endpoint                          | Description                                  |
+|--------|-----------------------------------|----------------------------------------------|
+| POST   | `/api/v1/telemost/rooms`          | Create a new room → `{ room_id }`            |
+| POST   | `/api/v1/telemost/rooms/join`     | Join an existing room                        |
+| POST   | `/api/v1/telemost/rooms/close`    | Close room, notify all participants          |
+| POST   | `/api/v1/telemost/signal`         | Send WebRTC signal (offer/answer/ICE/leave)  |
+| GET    | `/api/v1/telemost/signals`        | Poll signals for a user (destructive read)   |
+
 ### Admin panel
 
 | Method | Endpoint                          | Description                         |
 |--------|-----------------------------------|-------------------------------------|
 | GET    | `/admin`                          | Serve admin panel HTML              |
-| POST   | `/api/v1/admin/login`             | Admin login                         |
-| GET    | `/api/v1/admin/validate`          | Validate admin session              |
+| POST   | `/api/v1/admin/login`             | Admin login → `AdminSessions` token |
+| GET    | `/api/v1/admin/validate`          | Validate admin session token        |
+| GET    | `/api/v1/admin/sessions`          | List all active user sessions       |
+| DELETE | `/api/v1/admin/sessions/revoke`   | Force-revoke a user session         |
 | GET    | `/api/v1/admin/folders`           | List all folders                    |
 | GET    | `/api/v1/admin/folders/contents`  | List folder contents (admin)        |
 | POST   | `/api/v1/admin/folders/create`    | Create a folder                     |
-| PUT    | `/api/v1/admin/folders/edit`      | Edit folder permissions             |
+| PUT    | `/api/v1/admin/folders/edit`      | Edit folder name / permissions      |
 | DELETE | `/api/v1/admin/folders/delete`    | Delete a folder                     |
 | GET    | `/api/v1/admin/employees`         | List all employees                  |
-| GET    | `/api/v1/admin/logs`              | View audit log                      |
+| GET    | `/api/v1/admin/logs`              | View file server audit log          |
 | GET    | `/api/v1/client-config`           | Return API base URL to client       |
 | POST   | `/api/v1/admin/client-config`     | Update client API base URL          |
 
@@ -508,6 +530,33 @@ Only backend needs to run; Nginx serves the static files itself.
 
 ---
 
+## Monitoring
+
+Prometheus, Grafana, and node_exporter run alongside the application via Docker Compose:
+
+```bash
+docker compose up -d prometheus grafana node_exporter
+
+# Grafana:       http://localhost:3000  (admin / admin)
+# Prometheus:    http://localhost:9090
+# node_exporter: http://localhost:9100/metrics
+```
+
+| Component     | Port | Purpose                                       |
+|---------------|------|-----------------------------------------------|
+| node_exporter | 9100 | Host metrics: CPU, RAM, disk I/O, network     |
+| Prometheus    | 9090 | Time-series DB; scrapes node_exporter every 15s |
+| Grafana       | 3000 | Dashboards and alerts; datasource: Prometheus |
+
+Crow logs every HTTP request/response to stdout:
+```
+[INFO] Request:  <IP> HTTP/1.1 GET /api/v1/boards
+[INFO] Response: /api/v1/boards?user_id=1 200 0
+```
+Capture with `./server 2>&1 | tee pulse.log` for log-based analysis.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -518,6 +567,10 @@ Only backend needs to run; Nginx serves the static files itself.
 | `VITE_API_BASE` not applied | File must be named `.env.local`; restart Vite after changes |
 | PostgreSQL refuses connection | Check `pg_hba.conf`: `host all all 127.0.0.1/32 md5`; restart PG |
 | Port already in use | `sudo lsof -i :<PORT>` then `kill -9 <PID>` |
+| `column "avatar_path" does not exist` | Run: `ALTER TABLE Employees ADD COLUMN IF NOT EXISTS avatar_path VARCHAR(1024);` |
+| Profile returns 404 | Same as above — `avatar_path` column missing from `Employees` |
+| gRPC service not reachable | Check `grpc_config.json` addresses match the running service ports |
+| Admin panel login fails | Ensure `Admins` table has at least one row (created during install) |
 
 ---
 
