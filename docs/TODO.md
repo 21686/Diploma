@@ -1,47 +1,33 @@
-# TODO — Pulse Corporate System
+1. 
 
-## Docker-контейнеризация и кросс-платформенный установщик
+2. Возьми файл @SECURITY_PLAN.md и выполни задачи оттуда, подробно расписывая ниже в том же файле этапы решения этих провблем. Начиная от critical.
 
-- [ ] **DOCKER-01: Dockerfile.server** — создать лёгкий runtime-образ на базе ubuntu:25.10 с готовым бинарником (не пересборка из исходников). Файл: `Dockerfile.server`
-- [ ] **DOCKER-02: docker-compose (сервер)** — добавить сервис `server` в генерируемый `docker-compose.yml` (рядом с postgres), с маппингом портов 50501–50506 и монтированием конфигов и хранилища
-- [ ] **SETUP-01: setup.py — запуск сервера в Docker** — заменить прямой запуск бинарника на `docker compose up -d server`; сборку образа запускать автоматически если его нет; `db_config.json` host = `pulse_postgres`
-- [ ] **SETUP-02: setup.py — остановка и перезапуск через Docker** — `docker compose stop server` / `docker compose restart server` вместо SIGTERM по PID
-- [ ] **INSTALL-01: Linux-установщик** — `installer/install_linux.sh`: проверяет/устанавливает Docker (apt), запускает setup.py, открывает браузер
-- [ ] **INSTALL-02: Windows-установщик** — `installer/install_windows.ps1`: проверяет Docker Desktop, запускает setup.py, открывает браузер
+3. На компьютерной версии проверить корректность отображения кнопки редактирования сообщения в мессенжере, не меняя при этом мобильную версию и сделать название файла в чате более контрастным к фону сообщения.
 
-## Критические баги (из предыдущих итераций)
+4. Исправить ошибку, когда файлы загружатся под именем untitledи  сделать так, чтобы они загружались с именем, которое у них есть. - сейчас полофина файлов переименовывается в attachment, другая часть в untitled:
+логи для чата:
+[97m[web][AttachmentUploadHandler][[94mINF[0m[97m][request_router.cpp:1428] Attachment uploaded: attachments/1/1777385837769/attachment by user_id=1[0m
+(2026-04-28 14:17:17) [INFO    ] Response: 0x7f7350014740 /api/v1/attachments/upload 201 0
+(2026-04-28 14:17:17) [INFO    ] Request: 172.19.0.1:56116 0x7f7350017600 HTTP/1.1 POST /api/v1/messenger/send
+[97m[web][MessengerSendHandler][[94mINF[0m[97m][request_router.cpp:394] Message sent, id=4[0m
+(2026-04-28 14:17:17) [INFO    ] Response: 0x7f7350017600 /api/v1/messenger/send 200 0
+(2026-04-28 14:17:18) [INFO    ] Request: 172.19.0.1:56128 0x7f7350014740 HTTP/1.1 GET /api/v1/admin/logs
+(2026-04-28 14:17:18) [INFO    ] Response: 0x7f7350014740 /api/v1/admin/logs?lines=1 200 0
+(2026-04-28 14:17:18) [INFO    ] Req
 
-- [ ] **Crash при перезапуске сервера** — `terminate called without an active exception` при shutdown gRPC threads через setup.py. В Docker этот сценарий обходится рестартом контейнера, но root cause не устранён
-- [ ] **Ярлык на рабочем столе** — `gio set metadata::trusted` не работает на Ubuntu 22.04+. Найти альтернативный способ пометить `.desktop` как доверенный автоматически
-- [ ] **Кнопка «Повторить» при ошибке Docker** — в `setup.html` есть кнопка retry, но повторный запуск снова падает на конфликте контейнера (конфликт имён)
+логи для файлового сервера:
+26-04-28 14:22:21) [INFO    ] Request: 172.19.0.1:57410 0x7f7350014740 HTTP/1.1 GET /api/v1/admin/logs/size
+(2026-04-28 14:22:21) [INFO    ] Response: 0x7f7350014740 /api/v1/admin/logs/size 200 0
+(2026-04-28 14:22:24) [INFO    ] Request: 172.19.0.1:57426 0x7f7350017600 HTTP/1.1 POST /api/v1/files/upload
+[97m[web][FileUploadHandler][[94mINF[0m[97m][request_router.cpp:1209] File uploaded: upload by user_id=1[0m
+(2026-04-28 14:22:24) [INFO    ] Response: 0x7f7350017600 /api/v1/files/upload 201 0
+(2026-04-28 14:22:24) [INFO    ] Request: 172.19.0.1:57428 0x7f7350014740 HTTP/1.1 GET /api/v1/files/contents
+(2026-04-2
 
-## Функционал (неполная реализация)
+5. На панели админа кнопки остановить, запустить и перезапустить сервер не работают и не взаимодействуют с докер контейнерами - Ошибка находится в сроке "Управление процессом сервера доступно только через терминал"
 
-- [ ] **Внешняя почта** — `external_mail_stub.cpp` только логирует намерение. Реализовать SMTP через libcurl или vmime
-- [ ] **Telemost** — только UI-заглушка, нет WebRTC/video бэкенда и gRPC сервиса
+6. Сделай главную страницу администратора, где как у пользователя будут тоже кнопки для перехожа в разные вкладки
 
-## Телемост (WebRTC видеоконференции)
+7. Проверь и где надо в файлах сервера исправь кодстайл в соответсвии с кодстайлом
 
-- [x] **WR-01: Сигнальный gRPC-сервис** — `telemost_service` (порт 50507), методы `CreateRoom`, `JoinRoom`, `SendSignal`, `GetSignals`, `GetRoom`, `CloseRoom`. Комнаты и очереди сигналов — in-memory с mutex. `telemost_grpc_address: localhost:50507` добавлен в `grpc_config.json`
-- [x] **WR-02: HTTP-маршруты** — `POST /api/v1/telemost/rooms`, `GET /api/v1/telemost/rooms`, `DELETE /api/v1/telemost/rooms`, `POST /api/v1/telemost/rooms/join`, `POST /api/v1/telemost/signal`, `GET /api/v1/telemost/signals`
-- [x] **WR-03: STUN** — `stun:stun.l.google.com:19302` захардкожен в `TelemostView.vue` (в `RTCPeerConnection` конфиге). TURN не требуется для локальной сети
-- [x] **WR-04: Клиент — комната** — `TelemostView.vue` полностью реализован: `RTCPeerConnection`, `getUserMedia`, обмен SDP/ICE через polling каждые 1 с, видеосетка remote+local(pip), управление камерой/микрофоном, статистика WebRTC (RTT, кодек, разрешение)
-- [x] **WR-05: Клиент — вход в комнату** — при звонке отправляется сообщение в мессенджер с ID комнаты; вход по ID через поле «Введите ID комнаты» или через URL `?room=XXXX`
-- [ ] **WR-06: Мультиплексирование (опционально)** — для звонков более чем 2 участников реализовать топологию Mesh (каждый соединяется с каждым) или SFU (один сервер пересылает потоки)
-
-## Документация
-
-- [ ] **V1.0.md** — добавить сравнительную таблицу технологий (фронтенд, бэкенд, БД, транспорт)
-- [ ] **INSTRUCTION.md** — добавить раздел про удалённый запуск через SSH-туннель с точными командами
-- [ ] **README.md** — актуализировать описание проекта, требования, быстрый старт
-
----
-
-## Завершённые задачи (контейнеризация)
-
-- [x] **DOCKER-01** — `Dockerfile.server` создан
-- [x] **DOCKER-02** — сервис `server` добавлен в compose
-- [x] **SETUP-01** — setup.py запускает сервер через Docker
-- [x] **SETUP-02** — stop/restart через Docker
-- [x] **INSTALL-01** — `install_linux.sh` создан
-- [x] **INSTALL-02** — `install_windows.ps1` создан
+Ответы на задачу пиши кратко, если не указано обратное. Если будут вопросы - задавай
