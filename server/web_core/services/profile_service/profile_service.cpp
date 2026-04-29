@@ -6,6 +6,7 @@
 #include <string>
 
 #include "config_loader.hpp"
+#include "password_hasher.hpp"
 
 namespace webCore {
 
@@ -88,9 +89,12 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
   try {
     pqxx::work transaction{*this->dbConnection};
 
-    // Fetch employee record by id
+    // Fetch employee record by id. Use COALESCE to stay compatible with
+    // databases from older installs that may miss avatar_path/status columns.
     const auto query =
-        "SELECT full_name, email, position, accessible_folders, avatar_path, status "
+        "SELECT full_name, email, position, accessible_folders, "
+        "COALESCE(avatar_path, '') AS avatar_path, "
+        "COALESCE(status, 'работает') AS status "
         "FROM Employees WHERE employee_id = " +
         transaction.quote(userId);
 
@@ -109,9 +113,7 @@ std::tuple<nlohmann::json, error> ProfileService::GetProfile(int32_t userId) {
     profileData["email"]     = row["email"].c_str();
     profileData["position"]  = row["position"].c_str();
     profileData["status"]    = row["status"].c_str();
-    profileData["avatar_path"] = row["avatar_path"].is_null()
-                                     ? ""
-                                     : row["avatar_path"].c_str();
+    profileData["avatar_path"] = row["avatar_path"].c_str();
 
     // Parse accessible_folders JSONB array
     nlohmann::json folders = nlohmann::json::array();
@@ -161,21 +163,31 @@ error ProfileService::ChangePassword(int32_t userId,
   try {
     pqxx::work transaction{*this->dbConnection};
 
-    // Verify that the provided current password matches the stored hash
+    // Подгружаем сохранённое значение password_hash и сверяем через PBKDF2
     const auto verifyResult = transaction.exec(
-        "SELECT employee_id FROM Employees WHERE employee_id = " +
-        transaction.quote(userId) +
-        " AND password_hash = " + transaction.quote(currentPassword) +
-        " AND status = 'работает'");
+        "SELECT password_hash FROM Employees WHERE employee_id = " +
+        transaction.quote(userId) + " AND status = 'работает'");
 
     if (verifyResult.empty()) {
+      transaction.abort();
+      return errors::New("Сотрудник не найден");
+    }
+
+    const auto storedHash =
+        std::string(verifyResult[0]["password_hash"].c_str());
+    if (!PasswordHasher::Verify(currentPassword, storedHash)) {
       transaction.abort();
       return errors::New("Текущий пароль указан неверно");
     }
 
-    // Update to the new password
+    auto [newHash, hashErr] = PasswordHasher::Hash(newPassword);
+    if (hashErr) {
+      transaction.abort();
+      return errors::Wrap(hashErr, "Failed to hash new password");
+    }
+
     transaction.exec(
-        "UPDATE Employees SET password_hash = " + transaction.quote(newPassword) +
+        "UPDATE Employees SET password_hash = " + transaction.quote(newHash) +
         ", updated_at = CURRENT_TIMESTAMP WHERE employee_id = " +
         transaction.quote(userId));
     transaction.commit();
@@ -222,7 +234,13 @@ std::tuple<int32_t, error> ProfileService::CreateEmployee(
       return {0, errors::New("Сотрудник с таким email уже существует")};
     }
 
-    // Insert new employee record
+    auto [hashedPassword, hashErr] = PasswordHasher::Hash(data.password);
+    if (hashErr) {
+      transaction.abort();
+      return {0, errors::Wrap(hashErr, "Failed to hash password")};
+    }
+
+    // Insert new employee record (password stored as PBKDF2 hash)
     const auto insertResult = transaction.exec(
         "INSERT INTO Employees "
         "(full_name, email, position, password_hash, accessible_folders, status) "
@@ -230,7 +248,7 @@ std::tuple<int32_t, error> ProfileService::CreateEmployee(
         transaction.quote(data.fullName) + ", " +
         transaction.quote(data.email)    + ", " +
         transaction.quote(data.position) + ", " +
-        transaction.quote(data.password) +
+        transaction.quote(hashedPassword) +
         ", '[]'::jsonb, 'работает') RETURNING employee_id");
 
     if (insertResult.empty()) {
@@ -303,7 +321,12 @@ error ProfileService::UpdateEmployee(const UpdateEmployeeData & data) {
       setClauses += "status = " + transaction.quote(data.status) + ", ";
     }
     if (!data.password.empty()) {
-      setClauses += "password_hash = " + transaction.quote(data.password) + ", ";
+      auto [hashedPassword, hashErr] = PasswordHasher::Hash(data.password);
+      if (hashErr) {
+        transaction.abort();
+        return errors::Wrap(hashErr, "Failed to hash password");
+      }
+      setClauses += "password_hash = " + transaction.quote(hashedPassword) + ", ";
     }
 
     if (!setClauses.empty()) {

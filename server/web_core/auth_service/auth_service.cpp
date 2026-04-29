@@ -9,6 +9,7 @@
 #include <string>
 
 #include "config_loader.hpp"
+#include "password_hasher.hpp"
 
 namespace webCore {
 
@@ -99,8 +100,6 @@ error AuthService::validateInput(const nlohmann::json& input,
   return nullptr;
 }
 
-// ⚠️ SECURITY: Сравнение паролей в открытом виде — только для разработки.
-// В production использовать bcrypt/argon2 и константное сравнение.
 std::tuple<int32_t, std::string, error> AuthService::verifyCredentials(
     const std::string& email, const std::string& password) {
   kvalog::Logger::Context context;
@@ -116,25 +115,47 @@ std::tuple<int32_t, std::string, error> AuthService::verifyCredentials(
   try {
     pqxx::work transaction{*this->dbConnection};
 
-    // Запрашиваем employee_id и full_name активного сотрудника по email и
-    // паролю
+    // Подгружаем учётную запись по email — пароль сверяем в приложении
+    // через PBKDF2 (поддержка legacy plaintext для миграции — см. Verify)
     const auto query =
-        "SELECT employee_id, full_name FROM Employees "
+        "SELECT employee_id, full_name, password_hash FROM Employees "
         "WHERE email = " +
-        transaction.quote(email) +
-        " AND password_hash = " + transaction.quote(password) +
-        " AND status = 'работает'";
+        transaction.quote(email) + " AND status = 'работает'";
 
     const auto result = transaction.exec(query);
-    transaction.commit();
 
     if (result.empty()) {
+      transaction.commit();
       logger->Warning("Auth failed for email: " + email);
       return {0, "", errors::New(policy::authFailed)};
     }
 
     const auto employeeId = result[0]["employee_id"].as<int32_t>();
-    const auto fullName = result[0]["full_name"].c_str();
+    const auto fullName = std::string(result[0]["full_name"].c_str());
+    const auto storedHash = std::string(result[0]["password_hash"].c_str());
+
+    if (!PasswordHasher::Verify(password, storedHash)) {
+      transaction.commit();
+      logger->Warning("Auth failed for email: " + email);
+      return {0, "", errors::New(policy::authFailed)};
+    }
+
+    // Миграция: пароль хранился в открытом виде → пересчитываем в PBKDF2
+    if (!PasswordHasher::IsHashed(storedHash)) {
+      auto [upgraded, hashErr] = PasswordHasher::Hash(password);
+      if (hashErr) {
+        logger->Warning("Password upgrade skipped: " + hashErr->What());
+      } else {
+        transaction.exec(
+            "UPDATE Employees SET password_hash = " +
+            transaction.quote(upgraded) + ", updated_at = CURRENT_TIMESTAMP "
+            "WHERE employee_id = " + transaction.quote(employeeId));
+        logger->Info("Upgraded legacy password to PBKDF2 for employee_id=" +
+                     std::to_string(employeeId));
+      }
+    }
+
+    transaction.commit();
 
     logger->Info("Auth success for: " + email +
                 " (id=" + std::to_string(employeeId) + ")");

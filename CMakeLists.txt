@@ -20,6 +20,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(jsoncpp   CONFIG REQUIRED)
 find_package(libpqxx   REQUIRED CONFIG)
 find_package(CURL      REQUIRED)
+find_package(OpenSSL   REQUIRED)
 
 # =======================================================
 # Protobuf / gRPC code generation
@@ -116,6 +117,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/password_hasher.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/services/profile_service/profile_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
@@ -191,6 +193,7 @@ target_link_libraries(server PRIVATE
     yaml-cpp::yaml-cpp
     Threads::Threads
     CURL::libcurl
+    OpenSSL::Crypto
 )
 
 set_target_properties(server PROPERTIES

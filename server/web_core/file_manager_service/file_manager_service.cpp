@@ -6,6 +6,8 @@
 #include <random>
 #include <sstream>
 
+#include "password_hasher.hpp"
+
 namespace fileMgr {
 
 // ── Helper: convert proto FolderInfo to JSON
@@ -806,18 +808,41 @@ grpc::Status FileManagerServiceImpl::AdminLogin(
   try {
     std::lock_guard<std::mutex> lock(this->dbMutex_);
     pqxx::work tx{*this->dbConnection_};
-    const auto result =
-        tx.exec("SELECT admin_id, full_name FROM Admins WHERE email = " +
-                tx.quote(req->email()) +
-                " AND password_hash = " + tx.quote(req->password_hash()));
+
+    // Подгружаем учётную запись по email — пароль сверяем через PBKDF2
+    // (legacy plaintext поддерживается в Verify для миграции)
+    const auto result = tx.exec(
+        "SELECT admin_id, full_name, password_hash FROM Admins WHERE email = " +
+        tx.quote(req->email()));
 
     if (result.empty()) {
+      tx.commit();
+      res->set_error("Invalid credentials");
+      return grpc::Status::OK;
+    }
+
+    const auto storedHash = std::string(result[0]["password_hash"].c_str());
+    if (!webCore::PasswordHasher::Verify(req->password_hash(), storedHash)) {
+      tx.commit();
       res->set_error("Invalid credentials");
       return grpc::Status::OK;
     }
 
     const auto adminId = result[0]["admin_id"].as<int32_t>();
     const auto fullName = std::string(result[0]["full_name"].c_str());
+
+    // Миграция: если пароль хранился в открытом виде — пересохраним в PBKDF2
+    if (!webCore::PasswordHasher::IsHashed(storedHash)) {
+      auto [upgraded, hashErr] =
+          webCore::PasswordHasher::Hash(req->password_hash());
+      if (!hashErr) {
+        tx.exec("UPDATE Admins SET password_hash = " + tx.quote(upgraded) +
+                " WHERE admin_id = " + tx.quote(adminId));
+        logger->Info("Upgraded legacy admin password to PBKDF2 for admin_id=" +
+                     std::to_string(adminId));
+      }
+    }
+
     const auto token = this->generateAdminToken();
 
     tx.exec(
@@ -923,23 +948,51 @@ grpc::Status FileManagerServiceImpl::CreateFolder(
     pqxx::work tx{*this->dbConnection_};
 
     std::string fsPath;
+    bool effectiveIsShared = req->is_shared();
+    nlohmann::json allowedArr = nlohmann::json::array();
+    for (const auto id : req->allowed_employee_ids()) {
+      allowedArr.push_back(id);
+    }
+
     if (req->parent_id() > 0) {
-      const auto parentRows =
-          tx.exec("SELECT fs_path FROM FileServerFolders WHERE folder_id = " +
-                  tx.quote(req->parent_id()));
+      const auto parentRows = tx.exec(
+          "SELECT fs_path, is_shared, allowed_employee_ids FROM "
+          "FileServerFolders WHERE folder_id = " +
+          tx.quote(req->parent_id()));
       if (parentRows.empty()) {
         res->set_error("Parent folder not found");
         return grpc::Status::OK;
       }
       fsPath =
           std::string(parentRows[0]["fs_path"].c_str()) + "/" + req->name();
+
+      if (parentRows[0]["is_shared"].as<bool>()) {
+        effectiveIsShared = true;
+      }
+      try {
+        const auto parentAllowed = nlohmann::json::parse(
+            parentRows[0]["allowed_employee_ids"].c_str());
+        if (parentAllowed.is_array()) {
+          for (const auto& pid : parentAllowed) {
+            if (!pid.is_number_integer()) {
+              continue;
+            }
+            bool already = false;
+            for (const auto& existing : allowedArr) {
+              if (existing == pid) {
+                already = true;
+                break;
+              }
+            }
+            if (!already) {
+              allowedArr.push_back(pid);
+            }
+          }
+        }
+      } catch (...) {
+      }
     } else {
       fsPath = req->name();
-    }
-
-    nlohmann::json allowedArr = nlohmann::json::array();
-    for (const auto id : req->allowed_employee_ids()) {
-      allowedArr.push_back(id);
     }
 
     const auto parentIdSql =
@@ -949,7 +1002,7 @@ grpc::Status FileManagerServiceImpl::CreateFolder(
         "(name, parent_id, fs_path, allowed_employee_ids, is_shared) VALUES (" +
         tx.quote(req->name()) + ", " + parentIdSql + ", " + tx.quote(fsPath) +
         ", " + tx.quote(allowedArr.dump()) + "::jsonb, " +
-        (req->is_shared() ? "TRUE" : "FALSE") +
+        (effectiveIsShared ? "TRUE" : "FALSE") +
         ") RETURNING folder_id, name, parent_id, fs_path, "
         "allowed_employee_ids, is_shared");
 
