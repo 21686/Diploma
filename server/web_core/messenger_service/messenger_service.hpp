@@ -52,15 +52,24 @@ class MessengerService {
   /// [Configuration]
 
   struct Config {
-    std::string
-        grpcAddress;  ///< Адрес gRPC-сервера (например "localhost:50051")
+    /// @brief Адрес gRPC-сервера (например "localhost:50051").
+    std::string grpcAddress;
+    /// @brief Строка подключения к PostgreSQL. Используется для прямых
+    /// DB-операций (например, редактирование сообщения): иначе для нового
+    /// RPC пришлось бы менять протокол и перегенерировать proto-файлы.
+    std::string dbConnectionString;
   };
 
   /// [Fabric Methods]
 
-  /// @brief Создаёт и инициализирует MessengerService
+  /// @brief Создаёт и инициализирует MessengerService.
+  /// @param grpcAddress Адрес messenger-gRPC-сервера.
+  /// @param dbConfigPath Путь к db_config.json — нужен для прямых DB-вызовов
+  ///                    (EditMessage и т.п.). Может быть пустым, тогда такие
+  ///                    методы вернут ошибку «DB connection not configured».
   static std::tuple<MessengerServicePtr, error> Create(
-      const std::string& grpcAddress);
+      const std::string& grpcAddress,
+      const std::string& dbConfigPath = "");
 
   /// [Public Methods]
 
@@ -73,6 +82,13 @@ class MessengerService {
   std::tuple<nlohmann::json, error> GetHistory(int32_t chatId, int32_t limit,
                                                int32_t offset,
                                                int64_t afterMessageId);
+
+  /// @brief Редактирует текст ранее отправленного сообщения.
+  ///        Разрешено только автору и только в течение 30 минут с момента
+  ///        отправки. Обновляет text_content и проставляет edited_at = now().
+  /// @return (edited_at_epoch, error). edited_at_epoch = 0 при ошибке.
+  std::tuple<int64_t, error> EditMessage(int64_t messageId, int32_t userId,
+                                         const std::string& newText);
 
   /// [Construction & Destruction]
 
@@ -103,6 +119,7 @@ class MessengerService {
   /// [Properties]
 
   std::string grpcAddress;                       ///< Адрес gRPC-сервера
+  std::string dbConnectionString;                ///< Строка подключения к БД
   std::shared_ptr<grpc::Channel> channel;        ///< gRPC-канал
   std::unique_ptr<messengerService::Stub> stub;  ///< gRPC-стаб
 };

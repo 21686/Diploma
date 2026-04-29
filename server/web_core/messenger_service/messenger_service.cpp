@@ -6,6 +6,8 @@
 #include <pqxx/pqxx>
 #include <print>
 
+#include "config_loader.hpp"
+
 namespace messenger {
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -13,17 +15,44 @@ namespace messenger {
 // ═════════════════════════════════════════════════════════════════════════════
 
 std::tuple<MessengerServicePtr, error> MessengerService::Create(
-    const std::string& grpcAddress) {
+    const std::string& grpcAddress, const std::string& dbConfigPath) {
   if (grpcAddress.empty()) {
     return {nullptr, errors::New("gRPC address must not be empty")};
   }
-  const auto config = Config{.grpcAddress = grpcAddress};
+
+  // dbConfigPath необязателен: если не задан — методы, требующие прямой
+  // работы с БД (EditMessage), вернут ошибку.
+  std::string dbConnectionString;
+  if (!dbConfigPath.empty()) {
+    auto [loader, loadErr] = config::ConfigLoader::Load(dbConfigPath);
+    if (loadErr) {
+      return {nullptr, errors::Wrap(loadErr, "Failed to load DB config")};
+    }
+    auto [host, hostErr] = loader.GetString("host");
+    auto [dbname, dbErr] = loader.GetString("dbname");
+    auto [user, userErr] = loader.GetString("user");
+    auto [password, passErr] = loader.GetString("password");
+    auto [port, portErr] = loader.GetInt("port");
+    const auto fieldErr =
+        errors::Join(hostErr, dbErr, userErr, passErr, portErr);
+    if (fieldErr) {
+      return {nullptr,
+              errors::Wrap(fieldErr, "DB config missing required fields")};
+    }
+    dbConnectionString = "host=" + host + " port=" + std::to_string(port) +
+                         " dbname=" + dbname + " user=" + user +
+                         " password=" + password;
+  }
+
+  const auto config = Config{.grpcAddress = grpcAddress,
+                             .dbConnectionString = dbConnectionString};
   const auto service = std::make_shared<MessengerService>(config);
   return {service, nullptr};
 }
 
 MessengerService::MessengerService(const Config& config)
-    : grpcAddress(config.grpcAddress) {
+    : grpcAddress(config.grpcAddress),
+      dbConnectionString(config.dbConnectionString) {
   this->channel = grpc::CreateChannel(this->grpcAddress,
                                       grpc::InsecureChannelCredentials());
   this->stub = messengerService::NewStub(this->channel);
@@ -79,6 +108,11 @@ error MessengerService::buildProtoMessage(const nlohmann::json& body,
     outMsg.set_attached_file_path(
         body["attached_file_path"].get<std::string>());
   }
+  if (body.contains("reply_to_message_id") &&
+      body["reply_to_message_id"].is_number_integer()) {
+    outMsg.set_reply_to_message_id(
+        body["reply_to_message_id"].get<int64_t>());
+  }
   return nullptr;
 }
 
@@ -92,6 +126,10 @@ nlohmann::json MessengerService::protoToJson(const ChatMessage& msg) {
   entry["text_content"] = msg.text_content();
   entry["attached_file_path"] = msg.attached_file_path();
   entry["sent_at"] = msg.sent_at();
+  entry["reply_to_message_id"] = msg.reply_to_message_id();
+  entry["reply_to_text"] = msg.reply_to_text();
+  entry["reply_to_sender"] = msg.reply_to_sender();
+  entry["edited_at"] = msg.edited_at();
   return entry;
 }
 
@@ -124,6 +162,61 @@ std::tuple<int64_t, int64_t, error> MessengerService::SendMessage(
   }
 
   return {response.message_id(), response.sent_at(), nullptr};
+}
+
+std::tuple<int64_t, error> MessengerService::EditMessage(
+    int64_t messageId, int32_t userId, const std::string& newText) {
+  if (this->dbConnectionString.empty()) {
+    return {0, errors::New("DB connection not configured for EditMessage")};
+  }
+  if (messageId <= 0) {
+    return {0, errors::New("message_id must be positive")};
+  }
+  if (userId <= 0) {
+    return {0, errors::New("user_id must be positive")};
+  }
+  if (newText.empty()) {
+    return {0, errors::New("text_content must not be empty")};
+  }
+
+  try {
+    pqxx::connection connection(this->dbConnectionString);
+    pqxx::work transaction{connection};
+
+    // Проверяем, что сообщение принадлежит пользователю и отправлено
+    // не более 30 минут назад. 30 минут = 1800 секунд.
+    const auto owner = transaction.exec_params(
+        "SELECT sender_id, "
+        "       EXTRACT(EPOCH FROM (NOW() - sent_at))::bigint AS age_sec "
+        "FROM Messages WHERE message_id = $1",
+        messageId);
+    if (owner.empty()) {
+      return {0, errors::New("Message not found")};
+    }
+    const auto senderId = owner[0]["sender_id"].as<int32_t>();
+    if (senderId != userId) {
+      return {0, errors::New("Only the author can edit this message")};
+    }
+    const auto ageSec = owner[0]["age_sec"].as<int64_t>();
+    if (ageSec > 1800) {
+      return {0, errors::New(
+                     "Edit window expired (30 minutes since sending)")};
+    }
+
+    const auto result = transaction.exec_params(
+        "UPDATE Messages SET text_content = $1, edited_at = NOW() "
+        "WHERE message_id = $2 "
+        "RETURNING EXTRACT(EPOCH FROM edited_at)::bigint AS edited_epoch",
+        newText, messageId);
+    transaction.commit();
+
+    if (result.empty()) {
+      return {0, errors::New("Failed to update message")};
+    }
+    return {result[0]["edited_epoch"].as<int64_t>(), nullptr};
+  } catch (const std::exception& exception) {
+    return {0, errors::Errorf("DB error in EditMessage: {}", exception.what())};
+  }
 }
 
 std::tuple<nlohmann::json, error> MessengerService::GetHistory(
@@ -237,14 +330,16 @@ error SendMessageCallState::saveToDb(int64_t* outMessageId,
     pqxx::work transaction{connection};
 
     // Вставляем сообщение и получаем его id и время
+    const auto replyId = this->request.reply_to_message_id();
     const auto query =
         "INSERT INTO Messages (chat_id, sender_id, text_content, "
-        "attached_file_path) "
+        "attached_file_path, reply_to_message_id) "
         "VALUES (" +
         transaction.quote(this->request.chat_id()) + ", " +
         transaction.quote(this->request.sender_id()) + ", " +
         transaction.quote(this->request.text_content()) + ", " +
-        transaction.quote(this->request.attached_file_path()) +
+        transaction.quote(this->request.attached_file_path()) + ", " +
+        (replyId > 0 ? transaction.quote(replyId) : std::string("NULL")) +
         ") RETURNING message_id, EXTRACT(EPOCH FROM sent_at)::bigint AS "
         "sent_epoch";
 
@@ -339,11 +434,17 @@ error GetChatHistoryCallState::loadFromDb(
         "SELECT m.message_id, m.sender_id, e.full_name AS sender_name, "
         "       d.name AS department, m.chat_id, m.text_content, "
         "       m.attached_file_path, "
-        "       EXTRACT(EPOCH FROM m.sent_at)::bigint AS sent_epoch "
+        "       EXTRACT(EPOCH FROM m.sent_at)::bigint AS sent_epoch, "
+        "       m.reply_to_message_id, "
+        "       rm.text_content AS reply_to_text, "
+        "       re.full_name AS reply_to_sender, "
+        "       EXTRACT(EPOCH FROM m.edited_at)::bigint AS edited_epoch "
         "FROM Messages m "
         "JOIN Employees e ON m.sender_id = e.employee_id "
         "LEFT JOIN EmployeeDepartments ed ON ed.employee_id = m.sender_id "
         "LEFT JOIN Departments d ON d.department_id = ed.department_id "
+        "LEFT JOIN Messages rm ON m.reply_to_message_id = rm.message_id "
+        "LEFT JOIN Employees re ON rm.sender_id = re.employee_id "
         "WHERE m.chat_id = " +
         transaction.quote(this->request.chat_id());
 
@@ -378,6 +479,19 @@ error GetChatHistoryCallState::loadFromDb(
 
       if (!row["department"].is_null()) {
         msg.set_department(row["department"].c_str());
+      }
+
+      if (!row["reply_to_message_id"].is_null()) {
+        msg.set_reply_to_message_id(row["reply_to_message_id"].as<int64_t>());
+      }
+      if (!row["reply_to_text"].is_null()) {
+        msg.set_reply_to_text(row["reply_to_text"].c_str());
+      }
+      if (!row["reply_to_sender"].is_null()) {
+        msg.set_reply_to_sender(row["reply_to_sender"].c_str());
+      }
+      if (!row["edited_epoch"].is_null()) {
+        msg.set_edited_at(row["edited_epoch"].as<int64_t>());
       }
 
       messages->push_back(std::move(msg));
@@ -416,6 +530,24 @@ AsyncMessengerServer::AsyncMessengerServer(const Config& config)
 AsyncMessengerServer::~AsyncMessengerServer() { this->Shutdown(); }
 
 error AsyncMessengerServer::start() {
+  // Идемпотентная миграция: гарантируем, что в БД есть колонки
+  // reply_to_message_id и edited_at. Необходимо для корректной работы
+  // цитирования сообщений и редактирования в течение 30 минут.
+  try {
+    pqxx::connection migrationConn(this->config.dbConnectionString);
+    pqxx::work migrationTxn{migrationConn};
+    migrationTxn.exec(
+        "ALTER TABLE Messages "
+        "ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT DEFAULT NULL");
+    migrationTxn.exec(
+        "ALTER TABLE Messages "
+        "ADD COLUMN IF NOT EXISTS edited_at TIMESTAMP DEFAULT NULL");
+    migrationTxn.commit();
+    std::println("[INFO] Messenger migrations applied");
+  } catch (const std::exception& ex) {
+    std::println("[WARN] Messenger migration failed: {}", ex.what());
+  }
+
   grpc::ServerBuilder builder;
   builder.AddListeningPort(this->config.address,
                            grpc::InsecureServerCredentials());
