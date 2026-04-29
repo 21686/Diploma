@@ -1460,12 +1460,15 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 f"    container_name: {SERVER_CONTAINER}\n"
                 f"    ports:\n"
                 + server_ports +
+                "    environment:\n"
+                f"      PULSE_CONTAINER_NAME: {SERVER_CONTAINER}\n"
                 "    volumes:\n"
                 "      - ./db_config.json:/opt/pulse/db_config.json:ro\n"
                 "      - ./web_config.json:/opt/pulse/web_config.json:ro\n"
                 "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
                 "      - ./client_config.json:/opt/pulse/bin/client_config.json:ro\n"
                 "      - ./storage:/opt/pulse/storage\n"
+                "      - /var/run/docker.sock:/var/run/docker.sock\n"
                 "    command: [\"./bin/server\", \"--start\"]\n"
                 "    depends_on:\n"
                 "      postgres:\n"
@@ -1765,12 +1768,15 @@ def _terminal_setup():
         f"  server:\n    image: {SERVER_IMAGE}\n"
         f"    container_name: {SERVER_CONTAINER}\n"
         f"    ports:\n" + server_ports +
+        "    environment:\n"
+        f"      PULSE_CONTAINER_NAME: {SERVER_CONTAINER}\n"
         "    volumes:\n"
         "      - ./db_config.json:/opt/pulse/db_config.json:ro\n"
         "      - ./web_config.json:/opt/pulse/web_config.json:ro\n"
         "      - ./grpc_config.json:/opt/pulse/grpc_config.json:ro\n"
         "      - ./client_config.json:/opt/pulse/bin/client_config.json:ro\n"
         "      - ./storage:/opt/pulse/storage\n"
+        "      - /var/run/docker.sock:/var/run/docker.sock\n"
         "    depends_on:\n      postgres:\n        condition: service_healthy\n"
         "    networks:\n      - pulse-network\n"
         "    restart: unless-stopped\n"
@@ -1858,7 +1864,19 @@ def _browser_mode():
     threading.Thread(target=_backup_scheduler, daemon=True).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", SETUP_PORT), SetupHandler)
-    url = f"http://localhost:{SETUP_PORT}"
+
+    cert_file = CERTS_DIR / "server.crt"
+    key_file  = CERTS_DIR / "server.key"
+    if cert_file.exists() and key_file.exists():
+        import ssl as _ssl
+        ctx = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(str(cert_file), str(key_file))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        proto = "https"
+    else:
+        proto = "http"
+
+    url = f"{proto}://localhost:{SETUP_PORT}"
     print(f"[Pulse Setup] Панель настройки запущена: {url}")
     print(f"[Pulse Setup] Директория установки: {INSTALL_DIR}")
     print("[Pulse Setup] Нажмите Ctrl+C для остановки.")
