@@ -13,6 +13,7 @@ const KEYS = {
     userId: 'pulse_user_id',
     userName: 'pulse_user_name',
     userEmail: 'pulse_user_email',
+    avatarPath: 'pulse_user_avatar',
     theme: 'pulse_theme',
     minimal: 'pulse_minimal',
     authToken: 'pulse_auth_token',
@@ -189,6 +190,7 @@ export const useSessionStore = defineStore('session', () => {
 
     const userId = ref(getUserIdFromStorage())
     const userName = ref(localStorage.getItem(KEYS.userName) || '')
+    const avatarPath = ref(localStorage.getItem(KEYS.avatarPath) || '')
     const theme = ref(localStorage.getItem(KEYS.theme) || 'light')
     const minimal = ref(localStorage.getItem(KEYS.minimal) === 'true')
     const authToken = ref(localStorage.getItem(KEYS.authToken) || null)
@@ -244,6 +246,15 @@ export const useSessionStore = defineStore('session', () => {
         userEmail.value = email || ''
         localStorage.setItem(KEYS.userEmail, email || '')
     }
+
+    function setAvatarPath(path) {
+        avatarPath.value = path || ''
+        if (path) {
+            localStorage.setItem(KEYS.avatarPath, path)
+        } else {
+            localStorage.removeItem(KEYS.avatarPath)
+        }
+    }
     // ── Палитра ────────────────────────────────────────────────────────────────
 
     function setPalette(name) {
@@ -290,9 +301,11 @@ export const useSessionStore = defineStore('session', () => {
         userId.value = null
         userName.value = ''
         authToken.value = null
+        avatarPath.value = ''
         localStorage.removeItem(KEYS.userId)
         localStorage.removeItem(KEYS.userName)
         localStorage.removeItem(KEYS.authToken)
+        localStorage.removeItem(KEYS.avatarPath)
         userEmail.value = ''
         localStorage.removeItem(KEYS.userEmail)
         // Тема и minimal сохраняются между сессиями
@@ -302,6 +315,7 @@ export const useSessionStore = defineStore('session', () => {
         userId,
         userName,
         userEmail,
+        avatarPath,
         theme,
         minimal,
         palette,
@@ -310,6 +324,7 @@ export const useSessionStore = defineStore('session', () => {
         setUserId,
         setUserName,
         setUserEmail,
+        setAvatarPath,
         setTheme,
         setMinimal,
         setPalette,
