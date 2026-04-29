@@ -492,6 +492,45 @@
   .btn-revoke:hover { background: var(--danger-bg); }
   .sessions-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: .875rem; }
 
+  /* ── Home panel ── */
+  .home-panel { flex: 1; display: none; flex-direction: column; overflow-y: auto; padding: 28px; gap: 24px; }
+  .home-panel.active { display: flex; }
+  .home-greeting h2 { margin: 0 0 4px; font-size: 1.45rem; color: var(--text); }
+  .home-greeting p  { margin: 0; color: var(--text-muted); font-size: .9rem; }
+  .home-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 16px;
+  }
+  .home-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color .15s, transform .15s, box-shadow .15s;
+    color: inherit;
+  }
+  .home-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.10);
+  }
+  .home-card-icon {
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-glow);
+    color: var(--accent);
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+  }
+  .home-card-title { font-size: .98rem; font-weight: 600; color: var(--text); }
+  .home-card-desc  { font-size: .82rem; color: var(--text-muted); line-height: 1.4; }
+
   /* ── Toast ── */
   .toast {
     position: fixed;
@@ -649,7 +688,14 @@
       <!-- Admin section nav -->
       <div class="admin-nav">
         <div class="user-nav-title">Администрирование</div>
-        <div class="user-nav-item nav-active" id="nav-files" onclick="switchView('files')" style="cursor:pointer">
+        <div class="user-nav-item nav-active" id="nav-home" onclick="switchView('home')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+          Главная
+        </div>
+        <div class="user-nav-item" id="nav-files" onclick="switchView('files')" style="cursor:pointer">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
           </svg>
@@ -717,8 +763,103 @@
     </div>
     <div class="content" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
 
+      <!-- Home panel — стартовый экран с карточками-ссылками на разделы -->
+      <div class="home-panel active" id="home-panel">
+        <div class="home-greeting">
+          <h2>Панель администратора Pulse</h2>
+          <p>Выберите раздел для перехода. Также доступно меню слева.</p>
+        </div>
+        <div class="home-cards">
+          <div class="home-card" onclick="switchView('files')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Управление файлами</div>
+            <div class="home-card-desc">Дерево папок, права доступа и аудит.</div>
+          </div>
+          <div class="home-card" onclick="switchView('server')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/>
+                <line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Управление сервером</div>
+            <div class="home-card-desc">Старт, остановка и перезапуск контейнера.</div>
+          </div>
+          <div class="home-card" onclick="switchView('logs')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Логи сервера</div>
+            <div class="home-card-desc">Просмотр и очистка логов в реальном времени.</div>
+          </div>
+          <div class="home-card" onclick="switchView('settings')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Настройки</div>
+            <div class="home-card-desc">Адреса серверов и параметры клиента.</div>
+          </div>
+          <div class="home-card" onclick="switchView('backup')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Резервные копии</div>
+            <div class="home-card-desc">Создание и восстановление бэкапов БД.</div>
+          </div>
+          <div class="home-card" onclick="switchView('sessions')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Активные сеансы</div>
+            <div class="home-card-desc">Список авторизованных сотрудников.</div>
+          </div>
+          <div class="home-card" onclick="switchView('employees')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Сотрудники</div>
+            <div class="home-card-desc">Создание, изменение и удаление учёток.</div>
+          </div>
+          <div class="home-card" onclick="switchView('departments')">
+            <div class="home-card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="7" width="20" height="14" rx="2"/>
+                <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+                <line x1="12" y1="12" x2="12" y2="16"/>
+                <line x1="10" y1="14" x2="14" y2="14"/>
+              </svg>
+            </div>
+            <div class="home-card-title">Отделы</div>
+            <div class="home-card-desc">Структура организации и руководители.</div>
+          </div>
+        </div>
+      </div>
+
       <!-- Files panel -->
-      <div class="files-panel" id="files-panel">
+      <div class="files-panel" id="files-panel" style="display:none">
         <div class="content-header">
           <h2 id="content-title">Выберите папку</h2>
           <button class="btn btn-outline" id="btn-create-folder" onclick="openCreateModal()">+ Создать папку</button>
@@ -1567,12 +1708,13 @@ function closeMobileSidebar() {
 }
 
 // ── View switching ────────────────────────────────────────────────────────────
-let currentView = 'files';
+let currentView = 'home';
 let srvPollTimer = null;
 
 function switchView(view) {
   closeMobileSidebar();
   currentView = view;
+  const homePanel     = document.getElementById('home-panel');
   const filesPanel    = document.getElementById('files-panel');
   const serverPanel   = document.getElementById('server-panel');
   const logsPanel     = document.getElementById('logs-panel');
@@ -1582,6 +1724,7 @@ function switchView(view) {
   const employeesPanel   = document.getElementById('employees-panel');
   const departmentsPanel = document.getElementById('departments-panel');
   const folderTree       = document.getElementById('folder-tree');
+  const navHome          = document.getElementById('nav-home');
   const navFiles         = document.getElementById('nav-files');
   const navServer        = document.getElementById('nav-server');
   const navLogs          = document.getElementById('nav-logs');
@@ -1592,6 +1735,7 @@ function switchView(view) {
   const navDepartments   = document.getElementById('nav-departments');
 
   // Reset all
+  homePanel.classList.remove('active');
   filesPanel.style.display = 'none';
   folderTree.style.display = 'none';
   serverPanel.classList.remove('active');
@@ -1601,6 +1745,7 @@ function switchView(view) {
   sessionsPanel.classList.remove('active');
   employeesPanel.classList.remove('active');
   departmentsPanel.classList.remove('active');
+  navHome.classList.remove('nav-active');
   navFiles.classList.remove('nav-active');
   navServer.classList.remove('nav-active');
   navLogs.classList.remove('nav-active');
@@ -1613,7 +1758,10 @@ function switchView(view) {
   stopLogsPoll();
   stopSessionsPoll();
 
-  if (view === 'server') {
+  if (view === 'home') {
+    homePanel.classList.add('active');
+    navHome.classList.add('nav-active');
+  } else if (view === 'server') {
     serverPanel.classList.add('active');
     navServer.classList.add('nav-active');
     startSrvPoll();
@@ -1687,8 +1835,33 @@ async function refreshSrvLog() {
   } catch {}
 }
 
-function serverAction(action) {
-  showToast('Управление процессом сервера доступно только через терминал', 'error');
+async function serverAction(action) {
+  const labels = { start: 'Запустить', stop: 'Остановить', restart: 'Перезагрузить' };
+  if (!labels[action]) { return; }
+  if (action !== 'restart' && !confirm(`${labels[action]} сервер?`)) { return; }
+  try {
+    const res = await fetch(`${API}/admin/server/action`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ action }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok || data.ok === false) {
+      const msg = data.error || data.hint || `HTTP ${res.status}`;
+      showToast(`Не удалось: ${msg}`, 'error');
+      return;
+    }
+    if (action === 'restart') {
+      showToast('Сервер перезагружается…', 'ok');
+    } else if (action === 'stop') {
+      showToast('Сервер остановлен', 'ok');
+    } else {
+      showToast('Запрос отправлен', 'ok');
+    }
+  } catch (e) {
+    showToast('Связь с сервером потеряна (ожидаемо при перезагрузке)', 'ok');
+  }
 }
 
 // ── Server logs tab ───────────────────────────────────────────────────────────
