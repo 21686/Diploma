@@ -112,6 +112,40 @@ class BoardService {
   /// @brief Returns all active employees
   std::tuple<nlohmann::json, error> GetEmployees();
 
+  /// [Checklist & Comment Operations]
+
+  /// @brief Returns checklist and comments for a card
+  std::tuple<nlohmann::json, error> GetCardDetails(int64_t cardId,
+                                                   int64_t boardId,
+                                                   int32_t userId);
+
+  /// @brief Adds a checklist item; auto-creates the checklist on first item
+  std::tuple<nlohmann::json, error> AddChecklistItem(int64_t cardId,
+                                                     int64_t boardId,
+                                                     const std::string& text,
+                                                     int32_t userId);
+
+  /// @brief Updates a checklist item (text/is_done)
+  std::tuple<nlohmann::json, error> UpdateChecklistItem(
+      int64_t itemId, int64_t cardId, int64_t boardId, const std::string& text,
+      bool isDone, int32_t userId);
+
+  /// @brief Deletes a checklist item
+  error DeleteChecklistItem(int64_t itemId, int64_t cardId, int64_t boardId,
+                            int32_t userId);
+
+  /// @brief Adds a comment to a card
+  std::tuple<nlohmann::json, error> AddComment(int64_t cardId, int64_t boardId,
+                                               const std::string& text,
+                                               int32_t userId);
+
+  /// @brief Updates the author's comment text
+  std::tuple<nlohmann::json, error> UpdateComment(int64_t commentId,
+                                                  int64_t cardId,
+                                                  int64_t boardId,
+                                                  const std::string& text,
+                                                  int32_t userId);
+
   /// [Construction & Destruction]
 
 #pragma region BoardService::Construct
@@ -210,6 +244,32 @@ class BoardServiceImpl final : public board::BoardService::Service {
                           const board::DeleteCardRequest* req,
                           board::StatusResponse* res) override;
 
+  /// [Checklist & Comment RPCs]
+
+  grpc::Status GetCardDetails(grpc::ServerContext* ctx,
+                              const board::GetCardDetailsRequest* req,
+                              board::CardDetailsResponse* res) override;
+
+  grpc::Status AddChecklistItem(grpc::ServerContext* ctx,
+                                const board::AddChecklistItemRequest* req,
+                                board::ChecklistItemResponse* res) override;
+
+  grpc::Status UpdateChecklistItem(grpc::ServerContext* ctx,
+                                   const board::UpdateChecklistItemRequest* req,
+                                   board::ChecklistItemResponse* res) override;
+
+  grpc::Status DeleteChecklistItem(grpc::ServerContext* ctx,
+                                   const board::DeleteChecklistItemRequest* req,
+                                   board::StatusResponse* res) override;
+
+  grpc::Status AddComment(grpc::ServerContext* ctx,
+                          const board::AddCommentRequest* req,
+                          board::CommentResponse* res) override;
+
+  grpc::Status UpdateComment(grpc::ServerContext* ctx,
+                             const board::UpdateCommentRequest* req,
+                             board::CommentResponse* res) override;
+
   /// [Utility RPCs]
 
   grpc::Status GetEmployees(grpc::ServerContext* ctx,
@@ -238,6 +298,16 @@ class BoardServiceImpl final : public board::BoardService::Service {
 
   /// @brief Fills a BoardInfo proto from a DB row
   void fillBoard(board::BoardInfo* info, const pqxx::row& row);
+
+  /// @brief Fills a ChecklistItem proto from a DB row
+  void fillChecklistItem(board::ChecklistItem* info, const pqxx::row& row);
+
+  /// @brief Fills a CardComment proto from a DB row
+  void fillComment(board::CardComment* info, const pqxx::row& row);
+
+  /// @brief Returns checklist_id for a card, creating an empty checklist if
+  /// it does not yet exist
+  int64_t ensureChecklist(int64_t cardId, int64_t boardId, pqxx::work& txn);
 
 #pragma endregion
 

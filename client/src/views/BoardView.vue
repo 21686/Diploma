@@ -7,14 +7,14 @@
             <!-- ── Board Selection Menu ─────────────────────────── -->
             <div v-if="!activeBoard" class="board-menu">
                 <div class="board-menu-header">
-                    <h1 class="board-menu-title">Доски задач</h1>
+                    <h1 class="board-menu-title">{{ t('boards.title') }}</h1>
                     <button class="btn-primary" @click="showCreateBoard = true">
-                        Создать доску
+                        {{ t('boards.createBoard') }}
                     </button>
                 </div>
 
                 <div v-if="boards.length === 0" class="empty-state">
-                    Нет доступных досок. Создайте первую!
+                    {{ t('boards.noBoards') }}
                 </div>
 
                 <div class="boards-grid">
@@ -26,8 +26,8 @@
                     >
                         <div class="board-card-name">{{ board.name }}</div>
                         <div class="board-card-meta">
-                            {{ board.member_ids.length }} участников
-                            <span v-if="isUserAdmin(board)" class="badge-admin">Администратор</span>
+                            {{ t('boards.memberCount', { count: board.member_ids.length }) }}
+                            <span v-if="isUserAdmin(board)" class="badge-admin">{{ t('boards.admin') }}</span>
                         </div>
                     </div>
                 </div>
@@ -37,12 +37,15 @@
             <div v-else class="kanban-root">
                 <div class="kanban-header">
                     <button class="btn-back" @click="backToMenu">
-                        Все доски
+                        {{ t('boards.backToBoards') }}
                     </button>
                     <h2 class="kanban-title">{{ activeBoard.name }}</h2>
-                    <div class="kanban-header-actions" v-if="isCurrentUserAdmin">
-                        <button class="btn-outline" @click="showAddColumn = true">
-                            + Колонка
+                    <div class="kanban-header-actions">
+                        <button v-if="isCurrentUserAdmin" class="btn-outline" @click="openMembersModal">
+                            {{ t('boards.members') }}
+                        </button>
+                        <button v-if="isCurrentUserAdmin" class="btn-outline" @click="showAddColumn = true">
+                            {{ t('boards.addColumn') }}
                         </button>
                     </div>
                 </div>
@@ -58,10 +61,10 @@
                         <div class="column-header">
                             <span class="column-name">{{ column.name }}</span>
                             <div class="column-actions" v-if="isCurrentUserAdmin">
-                                <button class="btn-icon" title="Переименовать" @click="startRenameColumn(column)">
+                                <button class="btn-icon" :title="t('boards.renameColumn')" @click="startRenameColumn(column)">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
-                                <button class="btn-icon danger" title="Удалить колонку" @click="deleteColumn(column)">
+                                <button class="btn-icon danger" :title="t('boards.deleteColumn')" @click="deleteColumn(column)">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
                                 </button>
                             </div>
@@ -93,7 +96,7 @@
                         </div>
 
                         <button class="btn-add-card" @click="openCardCreate(column.column_id)">
-                            + Задача
+                            {{ t('boards.addCard') }}
                         </button>
                     </div>
                 </div>
@@ -102,10 +105,10 @@
             <!-- ── Modal: Create Board ──────────────────────────── -->
             <div v-if="showCreateBoard" class="modal-overlay" @click.self="showCreateBoard = false">
                 <div class="modal">
-                    <h3 class="modal-title">Создать доску</h3>
-                    <label class="field-label">Название</label>
-                    <input v-model="newBoardName" class="field-input" placeholder="Название доски" />
-                    <label class="field-label">Участники</label>
+                    <h3 class="modal-title">{{ t('boards.createBoard') }}</h3>
+                    <label class="field-label">{{ t('boards.boardName') }}</label>
+                    <input v-model="newBoardName" class="field-input" :placeholder="t('boards.newBoardName')" />
+                    <label class="field-label">{{ t('boards.members') }}</label>
                     <div class="employee-list">
                         <label v-for="emp in allEmployees" :key="emp.employee_id" class="emp-check">
                             <input type="checkbox" :value="emp.employee_id" v-model="newBoardMembers" />
@@ -113,8 +116,8 @@
                         </label>
                     </div>
                     <div class="modal-actions">
-                        <button class="btn-secondary" @click="showCreateBoard = false">Отмена</button>
-                        <button class="btn-primary" @click="createBoard">Создать</button>
+                        <button class="btn-secondary" @click="showCreateBoard = false">{{ t('common.cancel') }}</button>
+                        <button class="btn-primary" @click="createBoard">{{ t('common.create') }}</button>
                     </div>
                 </div>
             </div>
@@ -122,11 +125,11 @@
             <!-- ── Modal: Add Column ────────────────────────────── -->
             <div v-if="showAddColumn" class="modal-overlay" @click.self="showAddColumn = false">
                 <div class="modal">
-                    <h3 class="modal-title">Новая колонка</h3>
-                    <input v-model="newColumnName" class="field-input" placeholder="Название колонки" />
+                    <h3 class="modal-title">{{ t('boards.newColumn') }}</h3>
+                    <input v-model="newColumnName" class="field-input" :placeholder="t('boards.newColumn')" />
                     <div class="modal-actions">
-                        <button class="btn-secondary" @click="showAddColumn = false">Отмена</button>
-                        <button class="btn-primary" @click="createColumn">Добавить</button>
+                        <button class="btn-secondary" @click="showAddColumn = false">{{ t('common.cancel') }}</button>
+                        <button class="btn-primary" @click="createColumn">{{ t('common.add') }}</button>
                     </div>
                 </div>
             </div>
@@ -134,11 +137,31 @@
             <!-- ── Modal: Rename Column ─────────────────────────── -->
             <div v-if="renamingColumn" class="modal-overlay" @click.self="renamingColumn = null">
                 <div class="modal">
-                    <h3 class="modal-title">Переименовать колонку</h3>
+                    <h3 class="modal-title">{{ t('boards.renameColumn') }}</h3>
                     <input v-model="renameColumnName" class="field-input" />
                     <div class="modal-actions">
-                        <button class="btn-secondary" @click="renamingColumn = null">Отмена</button>
-                        <button class="btn-primary" @click="renameColumn">Сохранить</button>
+                        <button class="btn-secondary" @click="renamingColumn = null">{{ t('common.cancel') }}</button>
+                        <button class="btn-primary" @click="renameColumn">{{ t('common.save') }}</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ── Modal: Manage Members ────────────────────────── -->
+            <div v-if="showMembers" class="modal-overlay" @click.self="showMembers = false">
+                <div class="modal">
+                    <h3 class="modal-title">{{ t('boards.membersTitle') }}</h3>
+                    <label class="field-label">{{ t('boards.members') }}</label>
+                    <div class="employee-list">
+                        <label v-for="emp in allEmployees" :key="emp.employee_id" class="emp-check">
+                            <input type="checkbox" :value="emp.employee_id" v-model="editMemberIds"
+                                   :disabled="emp.employee_id === session.userId" />
+                            {{ emp.full_name }}
+                            <span v-if="activeBoard && activeBoard.admin_ids.includes(emp.employee_id)" class="badge-admin">{{ t('boards.admin') }}</span>
+                        </label>
+                    </div>
+                    <div class="modal-actions">
+                        <button class="btn-secondary" @click="showMembers = false">{{ t('common.cancel') }}</button>
+                        <button class="btn-primary" @click="saveMembers">{{ t('common.save') }}</button>
                     </div>
                 </div>
             </div>
@@ -146,30 +169,139 @@
             <!-- ── Modal: Card Create / Edit ───────────────────── -->
             <div v-if="cardModal.show" class="modal-overlay" @click.self="cardModal.show = false">
                 <div class="modal modal-card">
-                    <h3 class="modal-title">{{ cardModal.isEdit ? 'Редактировать задачу' : 'Новая задача' }}</h3>
-                    <label class="field-label">Название</label>
-                    <input v-model="cardModal.title" class="field-input" placeholder="Название задачи" />
-                    <label class="field-label">Описание</label>
-                    <textarea v-model="cardModal.description" class="field-textarea" placeholder="Описание..."></textarea>
-                    <label class="field-label">Приоритет</label>
+                    <h3 class="modal-title">{{ cardModal.isEdit ? t('boards.editCard') : t('boards.newCard') }}</h3>
+                    <label class="field-label">{{ t('boards.cardTitle') }}</label>
+                    <input v-model="cardModal.title" class="field-input" :placeholder="t('boards.cardTitle')" />
+                    <label class="field-label">{{ t('common.edit') }}</label>
+                    <textarea v-model="cardModal.description" class="field-textarea" :placeholder="t('boards.cardDescription')"></textarea>
+                    <label class="field-label">{{ t('boards.priority') }}</label>
                     <select v-model="cardModal.priority" class="field-select">
-                        <option value="low">Низкий</option>
-                        <option value="medium">Средний</option>
-                        <option value="high">Высокий</option>
+                        <option value="low">{{ t('boards.priorityLow') }}</option>
+                        <option value="medium">{{ t('boards.priorityMedium') }}</option>
+                        <option value="high">{{ t('boards.priorityHigh') }}</option>
                     </select>
-                    <label class="field-label">Исполнитель</label>
+                    <label class="field-label">{{ t('boards.assignee') }}</label>
                     <select v-model="cardModal.assigneeId" class="field-select">
-                        <option :value="0">Не назначен</option>
+                        <option :value="0">{{ t('boards.notAssigned') }}</option>
                         <option v-for="m in boardMembers" :key="m.employee_id" :value="m.employee_id">
                             {{ m.full_name }}
                         </option>
                     </select>
-                    <label class="field-label">Срок</label>
+                    <label class="field-label">{{ t('boards.deadline') }}</label>
                     <input v-model="cardModal.deadlineStr" type="date" class="field-input" />
+
+                    <!-- Checklist (only for existing cards) -->
+                    <div v-if="cardModal.isEdit" class="card-section">
+                        <div class="card-section-title">
+                            {{ t('boards.checklist') }}
+                            <span class="card-section-counter" v-if="cardModal.checklistItems.length">
+                                {{ doneItemsCount }} / {{ cardModal.checklistItems.length }}
+                            </span>
+                        </div>
+                        <div class="checklist">
+                            <div
+                                v-for="item in cardModal.checklistItems"
+                                :key="item.item_id"
+                                class="checklist-item"
+                                :class="{ done: item.is_done }"
+                            >
+                                <input
+                                    type="checkbox"
+                                    :checked="item.is_done"
+                                    @change="toggleChecklistItem(item)"
+                                />
+                                <input
+                                    v-if="cardModal.editingItemId === item.item_id"
+                                    v-model="cardModal.editingItemText"
+                                    class="field-input checklist-edit-input"
+                                    @keydown.enter="saveChecklistItemEdit(item)"
+                                    @keydown.esc="cardModal.editingItemId = null"
+                                />
+                                <span v-else class="checklist-text" @click="startEditChecklistItem(item)">
+                                    {{ item.text }}
+                                </span>
+                                <div class="checklist-actions">
+                                    <button
+                                        v-if="cardModal.editingItemId === item.item_id"
+                                        class="btn-icon"
+                                        :title="t('common.save')"
+                                        @click="saveChecklistItemEdit(item)"
+                                    >✓</button>
+                                    <button
+                                        v-else
+                                        class="btn-icon"
+                                        :title="t('common.edit')"
+                                        @click="startEditChecklistItem(item)"
+                                    >
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                    </button>
+                                    <button class="btn-icon danger" :title="t('common.delete')" @click="deleteChecklistItem(item)">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="checklist-add">
+                            <input
+                                v-model="cardModal.newChecklistText"
+                                class="field-input"
+                                :placeholder="t('boards.checklistAdd')"
+                                @keydown.enter="addChecklistItem"
+                            />
+                            <button class="btn-secondary" @click="addChecklistItem">{{ t('common.add') }}</button>
+                        </div>
+                    </div>
+
+                    <!-- Comments (only for existing cards) -->
+                    <div v-if="cardModal.isEdit" class="card-section">
+                        <div class="card-section-title">{{ t('boards.comments') }}</div>
+                        <div v-if="cardModal.comments.length === 0" class="card-section-empty">
+                            {{ t('boards.commentEmpty') }}
+                        </div>
+                        <div v-else class="comments">
+                            <div
+                                v-for="comment in cardModal.comments"
+                                :key="comment.comment_id"
+                                class="comment"
+                            >
+                                <div class="comment-head">
+                                    <span class="comment-author">{{ comment.author_name || ('#' + comment.author_id) }}</span>
+                                    <span class="comment-time">
+                                        {{ formatDateTime(comment.created_at) }}
+                                        <span v-if="comment.edited_at" class="comment-edited">{{ t('common.edited') }}</span>
+                                    </span>
+                                </div>
+                                <textarea
+                                    v-if="cardModal.editingCommentId === comment.comment_id"
+                                    v-model="cardModal.editingCommentText"
+                                    class="field-textarea comment-edit-area"
+                                />
+                                <div v-else class="comment-text">{{ comment.text }}</div>
+                                <div v-if="comment.author_id === session.userId" class="comment-actions">
+                                    <template v-if="cardModal.editingCommentId === comment.comment_id">
+                                        <button class="btn-secondary btn-sm" @click="cardModal.editingCommentId = null">{{ t('common.cancel') }}</button>
+                                        <button class="btn-primary btn-sm" @click="saveCommentEdit(comment)">{{ t('common.save') }}</button>
+                                    </template>
+                                    <button v-else class="btn-icon" :title="t('common.edit')" @click="startEditComment(comment)">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="comment-add">
+                            <textarea
+                                v-model="cardModal.newCommentText"
+                                class="field-textarea"
+                                :placeholder="t('boards.commentAdd')"
+                            />
+                            <button class="btn-primary btn-sm" @click="addComment">{{ t('common.send') }}</button>
+                        </div>
+                    </div>
+
                     <div class="modal-actions">
-                        <button v-if="cardModal.isEdit" class="btn-danger" @click="deleteCard">Удалить</button>
-                        <button class="btn-secondary" @click="cardModal.show = false">Отмена</button>
-                        <button class="btn-primary" @click="saveCard">Сохранить</button>
+                        <button v-if="cardModal.isEdit" class="btn-danger" @click="deleteCard">{{ t('common.delete') }}</button>
+                        <button class="btn-secondary" @click="cardModal.show = false">{{ t('common.cancel') }}</button>
+                        <button class="btn-primary" @click="saveCard">{{ t('common.save') }}</button>
                     </div>
                 </div>
             </div>
@@ -184,10 +316,12 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
 
 import { API_BASE } from '@/api.js'
+const { t, locale } = useI18n()
 const session = useSessionStore()
 const apiBase = API_BASE
 
@@ -209,6 +343,9 @@ const newColumnName  = ref('')
 const renamingColumn   = ref(null)
 const renameColumnName = ref('')
 
+const showMembers   = ref(false)
+const editMemberIds = ref([])
+
 const cardModal = ref({
     show: false,
     isEdit: false,
@@ -219,6 +356,14 @@ const cardModal = ref({
     priority: 'medium',
     assigneeId: 0,
     deadlineStr: '',
+    checklistItems: [],
+    comments: [],
+    newChecklistText: '',
+    newCommentText: '',
+    editingItemId: null,
+    editingItemText: '',
+    editingCommentId: null,
+    editingCommentText: '',
 })
 
 const draggedCard = ref(null)
@@ -235,6 +380,10 @@ const isCurrentUserAdmin = computed(() => {
     return activeBoard.value.admin_ids.includes(session.userId)
 })
 
+const doneItemsCount = computed(() =>
+    cardModal.value.checklistItems.filter(item => item.is_done).length
+)
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 onMounted(async () => {
     await loadBoards()
@@ -247,7 +396,7 @@ async function loadBoards() {
         const data = await res.json()
         boards.value = data.boards || []
     } catch {
-        showToast('Ошибка загрузки досок', 'error')
+        showToast(t('boards.loadError'), 'error')
     }
 }
 
@@ -272,7 +421,7 @@ async function openBoard(board) {
         cards.value = data.cards || []
         boardMembers.value = data.members || []
     } catch {
-        showToast('Ошибка загрузки доски', 'error')
+        showToast(t('boards.loadError'), 'error')
     }
 }
 
@@ -311,9 +460,44 @@ async function createBoard() {
         newBoardName.value = ''
         newBoardMembers.value = []
         await loadBoards()
-        showToast('Доска создана')
+        showToast(t('common.success'))
     } catch {
-        showToast('Ошибка создания доски', 'error')
+        showToast(t('boards.boardCreateError'), 'error')
+    }
+}
+
+// ── Members management ────────────────────────────────────────────────────────
+function openMembersModal() {
+    if (!activeBoard.value) return
+    editMemberIds.value = [...activeBoard.value.member_ids]
+    showMembers.value = true
+}
+
+async function saveMembers() {
+    if (!activeBoard.value) return
+    const memberIds = [...new Set([session.userId, ...editMemberIds.value])]
+    try {
+        const res = await fetch(`${apiBase}/boards/update`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                board_id: activeBoard.value.board_id,
+                name: activeBoard.value.name,
+                member_ids: memberIds,
+                admin_ids: activeBoard.value.admin_ids,
+                user_id: session.userId,
+            }),
+        })
+        const data = await res.json()
+        if (data.error) {
+            showToast(data.error, 'error')
+            return
+        }
+        showMembers.value = false
+        await openBoard(activeBoard.value)
+        showToast(t('common.success'))
+    } catch {
+        showToast(t('common.error'), 'error')
     }
 }
 
@@ -339,7 +523,7 @@ async function createColumn() {
         showAddColumn.value = false
         newColumnName.value = ''
     } catch {
-        showToast('Ошибка создания колонки', 'error')
+        showToast(t('common.error'), 'error')
     }
 }
 
@@ -370,12 +554,12 @@ async function renameColumn() {
         if (idx !== -1) columns.value[idx] = data
         renamingColumn.value = null
     } catch {
-        showToast('Ошибка переименования', 'error')
+        showToast(t('common.error'), 'error')
     }
 }
 
 async function deleteColumn(column) {
-    if (!confirm(`Удалить колонку "${column.name}"? Все задачи будут удалены.`)) return
+    if (!confirm(t('boards.deleteColumnConfirm'))) return
     try {
         await fetch(
             `${apiBase}/boards/columns/delete?column_id=${column.column_id}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
@@ -384,27 +568,40 @@ async function deleteColumn(column) {
         columns.value = columns.value.filter(c => c.column_id !== column.column_id)
         cards.value = cards.value.filter(c => c.column_id !== column.column_id)
     } catch {
-        showToast('Ошибка удаления колонки', 'error')
+        showToast(t('common.error'), 'error')
     }
 }
 
 // ── Card CRUD ──────────────────────────────────────────────────────────────────
-function openCardCreate(columnId) {
-    cardModal.value = {
-        show: true,
+function emptyCardModal() {
+    return {
+        show: false,
         isEdit: false,
         cardId: null,
-        columnId,
+        columnId: null,
         title: '',
         description: '',
         priority: 'medium',
         assigneeId: 0,
         deadlineStr: '',
+        checklistItems: [],
+        comments: [],
+        newChecklistText: '',
+        newCommentText: '',
+        editingItemId: null,
+        editingItemText: '',
+        editingCommentId: null,
+        editingCommentText: '',
     }
+}
+
+function openCardCreate(columnId) {
+    cardModal.value = { ...emptyCardModal(), show: true, columnId }
 }
 
 function openCardEdit(card) {
     cardModal.value = {
+        ...emptyCardModal(),
         show: true,
         isEdit: true,
         cardId: card.card_id,
@@ -415,6 +612,160 @@ function openCardEdit(card) {
         assigneeId: card.assignee_id || 0,
         deadlineStr: card.deadline ? new Date(card.deadline * 1000).toISOString().slice(0, 10) : '',
     }
+    loadCardDetails(card.card_id)
+}
+
+async function loadCardDetails(cardId) {
+    try {
+        const res = await fetch(
+            `${apiBase}/boards/cards/details?card_id=${cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`
+        )
+        const data = await res.json()
+        if (data.error) { showToast(data.error, 'error'); return }
+        if (cardModal.value.cardId !== cardId) return
+        cardModal.value.checklistItems = data.checklist?.items || []
+        cardModal.value.comments = data.comments || []
+    } catch {
+        showToast(t('boards.loadDetailsError'), 'error')
+    }
+}
+
+async function addChecklistItem() {
+    const text = cardModal.value.newChecklistText.trim()
+    if (!text) return
+    try {
+        const res = await fetch(`${apiBase}/boards/cards/checklist/items`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                card_id: cardModal.value.cardId,
+                board_id: activeBoard.value.board_id,
+                text,
+                user_id: session.userId,
+            }),
+        })
+        const data = await res.json()
+        if (data.error) { showToast(data.error, 'error'); return }
+        cardModal.value.checklistItems.push(data)
+        cardModal.value.newChecklistText = ''
+    } catch {
+        showToast(t('boards.checklistAddError'), 'error')
+    }
+}
+
+async function toggleChecklistItem(item) {
+    await persistChecklistItem(item.item_id, item.text, !item.is_done)
+}
+
+function startEditChecklistItem(item) {
+    cardModal.value.editingItemId = item.item_id
+    cardModal.value.editingItemText = item.text
+}
+
+async function saveChecklistItemEdit(item) {
+    const newText = cardModal.value.editingItemText.trim()
+    if (!newText) return
+    await persistChecklistItem(item.item_id, newText, item.is_done)
+    cardModal.value.editingItemId = null
+    cardModal.value.editingItemText = ''
+}
+
+async function persistChecklistItem(itemId, text, isDone) {
+    try {
+        const res = await fetch(`${apiBase}/boards/cards/checklist/items`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                item_id: itemId,
+                card_id: cardModal.value.cardId,
+                board_id: activeBoard.value.board_id,
+                text,
+                is_done: isDone,
+                user_id: session.userId,
+            }),
+        })
+        const data = await res.json()
+        if (data.error) { showToast(data.error, 'error'); return }
+        const idx = cardModal.value.checklistItems.findIndex(i => i.item_id === itemId)
+        if (idx !== -1) cardModal.value.checklistItems[idx] = data
+    } catch {
+        showToast(t('boards.checklistUpdateError'), 'error')
+    }
+}
+
+async function deleteChecklistItem(item) {
+    if (!confirm(t('boards.checklistDeleteConfirm'))) return
+    try {
+        await fetch(
+            `${apiBase}/boards/cards/checklist/items?item_id=${item.item_id}&card_id=${cardModal.value.cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
+            { method: 'DELETE' }
+        )
+        cardModal.value.checklistItems = cardModal.value.checklistItems.filter(
+            i => i.item_id !== item.item_id
+        )
+    } catch {
+        showToast(t('boards.checklistDeleteError'), 'error')
+    }
+}
+
+async function addComment() {
+    const text = cardModal.value.newCommentText.trim()
+    if (!text) return
+    try {
+        const res = await fetch(`${apiBase}/boards/cards/comments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                card_id: cardModal.value.cardId,
+                board_id: activeBoard.value.board_id,
+                text,
+                user_id: session.userId,
+            }),
+        })
+        const data = await res.json()
+        if (data.error) { showToast(data.error, 'error'); return }
+        cardModal.value.comments.push(data)
+        cardModal.value.newCommentText = ''
+    } catch {
+        showToast(t('boards.commentAddError'), 'error')
+    }
+}
+
+function startEditComment(comment) {
+    cardModal.value.editingCommentId = comment.comment_id
+    cardModal.value.editingCommentText = comment.text
+}
+
+async function saveCommentEdit(comment) {
+    const newText = cardModal.value.editingCommentText.trim()
+    if (!newText) return
+    try {
+        const res = await fetch(`${apiBase}/boards/cards/comments`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                comment_id: comment.comment_id,
+                card_id: cardModal.value.cardId,
+                board_id: activeBoard.value.board_id,
+                text: newText,
+                user_id: session.userId,
+            }),
+        })
+        const data = await res.json()
+        if (data.error) { showToast(data.error, 'error'); return }
+        const idx = cardModal.value.comments.findIndex(c => c.comment_id === comment.comment_id)
+        if (idx !== -1) cardModal.value.comments[idx] = data
+        cardModal.value.editingCommentId = null
+        cardModal.value.editingCommentText = ''
+    } catch {
+        showToast(t('boards.commentUpdateError'), 'error')
+    }
+}
+
+function formatDateTime(epochSeconds) {
+    if (!epochSeconds) return ''
+    const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+    return new Date(epochSeconds * 1000).toLocaleString(tag)
 }
 
 async function saveCard() {
@@ -446,7 +797,7 @@ async function saveCard() {
             if (idx !== -1) cards.value[idx] = data
             cardModal.value.show = false
         } catch {
-            showToast('Ошибка сохранения задачи', 'error')
+            showToast(t('boards.cardSaveError'), 'error')
         }
     } else {
         try {
@@ -469,13 +820,13 @@ async function saveCard() {
             cards.value.push(data)
             cardModal.value.show = false
         } catch {
-            showToast('Ошибка создания задачи', 'error')
+            showToast(t('boards.cardCreateError'), 'error')
         }
     }
 }
 
 async function deleteCard() {
-    if (!confirm('Удалить задачу?')) return
+    if (!confirm(t('boards.deleteCardConfirm'))) return
     try {
         await fetch(
             `${apiBase}/boards/cards/delete?card_id=${cardModal.value.cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
@@ -484,7 +835,7 @@ async function deleteCard() {
         cards.value = cards.value.filter(c => c.card_id !== cardModal.value.cardId)
         cardModal.value.show = false
     } catch {
-        showToast('Ошибка удаления задачи', 'error')
+        showToast(t('boards.cardDeleteError'), 'error')
     }
 }
 
@@ -521,7 +872,7 @@ async function onDropCard(event, targetColumnId) {
             cards.value[idx] = { ...cards.value[idx], column_id: targetColumnId, position: newPosition }
         }
     } catch {
-        showToast('Ошибка перемещения задачи', 'error')
+        showToast(t('common.error'), 'error')
     }
 
     draggedCard.value = null
@@ -544,12 +895,17 @@ function memberName(employeeId) {
 }
 
 function priorityLabel(p) {
-    return { low: 'Низкий', medium: 'Средний', high: 'Высокий' }[p] || p
+    return {
+        low:    t('boards.priorityLow'),
+        medium: t('boards.priorityMedium'),
+        high:   t('boards.priorityHigh'),
+    }[p] || p
 }
 
 function formatDate(ts) {
     if (!ts) return ''
-    return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+    const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+    return new Date(ts * 1000).toLocaleDateString(tag, { day: 'numeric', month: 'short' })
 }
 
 function showToast(message, type = 'success') {
@@ -934,6 +1290,165 @@ function showToast(message, type = 'success') {
     gap: 10px;
     justify-content: flex-end;
     margin-top: 8px;
+}
+
+/* ── Card sections (checklist & comments) ── */
+.card-section {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border, #2a2a2e);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.card-section-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text, #cdd6f4);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.card-section-counter {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.card-section-empty {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 4px;
+    border-radius: 6px;
+    transition: background 0.15s;
+}
+
+.checklist-item:hover {
+    background: var(--surface-alt);
+}
+
+.checklist-item.done .checklist-text {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+
+.checklist-text {
+    flex: 1;
+    font-size: 0.875rem;
+    color: var(--text);
+    cursor: text;
+    word-break: break-word;
+}
+
+.checklist-edit-input {
+    flex: 1;
+}
+
+.checklist-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.checklist-add {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.checklist-add .field-input {
+    flex: 1;
+}
+
+.comments {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.comment {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+.comment-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 4px;
+    gap: 8px;
+}
+
+.comment-author {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--accent);
+}
+
+.comment-time {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.comment-edited {
+    margin-left: 4px;
+    font-style: italic;
+}
+
+.comment-text {
+    font-size: 0.875rem;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.comment-edit-area {
+    width: 100%;
+    min-height: 60px;
+}
+
+.comment-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+
+.comment-add {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.comment-add .field-textarea {
+    min-height: 50px;
+}
+
+.comment-add .btn-primary {
+    align-self: flex-end;
+}
+
+.btn-sm {
+    padding: 4px 10px;
+    font-size: 0.8rem;
 }
 
 /* ── Form Fields ── */

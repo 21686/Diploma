@@ -86,6 +86,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/edit")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerEdit(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/messenger/chats")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
@@ -218,6 +225,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/attachments/upload")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAttachmentUpload(req, res);
+        return res;
+      });
+
   // ── File Manager — Admin ──────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/admin/login")
@@ -336,6 +350,13 @@ void WebServer::setupRoutes() {
       .methods("DELETE"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleAdminClearLogs(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/server/action")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminServerAction(req, res);
         return res;
       });
 
@@ -464,6 +485,50 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleBoardGetEmployees(req, res);
+        return res;
+      });
+
+  // ── Boards: card details (checklist + comments) ──────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/details")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardGetDetails(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardAddChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdateChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardDeleteChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/comments")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardAddComment(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/comments")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdateComment(req, res);
         return res;
       });
 
