@@ -13,7 +13,12 @@ std::atomic<bool> shutdownFlag{false};
 
 namespace {
 
-auto SignalHandler(int /*signum*/) -> void {
+namespace policy {
+inline constexpr auto SpinInterval = std::chrono::milliseconds(200);
+inline constexpr auto WorkerDrainGrace = std::chrono::milliseconds(500);
+}  // namespace policy
+
+void SignalHandler(int /*signum*/) {
   std::println("\n[INFO] Shutdown signal received. Stopping all services...");
   server::shutdownFlag.store(true, std::memory_order_relaxed);
 }
@@ -54,13 +59,13 @@ error server::Run() {
 
   // Управляющий цикл — минимальный spin, не тратит CPU
   while (!server::shutdownFlag.load(std::memory_order_relaxed)) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(policy::SpinInterval);
   }
 
   logger->Info("Shutdown requested. Waiting for worker threads to finish...");
 
   // Даём рабочим потокам время завершить текущие запросы
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  std::this_thread::sleep_for(policy::WorkerDrainGrace);
 
   logger->Info("All services stopped gracefully.");
   return nullptr;

@@ -8,10 +8,10 @@ namespace sqlgen {
 
 SqlGenerator::SqlGenerator(const std::string& configPath,
                            const std::string& outputPath)
-    : configPath_(configPath),
-      outputPath_(std::filesystem::path(outputPath)
-                      .replace_extension(".sql")
-                      .string()) {}
+    : configPath(configPath),
+      outputPath(std::filesystem::path(outputPath)
+                     .replace_extension(".sql")
+                     .string()) {}
 
 error SqlGenerator::Generate() {
   // Parse install_config.json
@@ -56,9 +56,9 @@ error SqlGenerator::Generate() {
 // ───────────────────────────────────────────────────────────
 
 error SqlGenerator::parseConfig(Json::Value& root) const {
-  std::ifstream configFile(configPath_);
+  std::ifstream configFile(this->configPath);
   if (!configFile.is_open()) {
-    return errors::New("Unable to open config file: " + configPath_);
+    return errors::New("Unable to open config file: " + this->configPath);
   }
 
   Json::CharReaderBuilder builder;
@@ -73,9 +73,9 @@ error SqlGenerator::parseConfig(Json::Value& root) const {
 }
 
 error SqlGenerator::writeSqlToFile(const std::string& sql) const {
-  std::ofstream outFile(outputPath_);
+  std::ofstream outFile(this->outputPath);
   if (!outFile.is_open()) {
-    return errors::New("Unable to create output SQL file: " + outputPath_);
+    return errors::New("Unable to create output SQL file: " + this->outputPath);
   }
   outFile << sql;
   outFile.close();
@@ -123,10 +123,16 @@ CREATE TABLE IF NOT EXISTS Employees (
     position VARCHAR(255) NOT NULL,
     password_hash TEXT NOT NULL,
     accessible_folders JSONB,
+    avatar_path VARCHAR(1024),
     status VARCHAR(20) NOT NULL CHECK (status IN ('работает', 'уволен')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Backfill columns for older installations that predate avatar_path/status.
+ALTER TABLE Employees ADD COLUMN IF NOT EXISTS avatar_path VARCHAR(1024);
+ALTER TABLE Employees ADD COLUMN IF NOT EXISTS status VARCHAR(20);
+UPDATE Employees SET status = 'работает' WHERE status IS NULL OR status = '';
 
 CREATE INDEX IF NOT EXISTS idx_employees_email ON Employees(email);
 CREATE INDEX IF NOT EXISTS idx_employees_status ON Employees(status);
@@ -186,9 +192,30 @@ CREATE TABLE IF NOT EXISTS Messages (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     text_content TEXT,
     attached_file_path VARCHAR(1024),
+    reply_to_message_id BIGINT DEFAULT NULL,
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
+    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    FOREIGN KEY (reply_to_message_id) REFERENCES Messages(message_id) ON DELETE SET NULL
 );
+
+-- Миграция: добавляем reply_to_message_id в уже существующие БД, где колонки нет.
+-- CREATE TABLE IF NOT EXISTS не трогает существующую таблицу, поэтому нужна
+-- отдельная инструкция ALTER.
+ALTER TABLE Messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT DEFAULT NULL;
+
+DO $mig$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_name = 'messages' AND constraint_name = 'messages_reply_to_message_id_fkey'
+    ) THEN
+        ALTER TABLE Messages
+            ADD CONSTRAINT messages_reply_to_message_id_fkey
+            FOREIGN KEY (reply_to_message_id)
+            REFERENCES Messages(message_id) ON DELETE SET NULL;
+    END IF;
+END
+$mig$;
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat_sent ON Messages(chat_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON Messages(sender_id);
@@ -351,6 +378,43 @@ CREATE TABLE IF NOT EXISTS BoardAuditLog (
 CREATE INDEX IF NOT EXISTS idx_boardaudit_board    ON BoardAuditLog(board_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_employee ON BoardAuditLog(employee_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_logged   ON BoardAuditLog(logged_at);
+
+-- Table: BoardCardChecklists (exactly one checklist per card)
+CREATE TABLE IF NOT EXISTS BoardCardChecklists (
+    checklist_id BIGSERIAL PRIMARY KEY,
+    card_id      BIGINT NOT NULL UNIQUE REFERENCES BoardCards(card_id) ON DELETE CASCADE,
+    board_id     BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    created_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardchecklists_card  ON BoardCardChecklists(card_id);
+CREATE INDEX IF NOT EXISTS idx_boardchecklists_board ON BoardCardChecklists(board_id);
+
+-- Table: BoardCardChecklistItems (many per checklist)
+CREATE TABLE IF NOT EXISTS BoardCardChecklistItems (
+    item_id      BIGSERIAL PRIMARY KEY,
+    checklist_id BIGINT NOT NULL REFERENCES BoardCardChecklists(checklist_id) ON DELETE CASCADE,
+    text         VARCHAR(1000) NOT NULL,
+    is_done      BOOLEAN NOT NULL DEFAULT FALSE,
+    position     INT NOT NULL DEFAULT 0,
+    created_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardchecklistitems_list ON BoardCardChecklistItems(checklist_id);
+
+-- Table: BoardCardComments (add and edit; delete is intentionally not exposed)
+CREATE TABLE IF NOT EXISTS BoardCardComments (
+    comment_id BIGSERIAL PRIMARY KEY,
+    card_id    BIGINT NOT NULL REFERENCES BoardCards(card_id) ON DELETE CASCADE,
+    board_id   BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    author_id  INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    text       TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    edited_at  BIGINT
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardcomments_card  ON BoardCardComments(card_id);
+CREATE INDEX IF NOT EXISTS idx_boardcomments_board ON BoardCardComments(board_id);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Event Calendar

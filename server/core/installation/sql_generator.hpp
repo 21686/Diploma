@@ -1,6 +1,4 @@
 #pragma once
-#ifndef SQL_GENERATOR_HPP
-#define SQL_GENERATOR_HPP
 
 #include <json/json.h>
 
@@ -44,9 +42,9 @@ class SqlGenerator {
 
  private:
   /// @brief Path to install_config.json
-  std::string configPath_;
+  std::string configPath;
   /// @brief Path to the output .sql file
-  std::string outputPath_;
+  std::string outputPath;
 
   /// @brief Parses JSON config into root value
   error parseConfig(Json::Value& root) const;
@@ -72,5 +70,3 @@ class SqlGenerator {
 };
 
 }  // namespace sqlgen
-
-#endif  // SQL_GENERATOR_HPP

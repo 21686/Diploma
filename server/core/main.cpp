@@ -33,6 +33,12 @@ inline constexpr auto boardGrpcAddress = "0.0.0.0:50505";
 inline constexpr auto calendarGrpcAddress = "0.0.0.0:50506";
 inline constexpr auto teleMostGrpcAddress = "0.0.0.0:50507";
 
+// Период spin-цикла рабочего потока: достаточно мелкий, чтобы быстро реагировать
+// на запрос завершения, и достаточно крупный, чтобы не нагружать CPU.
+inline constexpr auto WorkerSpinIntervalMs = 200;
+// Размер буфера для std::cin.ignore при сбросе невалидного ввода в меню.
+inline constexpr auto MenuInputDiscardLimit = 10000;
+
 }  // namespace policy
 
 // ── Helpers
@@ -85,51 +91,6 @@ std::tuple<std::string, error> ReadStorageRoot(const std::string& configDir) {
 
 }  // namespace helpers
 
-// ── Чтение строки подключения к БД из конфига
-// ─────────────────────────────────────────────
-
-std::tuple<std::string, error> readDbConnectionString(
-    const std::string& configDir) {
-  auto [loader, loadErr] =
-      config::ConfigLoader::Load(std::string(configDir) + "/db_config.json");
-  if (loadErr) {
-    return {"", errors::Wrap(loadErr, "Failed to load db_config.json")};
-  }
-
-  auto [host, hostErr] = loader.GetString("host");
-  auto [dbname, dbErr] = loader.GetString("dbname");
-  auto [user, userErr] = loader.GetString("user");
-  auto [password, passErr] = loader.GetString("password");
-  auto [port, portErr] = loader.GetInt("port");
-
-  const auto fieldErr = errors::Join(hostErr, dbErr, userErr, passErr, portErr);
-  if (fieldErr) {
-    return {"", errors::Wrap(fieldErr, "DB config missing required fields")};
-  }
-
-  const auto connectionString =
-      "host=" + host + " port=" + std::to_string(port) + " dbname=" + dbname +
-      " user=" + user + " password=" + password;
-
-  return {connectionString, nullptr};
-}
-
-// ── Чтение корня хранилища из web_config.json
-// ────────────────────────────────────────────
-
-std::string readStorageRoot(const std::string& configDir) {
-  auto [loader, loadErr] =
-      config::ConfigLoader::Load(std::string(configDir) + "/web_config.json");
-  if (loadErr) {
-    return "storage";
-  }
-  auto [root, rootErr] = loader.GetString("storage_root");
-  if (rootErr) {
-    return "storage";
-  }
-  return root;
-}
-
 // ── StartServers
 // ─────────────────────────────────────────────────────────────────
 
@@ -179,7 +140,8 @@ error StartServers() {
     }
 
     while (!server::IsShutdownRequested()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      std::this_thread::sleep_for(
+          std::chrono::milliseconds(policy::WorkerSpinIntervalMs));
     }
 
     webServer->Stop();
@@ -325,7 +287,7 @@ void Menu() {
     int choice = 0;
     if (!(std::cin >> choice)) {
       std::cin.clear();
-      std::cin.ignore(10000, '\n');
+      std::cin.ignore(policy::MenuInputDiscardLimit, '\n');
       std::println("[WARN] Invalid input. Please enter a number.");
       continue;
     }
