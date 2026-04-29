@@ -15,9 +15,9 @@
             <line x1="19" y1="12" x2="5" y2="12"/>
             <polyline points="12 19 5 12 12 5"/>
           </svg>
-          На главную
+          {{ t('common.backToMain') }}
         </router-link>
-        <h1 class="profile-title">Профиль</h1>
+        <h1 class="profile-title">{{ t('profile.title') }}</h1>
       </header>
 
       <!-- Контент профиля -->
@@ -26,8 +26,8 @@
         <!-- Карточка пользователя -->
         <div class="profile-card">
           <div class="avatar-wrap">
-            <div class="avatar" :style="avatarBgStyle" @click="triggerAvatarUpload" title="Сменить аватар">
-              <img v-if="profile.avatar_path" :src="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(profile.avatar_path)}&user_id=${session.userId}`" class="avatar-img" alt="Аватар" />
+            <div class="avatar" :style="avatarBgStyle" @click="triggerAvatarUpload" :title="t('profile.changeAvatar')">
+              <img v-if="profile.avatar_path" :src="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(profile.avatar_path)}&user_id=${session.userId}`" class="avatar-img" :alt="t('profile.changeAvatar')" />
               <span v-else>{{ avatarLetters }}</span>
               <div class="avatar-overlay">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -40,7 +40,7 @@
           </div>
 
           <div class="user-info">
-            <div v-if="isLoading" class="loading-text">Загрузка...</div>
+            <div v-if="isLoading" class="loading-text">{{ t('common.loading') }}</div>
             <template v-else>
               <h2 class="user-name">{{ profile.full_name || session.userName || '—' }}</h2>
               <p class="user-position">{{ profile.position || '' }}</p>
@@ -51,22 +51,22 @@
 
         <!-- Детали профиля -->
         <div v-if="!isLoading && profile.full_name" class="info-section">
-          <h3 class="section-title">Информация</h3>
+          <h3 class="section-title">{{ t('profile.info') }}</h3>
           <div class="info-grid">
             <div class="info-row" v-if="profile.full_name">
-              <span class="info-label">ФИО</span>
+              <span class="info-label">{{ t('profile.fullName') }}</span>
               <span class="info-value">{{ profile.full_name }}</span>
             </div>
             <div class="info-row" v-if="profile.email">
-              <span class="info-label">Email</span>
+              <span class="info-label">{{ t('profile.email') }}</span>
               <span class="info-value">{{ profile.email }}</span>
             </div>
             <div class="info-row" v-if="profile.position">
-              <span class="info-label">Должность</span>
+              <span class="info-label">{{ t('profile.position') }}</span>
               <span class="info-value">{{ profile.position }}</span>
             </div>
             <div class="info-row" v-if="profile.status">
-              <span class="info-label">Статус</span>
+              <span class="info-label">{{ t('profile.status') }}</span>
               <span class="info-value status-badge" :class="profile.status">
                 {{ profile.status }}
               </span>
@@ -76,52 +76,76 @@
 
         <!-- Смена пароля -->
         <div class="settings-section">
-          <h3 class="section-title">Безопасность</h3>
+          <h3 class="section-title">{{ t('profile.security') }}</h3>
 
           <div class="password-form">
             <div class="pw-field">
-              <label class="pw-label">Текущий пароль</label>
+              <label class="pw-label">{{ t('profile.currentPassword') }}</label>
               <input
                 type="password"
                 class="pw-input"
                 v-model="pwCurrent"
-                placeholder="Текущий пароль"
+                :placeholder="t('profile.currentPassword')"
               />
             </div>
             <div class="pw-field">
-              <label class="pw-label">Новый пароль</label>
+              <label class="pw-label">{{ t('profile.newPassword') }}</label>
               <input
                 type="password"
                 class="pw-input"
                 v-model="pwNew"
-                placeholder="Новый пароль"
+                :placeholder="t('profile.newPassword')"
               />
             </div>
             <div class="pw-field">
-              <label class="pw-label">Повторите новый пароль</label>
+              <label class="pw-label">{{ t('profile.confirmPassword') }}</label>
               <input
                 type="password"
                 class="pw-input"
                 v-model="pwConfirm"
-                placeholder="Повторите пароль"
+                :placeholder="t('profile.confirmPassword')"
               />
             </div>
             <div v-if="pwError" class="pw-error">{{ pwError }}</div>
             <div v-if="pwSuccess" class="pw-success">{{ pwSuccess }}</div>
             <button class="pw-btn" :disabled="pwLoading" @click="changePassword">
-              {{ pwLoading ? 'Сохранение...' : 'Сменить пароль' }}
+              {{ pwLoading ? t('common.loading') : t('profile.changePassword') }}
             </button>
           </div>
         </div>
 
         <!-- Настройки внешнего вида -->
         <div class="settings-section">
-          <h3 class="section-title">Внешний вид</h3>
+          <h3 class="section-title">{{ t('profile.appearance') }}</h3>
+
+          <!-- Язык интерфейса -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">{{ t('profile.language') }}</span>
+              <span class="setting-desc">{{ t('profile.language') }}</span>
+            </div>
+            <div class="theme-toggle">
+              <button
+                class="theme-btn"
+                :class="{ active: currentLocale === 'ru' }"
+                @click="changeLocale('ru')"
+              >
+                {{ t('profile.languageRu') }}
+              </button>
+              <button
+                class="theme-btn"
+                :class="{ active: currentLocale === 'en' }"
+                @click="changeLocale('en')"
+              >
+                {{ t('profile.languageEn') }}
+              </button>
+            </div>
+          </div>
 
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-name">Тема</span>
-              <span class="setting-desc">Светлая или тёмная цветовая схема</span>
+              <span class="setting-name">{{ t('profile.theme') }}</span>
+              <span class="setting-desc">{{ t('profile.theme') }}</span>
             </div>
             <div class="theme-toggle">
               <button
@@ -141,7 +165,7 @@
                   <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
                   <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
                 </svg>
-                Светлая
+                {{ t('profile.themeLight') }}
               </button>
               <button
                 class="theme-btn"
@@ -152,15 +176,15 @@
                      stroke="currentColor" stroke-width="2">
                   <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
                 </svg>
-                Тёмная
+                {{ t('profile.themeDark') }}
               </button>
             </div>
           </div>
 
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-name">Минималистичный режим</span>
-              <span class="setting-desc">Скрыть декоративные элементы</span>
+              <span class="setting-name">{{ t('profile.minimal') }}</span>
+              <span class="setting-desc">{{ t('profile.minimal') }}</span>
             </div>
             <button
               class="toggle-btn"
@@ -173,8 +197,8 @@
 
           <div class="setting-row palette-row">
             <div class="setting-info">
-              <span class="setting-name">Цветовая палитра</span>
-              <span class="setting-desc">Акцентный цвет интерфейса</span>
+              <span class="setting-name">{{ t('profile.palette') }}</span>
+              <span class="setting-desc">{{ t('profile.palette') }}</span>
             </div>
             <button class="palette-trigger" @click="showPalettePicker = !showPalettePicker">
               <span class="palette-trigger-swatch" :style="{ background: currentSwatch }" />
@@ -210,7 +234,7 @@
               <polyline points="16 17 21 12 16 7"/>
               <line x1="21" y1="12" x2="9" y2="12"/>
             </svg>
-            Выйти из аккаунта
+            {{ t('profile.logout') }}
           </button>
         </div>
 
@@ -222,9 +246,18 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore, PALETTES } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
 import { API_BASE } from '../api.js'
+import { setAppLocale } from '../i18n/index.js'
+
+const { t, locale } = useI18n()
+const currentLocale = computed(() => locale.value)
+
+function changeLocale(newLocale) {
+  setAppLocale(newLocale)
+}
 
 const router  = useRouter()
 const session = useSessionStore()
@@ -270,12 +303,13 @@ async function uploadAvatar(event) {
     const res = await fetch(`${API_BASE}/profile/avatar`, { method: 'POST', body: formData })
     const data = await res.json()
     if (!res.ok || data.error) {
-      pwError.value = data.error || 'Ошибка загрузки аватара'
+      pwError.value = data.error || t('profile.avatarUploadError')
       return
     }
     profile.value.avatar_path = data.avatar_path
+    session.setAvatarPath(data.avatar_path || '')
   } catch {
-    pwError.value = 'Нет связи с сервером'
+    pwError.value = t('auth.connectionError')
   } finally {
     avatarUploading.value = false
     event.target.value = ''
@@ -298,6 +332,7 @@ async function loadProfile() {
     const res = await fetch(`${API_BASE}/profile?user_id=${session.userId}`)
     if (!res.ok) { throw new Error('Ошибка загрузки профиля') }
     profile.value = await res.json()
+    session.setAvatarPath(profile.value.avatar_path || '')
   } catch (err) {
     console.error('[Profile]', err)
   } finally {
@@ -310,15 +345,15 @@ async function changePassword() {
   pwSuccess.value = ''
 
   if (!pwCurrent.value || !pwNew.value || !pwConfirm.value) {
-    pwError.value = 'Заполните все поля'
+    pwError.value = t('auth.emptyFields')
     return
   }
   if (pwNew.value !== pwConfirm.value) {
-    pwError.value = 'Новые пароли не совпадают'
+    pwError.value = t('profile.passwordMismatch')
     return
   }
   if (pwNew.value.length < 4) {
-    pwError.value = 'Пароль должен быть не короче 4 символов'
+    pwError.value = t('profile.passwordError')
     return
   }
 
@@ -335,15 +370,15 @@ async function changePassword() {
     })
     const data = await res.json()
     if (!res.ok || data.error) {
-      pwError.value = data.error || 'Ошибка смены пароля'
+      pwError.value = data.error || t('profile.passwordError')
     } else {
-      pwSuccess.value = 'Пароль успешно изменён'
+      pwSuccess.value = t('profile.passwordChanged')
       pwCurrent.value = ''
       pwNew.value     = ''
       pwConfirm.value = ''
     }
   } catch {
-    pwError.value = 'Нет связи с сервером'
+    pwError.value = t('auth.connectionError')
   } finally {
     pwLoading.value = false
   }

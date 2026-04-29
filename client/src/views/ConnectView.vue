@@ -10,24 +10,24 @@
                       style="animation: pulseTrace 2s ease forwards;" />
           </svg>
         </div>
-        <h1>Pulse</h1>
-        <p>Подключение к серверу</p>
+        <h1>{{ t('connect.title') }}</h1>
+        <p>{{ t('connect.subtitle') }}</p>
       </div>
 
       <div class="form-group">
-        <label for="serverInput">Адрес сервера</label>
+        <label for="serverInput">{{ t('connect.serverAddress') }}</label>
         <input
           id="serverInput"
           v-model="serverUrl"
           type="url"
-          placeholder="http://192.168.1.100 или https://pulse.company.ru"
+          :placeholder="t('connect.placeholder')"
           autocomplete="off"
           @keydown.enter="connect"
         />
       </div>
 
       <button class="btn-login" :disabled="loading" @click="connect">
-        {{ loading ? 'Проверка...' : 'Подключиться' }}
+        {{ loading ? t('connect.connecting') : t('connect.connect') }}
       </button>
 
       <div v-if="resultText" :class="['result', resultClass]">
@@ -35,8 +35,8 @@
       </div>
 
       <div class="hint">
-        <p>Адрес вводится без порта — сервер Pulse автоматически принимает запросы.</p>
-        <p>Примеры: <code>http://192.168.1.100</code>, <code>https://pulse.company.ru</code></p>
+        <p>{{ t('connect.hint1') }}</p>
+        <p>{{ t('connect.hint2') }} <code>http://192.168.1.100</code>, <code>https://pulse.company.ru</code></p>
       </div>
     </div>
   </div>
@@ -45,8 +45,10 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { setServerUrl } from '../api.js'
 
+const { t } = useI18n()
 const router = useRouter()
 
 const serverUrl   = ref('')
@@ -60,12 +62,12 @@ async function connect() {
 
   const raw = serverUrl.value.trim().replace(/\/$/, '')
   if (!raw) {
-    resultText.value = 'Введите адрес сервера'
+    resultText.value = t('connect.emptyAddress')
     return
   }
 
   if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
-    resultText.value = 'Адрес должен начинаться с http:// или https://'
+    resultText.value = t('connect.invalidProtocol')
     return
   }
 
@@ -76,27 +78,27 @@ async function connect() {
     })
 
     if (!response.ok) {
-      resultText.value = `Сервер ответил с ошибкой (код ${response.status})`
+      resultText.value = t('connect.responseError', { code: response.status })
       return
     }
 
     const data = await response.json()
     if (data.app !== 'pulse') {
-      resultText.value = 'Сервер ответил, но это не Pulse (неверный ответ на ping)'
+      resultText.value = t('connect.wrongApp')
       return
     }
 
     await setServerUrl(raw)
-    resultText.value  = 'Подключено! Переход к входу...'
+    resultText.value  = t('connect.success')
     resultClass.value = 'success'
     setTimeout(() => router.push({ name: 'auth' }), 600)
   } catch (err) {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') {
-      resultText.value = 'Сервер не отвечает (таймаут 5 сек). Проверьте адрес и доступность сервера.'
+      resultText.value = t('connect.timeout')
     } else if (err.name === 'TypeError') {
-      resultText.value = 'Не удалось подключиться. Проверьте адрес и доступность сервера.'
+      resultText.value = t('connect.unreachable')
     } else {
-      resultText.value = 'Ошибка: ' + err.message
+      resultText.value = `${t('common.error')}: ${err.message}`
     }
   } finally {
     loading.value = false

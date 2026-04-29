@@ -1,6 +1,6 @@
 <template>
     <!-- Гамбургер-кнопка (только мобайл, когда сайдбар закрыт) -->
-    <button v-if="isMobile && !mobileOpen" class="mobile-menu-btn" @click="openMobileSidebar" aria-label="Открыть меню">
+    <button v-if="isMobile && !mobileOpen" class="mobile-menu-btn" @click="openMobileSidebar" :aria-label="t('nav.openMenu')">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="3" y1="6" x2="21" y2="6"/>
@@ -24,7 +24,7 @@
         <div class="bell-wrap" :class="{ collapsed: isCollapsed }">
             <button
                 class="bell-btn"
-                :title="isCollapsed ? 'Уведомления' : ''"
+                :title="isCollapsed ? t('nav.notifications') : ''"
                 @click="toggleBell"
             >
                 <span class="bell-icon-wrap">
@@ -35,19 +35,19 @@
                     </svg>
                     <span v-if="hasUnread" class="bell-dot"></span>
                 </span>
-                <span v-if="!isCollapsed" class="nav-label">Уведомления</span>
+                <span v-if="!isCollapsed" class="nav-label">{{ t('nav.notifications') }}</span>
             </button>
 
             <!-- Мобайл: dropdown внутри сайдбара -->
             <div v-if="showBell && isMobile" class="bell-dropdown">
                 <div class="bell-dropdown-header">
-                    <span>Ближайшие 3 дня</span>
+                    <span>{{ t('nav.upcomingDays') }}</span>
                     <span v-if="hasUnread" class="bell-unread-count">
-                        {{ allNotifications.filter(n => !n.isRead).length }} новых
+                        {{ t('nav.unreadCount', { count: allNotifications.filter(n => !n.isRead).length }) }}
                     </span>
                 </div>
                 <div v-if="allNotifications.length === 0" class="bell-empty">
-                    Нет предстоящих уведомлений
+                    {{ t('nav.noUpcoming') }}
                 </div>
                 <div
                     v-for="notif in allNotifications"
@@ -93,9 +93,9 @@
                                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
                                 <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
                             </svg>
-                            Уведомления
+                            {{ t('nav.notifications') }}
                             <span v-if="hasUnread" class="notif-modal-badge">
-                                {{ allNotifications.filter(n => !n.isRead).length }} новых
+                                {{ t('nav.unreadCount', { count: allNotifications.filter(n => !n.isRead).length }) }}
                             </span>
                         </div>
                         <button class="notif-modal-close" @click="showBell = false">
@@ -108,7 +108,7 @@
                     </div>
 
                     <div v-if="allNotifications.length === 0" class="notif-modal-empty">
-                        Нет предстоящих уведомлений на ближайшие 3 дня
+                        {{ t('nav.noUpcomingDays') }}
                     </div>
 
                     <div class="notif-modal-list">
@@ -156,7 +156,7 @@
                 :to="item.to"
                 class="sidebar-item"
                 :class="{ active: $route.path === item.to }"
-                :title="isCollapsed ? item.title : ''"
+                :title="isCollapsed ? t(item.titleKey) : ''"
             >
                 <svg v-if="item.name === 'main'" width="20" height="20" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -195,26 +195,29 @@
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
-                <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
+                <span v-if="!isCollapsed" class="nav-label">{{ t(item.titleKey) }}</span>
             </router-link>
         </nav>
 
         <div class="sidebar-bottom">
             <router-link
                 to="/profile"
-                class="sidebar-item"
+                class="sidebar-item profile-link"
                 :class="{ active: $route.path === '/profile' }"
-                :title="isCollapsed ? 'Профиль' : ''"
+                :title="isCollapsed ? t('nav.profile') : ''"
             >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
-                </svg>
-                <span v-if="!isCollapsed" class="nav-label">Профиль</span>
+                <span class="profile-avatar">
+                    <img v-if="avatarUrl" :src="avatarUrl" alt="" class="profile-avatar-img" />
+                    <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                        <circle cx="12" cy="7" r="4"/>
+                    </svg>
+                </span>
+                <span v-if="!isCollapsed" class="nav-label">{{ session.userName || t('nav.profile') }}</span>
             </router-link>
 
-            <button v-if="!isMobile" class="toggle-btn" @click="toggleSidebar" :title="isCollapsed ? 'Развернуть' : 'Свернуть'">
+            <button v-if="!isMobile" class="toggle-btn" @click="toggleSidebar" :title="isCollapsed ? t('nav.expand') : t('nav.collapse')">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline v-if="isCollapsed" points="9,18 15,12 9,6"/>
@@ -228,12 +231,19 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
 import { API_BASE } from '../api.js'
 
+const { t, locale } = useI18n()
 const session = useSessionStore()
 const route   = useRoute()
 const API     = API_BASE
+
+const avatarUrl = computed(() => {
+    if (!session.avatarPath || !session.userId) return ''
+    return `${API}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+})
 
 // ── Состояние сайдбара ────────────────────────────────────────────────────────
 const collapsed  = ref(localStorage.getItem('sidebarCollapsed') === 'true')
@@ -451,7 +461,8 @@ async function markRead(notif) {
 }
 
 function formatDate(ts) {
-    return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+    const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+    return new Date(ts * 1000).toLocaleDateString(tag, { day: 'numeric', month: 'short' })
 }
 
 function onDocClick(e) {
@@ -479,13 +490,13 @@ onMounted(() => {
 })
 
 const navItems = [
-    { to: '/main',      name: 'main',      title: 'Главная'    },
-    { to: '/mail',      name: 'mail',      title: 'Почта'      },
-    { to: '/messenger', name: 'messenger', title: 'Мессенджер' },
-    { to: '/telemost',  name: 'telemost',  title: 'Телемост'   },
-    { to: '/files',     name: 'files',     title: 'Файлы'      },
-    { to: '/boards',    name: 'boards',    title: 'Доски задач' },
-    { to: '/calendar',  name: 'calendar',  title: 'Календарь'  },
+    { to: '/main',      name: 'main',      titleKey: 'nav.main'      },
+    { to: '/mail',      name: 'mail',      titleKey: 'nav.mail'      },
+    { to: '/messenger', name: 'messenger', titleKey: 'nav.messenger' },
+    { to: '/telemost',  name: 'telemost',  titleKey: 'nav.telemost'  },
+    { to: '/files',     name: 'files',     titleKey: 'nav.files'     },
+    { to: '/boards',    name: 'boards',    titleKey: 'nav.boards'    },
+    { to: '/calendar',  name: 'calendar',  titleKey: 'nav.calendar'  },
 ]
 </script>
 
@@ -793,6 +804,34 @@ const navItems = [
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.profile-link .profile-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-left: -4px;
+}
+
+.profile-link .profile-avatar svg {
+    width: 18px;
+    height: 18px;
+}
+
+.profile-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.sidebar.collapsed .profile-link .profile-avatar {
+    margin-left: 0;
 }
 
 .toggle-btn {

@@ -5,11 +5,17 @@
     <div class="main-content">
       <!-- Шапка -->
       <div class="header">
-        <span class="header-title">Главная</span>
+        <span class="header-title">{{ t('main.title') }}</span>
         <div class="header-right">
           <span class="header-user">{{ session.userName }}</span>
-          <router-link to="/profile" class="profile-btn" title="Профиль">
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <router-link to="/profile" class="profile-btn" :title="t('nav.profile')">
+            <img
+              v-if="session.avatarPath"
+              :src="avatarUrl"
+              class="profile-btn-img"
+              alt=""
+            />
+            <svg v-else xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="8" r="4"/>
               <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
             </svg>
@@ -34,8 +40,7 @@
 
           <h1 class="pulse-title">Pulse</h1>
           <p class="pulse-subtitle">
-            Добро пожаловать в корпоративный портал ООО «ТехноСфера».<br>
-            Общайтесь, работайте с файлами и оставайтесь на связи с командой.
+            {{ t('main.welcomeDescription') }}
           </p>
 
           <!-- Быстрый доступ -->
@@ -47,7 +52,7 @@
                   <polyline points="22,6 12,13 2,6"/>
                 </svg>
               </span>
-              Почта
+              {{ t('nav.mail') }}
             </router-link>
             <router-link to="/messenger" class="quick-card">
               <span class="qc-icon">
@@ -55,7 +60,7 @@
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                 </svg>
               </span>
-              Мессенджер
+              {{ t('nav.messenger') }}
             </router-link>
             <router-link to="/telemost" class="quick-card">
               <span class="qc-icon">
@@ -64,7 +69,7 @@
                   <rect x="1" y="5" width="15" height="14" rx="2"/>
                 </svg>
               </span>
-              Телемост
+              {{ t('nav.telemost') }}
             </router-link>
             <router-link to="/files" class="quick-card">
               <span class="qc-icon">
@@ -72,7 +77,7 @@
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
               </span>
-              Файлы
+              {{ t('nav.files') }}
             </router-link>
             <router-link to="/boards" class="quick-card">
               <span class="qc-icon">
@@ -83,7 +88,7 @@
                   <rect x="3" y="16" width="7" height="5" rx="1"/>
                 </svg>
               </span>
-              Доски задач
+              {{ t('nav.boards') }}
             </router-link>
             <router-link to="/calendar" class="quick-card">
               <span class="qc-icon">
@@ -94,7 +99,7 @@
                   <line x1="3" y1="10" x2="21" y2="10"/>
                 </svg>
               </span>
-              Календарь
+              {{ t('nav.calendar') }}
             </router-link>
             <router-link to="/profile" class="quick-card">
               <span class="qc-icon">
@@ -103,7 +108,7 @@
                   <circle cx="12" cy="7" r="4"/>
                 </svg>
               </span>
-              Профиль
+              {{ t('nav.profile') }}
             </router-link>
           </div>
         </div>
@@ -113,10 +118,19 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
+import { API_BASE } from '../api.js'
 
+const { t } = useI18n()
 const session = useSessionStore()
+
+const avatarUrl = computed(() => {
+  if (!session.avatarPath || !session.userId) return ''
+  return `${API_BASE}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+})
 </script>
 
 <style scoped>
@@ -180,6 +194,13 @@ const session = useSessionStore()
 }
 
 .profile-btn:hover { background: var(--border); }
+
+.profile-btn-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
 
 /* ── Центральная область ── */
 .center-area {

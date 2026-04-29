@@ -6,7 +6,7 @@
       <!-- Левая панель: список сотрудников -->
       <div class="tm-panel" :class="{ 'mobile-hidden': isMobile && !showPanel }">
         <div class="tm-panel-header">
-          <h2>Телемост</h2>
+          <h2>{{ t('telemost.title') }}</h2>
         </div>
 
         <div class="tm-search">
@@ -14,13 +14,13 @@
                stroke-width="2" stroke-linecap="round">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input v-model="searchQuery" type="text" placeholder="Поиск сотрудника..." />
+          <input v-model="searchQuery" type="text" :placeholder="t('telemost.searchEmployee')" />
         </div>
 
         <div class="tm-section">
-          <div class="tm-section-title">Сотрудники</div>
+          <div class="tm-section-title">{{ t('telemost.employees') }}</div>
 
-          <div v-if="loadingEmployees" class="tm-empty-small">Загрузка...</div>
+          <div v-if="loadingEmployees" class="tm-empty-small">{{ t('common.loading') }}</div>
 
           <div
             v-for="emp in filteredEmployees"
@@ -34,11 +34,11 @@
             </div>
             <div class="tm-item-info">
               <div class="tm-item-name">{{ emp.full_name }}</div>
-              <div class="tm-item-sub">{{ emp.position || 'Сотрудник' }}</div>
+              <div class="tm-item-sub">{{ emp.position || t('telemost.defaultPosition') }}</div>
             </div>
             <button
               class="tm-call-icon"
-              :title="'Позвонить ' + emp.full_name"
+              :title="t('telemost.callTooltip', { name: emp.full_name })"
               @click.stop="initiateCall(emp)"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -50,19 +50,19 @@
           </div>
 
           <div v-if="!loadingEmployees && filteredEmployees.length === 0" class="tm-empty-small">
-            {{ searchQuery ? 'Ничего не найдено' : 'Нет сотрудников' }}
+            {{ searchQuery ? t('telemost.nothingFound') : t('telemost.noEmployees') }}
           </div>
         </div>
 
         <!-- Подключение по коду комнаты -->
         <div class="tm-join-panel">
-          <div class="tm-section-title">Войти по коду комнаты</div>
+          <div class="tm-section-title">{{ t('telemost.joinByCode') }}</div>
           <div class="tm-join-row">
             <input
               v-model="joinRoomId"
               type="text"
               class="tm-join-input"
-              placeholder="Код комнаты..."
+              :placeholder="t('telemost.roomCode')"
               @keydown.enter="joinByRoomIdFromPanel"
             />
             <button
@@ -89,7 +89,7 @@
             </svg>
           </button>
           <span class="tm-main-title">
-            {{ callState === 'idle' ? 'Монитор подключения' : (callee?.full_name || 'Звонок') }}
+            {{ callState === 'idle' ? t('telemost.connectionMonitor') : (callee?.full_name || t('telemost.defaultCallTitle')) }}
           </span>
           <div class="tm-conn-badge" :class="callState">
             <span class="tm-conn-dot"></span>
@@ -107,19 +107,19 @@
                 <rect x="1" y="5" width="15" height="14" rx="2"/>
               </svg>
             </div>
-            <p class="tm-no-call-title">Нет активных подключений</p>
-            <p class="tm-no-call-hint">Выберите сотрудника слева для начала видеозвонка</p>
+            <p class="tm-no-call-title">{{ t('telemost.noCalls') }}</p>
+            <p class="tm-no-call-hint">{{ t('telemost.chooseEmployee') }}</p>
 
             <!-- Поле для входа по ссылке -->
             <div class="tm-join-box">
               <input
                 v-model="joinRoomId"
                 type="text"
-                placeholder="Введите ID комнаты..."
+                :placeholder="t('telemost.roomIdPlaceholder')"
                 @keydown.enter="joinByRoomId"
               />
               <button class="tm-btn-accent" :disabled="!joinRoomId.trim()" @click="joinByRoomId">
-                Войти
+                {{ t('telemost.join') }}
               </button>
             </div>
           </div>
@@ -141,7 +141,7 @@
               <div class="tm-avatar-big" :style="{ background: avatarColor(callee?.id) }">
                 {{ initials(callee?.full_name) }}
               </div>
-              <span>{{ callState === 'calling' ? 'Вызов...' : callee?.full_name }}</span>
+              <span>{{ callState === 'calling' ? t('telemost.calling') : callee?.full_name }}</span>
             </div>
 
             <!-- Локальное видео (pip) -->
@@ -162,26 +162,26 @@
             </div>
 
             <!-- Label удалённого -->
-            <div class="tm-video-label remote-label">{{ callee?.full_name || 'Собеседник' }}</div>
-            <div class="tm-video-label local-label">Вы</div>
+            <div class="tm-video-label remote-label">{{ callee?.full_name || t('telemost.peer') }}</div>
+            <div class="tm-video-label local-label">{{ t('telemost.you') }}</div>
           </div>
 
           <!-- Статистика WebRTC -->
           <div class="tm-stats">
             <div class="tm-stat">
-              <div class="tm-stat-label">Задержка</div>
-              <div class="tm-stat-value">{{ stats.rtt !== null ? stats.rtt + ' мс' : '—' }}</div>
+              <div class="tm-stat-label">{{ t('telemost.latency') }}</div>
+              <div class="tm-stat-value">{{ stats.rtt !== null ? stats.rtt + ' ' + t('telemost.msUnit') : '—' }}</div>
             </div>
             <div class="tm-stat">
-              <div class="tm-stat-label">Кодек (видео)</div>
+              <div class="tm-stat-label">{{ t('telemost.codec') }}</div>
               <div class="tm-stat-value">{{ stats.videoCodec || '—' }}</div>
             </div>
             <div class="tm-stat">
-              <div class="tm-stat-label">Разрешение</div>
+              <div class="tm-stat-label">{{ t('telemost.resolution') }}</div>
               <div class="tm-stat-value">{{ stats.resolution || '—' }}</div>
             </div>
             <div class="tm-stat">
-              <div class="tm-stat-label">Комната</div>
+              <div class="tm-stat-label">{{ t('telemost.room') }}</div>
               <div class="tm-stat-value room-id" :title="roomId">{{ roomId || '—' }}</div>
             </div>
           </div>
@@ -192,7 +192,7 @@
             <button
               class="tm-ctrl-btn"
               :class="{ muted: micMuted }"
-              :title="micMuted ? 'Включить микрофон' : 'Выключить микрофон'"
+              :title="micMuted ? t('telemost.muteOn') : t('telemost.muteOff')"
               @click="toggleMic"
             >
               <svg v-if="!micMuted" width="20" height="20" viewBox="0 0 24 24" fill="none"
@@ -217,7 +217,7 @@
             <button
               class="tm-ctrl-btn"
               :class="{ muted: camOff }"
-              :title="camOff ? 'Включить камеру' : 'Выключить камеру'"
+              :title="camOff ? t('telemost.camOn') : t('telemost.camOff')"
               @click="toggleCam"
             >
               <svg v-if="!camOff" width="20" height="20" viewBox="0 0 24 24" fill="none"
@@ -234,7 +234,7 @@
             </button>
 
             <!-- Завершить -->
-            <button class="tm-ctrl-btn danger" title="Завершить звонок" @click="hangUp">
+            <button class="tm-ctrl-btn danger" :title="t('telemost.hangup')" @click="hangUp">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
                    stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45
@@ -250,7 +250,7 @@
             <button
               v-if="roomId"
               class="tm-ctrl-btn share"
-              title="Скопировать ID комнаты"
+              :title="t('telemost.copyRoomId')"
               @click="copyRoomId"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -262,7 +262,7 @@
           </div>
 
           <!-- Уведомление о копировании -->
-          <div v-if="copied" class="tm-copied-toast">ID комнаты скопирован</div>
+          <div v-if="copied" class="tm-copied-toast">{{ t('telemost.roomIdCopied') }}</div>
         </div>
       </div>
     </div>
@@ -272,10 +272,12 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
 import { getApiBase } from '../api.js'
 import AppSidebar from '../components/AppSidebar.vue'
 
+const { t } = useI18n()
 const route        = useRoute()
 const session      = useSessionStore()
 const myUserId     = computed(() => session.userId)
@@ -322,9 +324,9 @@ const camOff         = ref(false)
 const hasRemoteStream = ref(false)
 
 const connLabel = computed(() => ({
-  idle:      'Не подключено',
-  calling:   'Соединение...',
-  connected: 'Подключено',
+  idle:      t('telemost.stateIdle'),
+  calling:   t('telemost.stateCalling'),
+  connected: t('telemost.stateConnected'),
 }[callState.value]))
 
 // ── WebRTC refs ───────────────────────────────────────────────────────────────
