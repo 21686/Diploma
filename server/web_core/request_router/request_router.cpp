@@ -1,7 +1,16 @@
 #include "request_router.hpp"
 
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "config_loader.hpp"
 
@@ -10,6 +19,177 @@ namespace webCore {
 namespace policy {
 inline constexpr auto MinPasswordLength = 4;
 }  // namespace policy
+
+namespace {
+
+int hexDigit(char c) {
+  if (c >= '0' && c <= '9') {
+    return c - '0';
+  }
+  if (c >= 'a' && c <= 'f') {
+    return 10 + (c - 'a');
+  }
+  if (c >= 'A' && c <= 'F') {
+    return 10 + (c - 'A');
+  }
+  return -1;
+}
+
+std::string percentDecode(const std::string& raw) {
+  std::string out;
+  out.reserve(raw.size());
+  for (std::size_t i = 0; i < raw.size(); ++i) {
+    if (raw[i] == '%' && i + 2 < raw.size()) {
+      const auto h = hexDigit(raw[i + 1]);
+      const auto l = hexDigit(raw[i + 2]);
+      if (h >= 0 && l >= 0) {
+        out.push_back(static_cast<char>((h << 4) | l));
+        i += 2;
+        continue;
+      }
+    }
+    out.push_back(raw[i]);
+  }
+  return out;
+}
+
+std::string stripDirComponents(std::string name) {
+  const auto lastSlash = name.find_last_of("/\\");
+  if (lastSlash != std::string::npos) {
+    name = name.substr(lastSlash + 1);
+  }
+  return name;
+}
+
+// Returns true when the filename came from a multipart header that did not
+// carry any meaningful original name. Used as a hint to fall back to the
+// `original_name` form field provided by the client.
+bool isGenericUploadName(const std::string& name) {
+  if (name.empty()) {
+    return true;
+  }
+  return name == "upload" || name == "untitled" || name == "blob" ||
+         name == "attachment";
+}
+
+// Maps a Content-Type to a reasonable file extension when no filename
+// is available. Returns empty string if mapping is unknown — caller must
+// still produce a best-effort fallback.
+std::string extensionFromContentType(const std::string& contentType) {
+  // Strip parameters: "image/png; charset=..." -> "image/png"
+  auto mime = contentType;
+  if (const auto semi = mime.find(';'); semi != std::string::npos) {
+    mime = mime.substr(0, semi);
+  }
+  // Trim whitespace
+  while (!mime.empty() && (mime.back() == ' ' || mime.back() == '\t')) {
+    mime.pop_back();
+  }
+  std::size_t start = 0;
+  while (start < mime.size() && (mime[start] == ' ' || mime[start] == '\t')) {
+    ++start;
+  }
+  mime = mime.substr(start);
+
+  // Lowercase for comparison
+  std::string lower;
+  lower.reserve(mime.size());
+  for (const auto c : mime) {
+    lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+
+  static const std::pair<const char*, const char*> kMap[] = {
+      {"image/png", ".png"},        {"image/jpeg", ".jpg"},
+      {"image/jpg", ".jpg"},        {"image/gif", ".gif"},
+      {"image/webp", ".webp"},      {"image/svg+xml", ".svg"},
+      {"image/bmp", ".bmp"},        {"image/heic", ".heic"},
+      {"application/pdf", ".pdf"},  {"text/plain", ".txt"},
+      {"text/html", ".html"},       {"text/csv", ".csv"},
+      {"application/zip", ".zip"},  {"application/json", ".json"},
+      {"application/msword", ".doc"},
+      {"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+       ".docx"},
+      {"application/vnd.ms-excel", ".xls"},
+      {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+       ".xlsx"},
+      {"application/vnd.ms-powerpoint", ".ppt"},
+      {"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+       ".pptx"},
+      {"audio/mpeg", ".mp3"},       {"audio/ogg", ".ogg"},
+      {"audio/wav", ".wav"},        {"video/mp4", ".mp4"},
+      {"video/webm", ".webm"},
+  };
+  for (const auto& [m, ext] : kMap) {
+    if (lower == m) {
+      return ext;
+    }
+  }
+  return "";
+}
+
+// Reads the Content-Type header from a multipart part. Returns empty string
+// if not present.
+std::string partContentType(const crow::multipart::part& part) {
+  const auto it = part.headers.find("Content-Type");
+  if (it == part.headers.end()) {
+    return "";
+  }
+  return it->second.value;
+}
+
+// Extracts the original filename (with extension) from a multipart part's
+// Content-Disposition. Prefers RFC 5987 `filename*` when present and
+// percent-decodes it. Falls back to "upload" only if nothing is provided.
+std::string extractMultipartFilename(const crow::multipart::part& part) {
+  const auto cdIt = part.headers.find("Content-Disposition");
+  if (cdIt == part.headers.end()) {
+    return "upload";
+  }
+  const auto& params = cdIt->second.params;
+
+  const auto starIt = params.find("filename*");
+  if (starIt != params.end() && !starIt->second.empty()) {
+    auto raw = starIt->second;
+    const auto marker = raw.find("''");
+    if (marker != std::string::npos) {
+      raw = raw.substr(marker + 2);
+    }
+    auto decoded = percentDecode(raw);
+    decoded = stripDirComponents(std::move(decoded));
+    if (!decoded.empty()) {
+      return decoded;
+    }
+  }
+
+  const auto nameIt = params.find("filename");
+  if (nameIt != params.end() && !nameIt->second.empty()) {
+    auto fileName = stripDirComponents(nameIt->second);
+    if (!fileName.empty()) {
+      return fileName;
+    }
+  }
+  return "upload";
+}
+
+// Resolves the original filename, preferring the multipart Content-Disposition
+// header but falling back to the `original_name` form field when the header
+// gave only a generic placeholder. Some mobile WebViews (Capacitor, Tauri WKWebView)
+// strip the real filename and substitute "untitled" or "blob" — this fallback
+// recovers the real name.
+std::string resolveOriginalFilename(const crow::multipart::part& filePart,
+                                    const crow::multipart::part& originalNamePart) {
+  auto headerName = extractMultipartFilename(filePart);
+  if (!isGenericUploadName(headerName)) {
+    return headerName;
+  }
+  auto formName = stripDirComponents(originalNamePart.body);
+  if (!formName.empty() && !isGenericUploadName(formName)) {
+    return formName;
+  }
+  return headerName;
+}
+
+}  // namespace
 
 // ── Factory
 // ─────────────────────────────────────────────────────────────────────
@@ -65,7 +245,7 @@ RequestRouter::RequestRouter(const Config& config) {
                   grpcAddrErr->What());
   } else {
     auto [messengerSvc, messengerErr] =
-        messenger::MessengerService::Create(grpcAddress);
+        messenger::MessengerService::Create(grpcAddress, config.dbConfigPath);
     if (messengerErr) {
       logger->Error("Failed to create MessengerService: " +
                     messengerErr->What());
@@ -206,6 +386,30 @@ void RequestRouter::writeJson(crow::response& res, int code,
   res.body = body.dump();
 }
 
+// ── Auth helpers
+// ────────────────────────────────────────────────────────────────
+
+std::tuple<int32_t, error> RequestRouter::requireAuth(
+    const crow::request& req) {
+  if (!this->authService) {
+    return {0, errors::New("Auth service unavailable")};
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.empty() || authHeader.size() < 8 ||
+      authHeader.substr(0, 7) != "Bearer ") {
+    return {0, errors::New("Missing or invalid Authorization header")};
+  }
+
+  const auto token = authHeader.substr(7);
+  auto [employeeId, fullName, tokenErr] = this->authService->ValidateToken(token);
+  if (tokenErr) {
+    return {0, errors::Wrap(tokenErr, "Authentication failed")};
+  }
+
+  return {employeeId, nullptr};
+}
+
 // ── Auth
 // ────────────────────────────────────────────────────────────────────────
 
@@ -271,17 +475,9 @@ error RequestRouter::HandleProfileRequest(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
-    return nullptr;
-  }
-
-  int32_t userId = 0;
-  try {
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id parameter");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
@@ -313,6 +509,12 @@ error RequestRouter::HandleProfileChangePassword(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json body;
   try {
     body = nlohmann::json::parse(req.body);
@@ -321,13 +523,11 @@ error RequestRouter::HandleProfileChangePassword(const crow::request& req,
     return nullptr;
   }
 
-  if (!body.contains("user_id") || !body.contains("current_password") ||
-      !body.contains("new_password")) {
+  if (!body.contains("current_password") || !body.contains("new_password")) {
     this->writeError(res, 400, "Missing required fields");
     return nullptr;
   }
 
-  const auto userId = body["user_id"].get<int32_t>();
   const auto currentPassword = body["current_password"].get<std::string>();
   const auto newPassword = body["new_password"].get<std::string>();
 
@@ -366,6 +566,12 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
+  auto [authedUserId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -381,6 +587,9 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
     return nullptr;
   }
 
+  // Sender всегда из сессии — нельзя отправлять сообщения от имени другого
+  jsonBody["sender_id"] = authedUserId;
+
   auto [messageId, sentAt, sendErr] =
       this->messengerService->SendMessage(jsonBody);
   if (sendErr) {
@@ -393,6 +602,65 @@ error RequestRouter::HandleMessengerSend(const crow::request& req,
   nlohmann::json response = nlohmann::json::object();
   response["message_id"] = messageId;
   response["sent_at"] = sentAt;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+// ── Messenger: Edit (в течение 30 минут с момента отправки)
+// ────────────────────────────────────────────
+
+error RequestRouter::HandleMessengerEdit(const crow::request& req,
+                                         crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "MessengerEditHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->messengerService) {
+    this->writeError(res, 503, "Messenger service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json jsonBody;
+  auto err = this->parseJsonBody(req.body, jsonBody);
+  if (err) {
+    this->writeError(res, 400, err->What());
+    return nullptr;
+  }
+
+  if (!jsonBody.contains("message_id") || !jsonBody.contains("text_content")) {
+    this->writeError(res, 400,
+                     "Missing required fields: message_id, text_content");
+    return nullptr;
+  }
+  if (!jsonBody["message_id"].is_number_integer() ||
+      !jsonBody["text_content"].is_string()) {
+    this->writeError(res, 400, "Invalid field types");
+    return nullptr;
+  }
+
+  const auto messageId = jsonBody["message_id"].get<int64_t>();
+  const auto newText = jsonBody["text_content"].get<std::string>();
+
+  auto [editedAt, editErr] =
+      this->messengerService->EditMessage(messageId, userId, newText);
+  if (editErr) {
+    logger->Warning("EditMessage failed: " + editErr->What());
+    this->writeError(res, 403, editErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json response = nlohmann::json::object();
+  response["message_id"] = messageId;
+  response["edited_at"] = editedAt;
+  response["text_content"] = newText;
   this->writeJson(res, 200, response);
   return nullptr;
 }
@@ -462,13 +730,12 @@ error RequestRouter::HandleMessengerListChats(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  const auto userId = static_cast<int32_t>(std::stoi(userIdStr));
   auto [chats, err] = this->profileService->ListUserChats(userId);
   if (err) {
     logger->Error("ListUserChats failed: " + err->What());
@@ -498,6 +765,12 @@ error RequestRouter::HandleMessengerCreateChat(const crow::request& req,
     return nullptr;
   }
 
+  auto [creatorId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -510,13 +783,8 @@ error RequestRouter::HandleMessengerCreateChat(const crow::request& req,
     this->writeError(res, 400, "Missing required field: name");
     return nullptr;
   }
-  if (!jsonBody.contains("creator_id") || !jsonBody["creator_id"].is_number_integer()) {
-    this->writeError(res, 400, "Missing required field: creator_id");
-    return nullptr;
-  }
 
-  const auto name      = jsonBody["name"].get<std::string>();
-  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
+  const auto name = jsonBody["name"].get<std::string>();
 
   std::vector<int32_t> memberIds;
   if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
@@ -557,6 +825,12 @@ error RequestRouter::HandleMailSend(const crow::request& req,
     return nullptr;
   }
 
+  auto [authedUserId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -564,6 +838,10 @@ error RequestRouter::HandleMailSend(const crow::request& req,
     this->writeError(res, 400, err->What());
     return nullptr;
   }
+
+  // Sender всегда берётся из аутентифицированной сессии — нельзя отправлять
+  // письмо от имени другого пользователя.
+  jsonBody["sender_id"] = authedUserId;
 
   // Нормализуем вложения: клиент может прислать как массив ["f1","f2"],
   // так и одиночную строку. Всегда сохраняем JSON-массив в attached_file.
@@ -613,23 +891,15 @@ error RequestRouter::HandleMailList(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   const auto folderIdStr = req.url_params.get("folder_id");
   const auto limitStr = req.url_params.get("limit");
   const auto offsetStr = req.url_params.get("offset");
-
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
-    return nullptr;
-  }
-
-  int32_t userId = 0;
-  try {
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id parameter");
-    return nullptr;
-  }
 
   const auto folderId =
       folderIdStr ? static_cast<int64_t>(std::stoll(folderIdStr)) : int64_t{0};
@@ -800,17 +1070,9 @@ error RequestRouter::HandleMailGetFolders(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
-    return nullptr;
-  }
-
-  int32_t userId = 0;
-  try {
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id parameter");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
@@ -843,6 +1105,12 @@ error RequestRouter::HandleMailCreateFolder(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -850,12 +1118,11 @@ error RequestRouter::HandleMailCreateFolder(const crow::request& req,
     return nullptr;
   }
 
-  if (!jsonBody.contains("user_id") || !jsonBody.contains("name")) {
-    this->writeError(res, 400, "Missing fields: user_id and name required");
+  if (!jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing field: name");
     return nullptr;
   }
 
-  const auto userId = jsonBody["user_id"].get<int32_t>();
   const auto name = jsonBody["name"].get<std::string>();
 
   auto [folderId, createErr] = this->mailService->CreateFolder(userId, name);
@@ -976,17 +1243,9 @@ error RequestRouter::HandleFileFolders(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
-    return nullptr;
-  }
-
-  int32_t userId = 0;
-  try {
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id parameter");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
@@ -1019,22 +1278,23 @@ error RequestRouter::HandleFileContents(const crow::request& req,
     return nullptr;
   }
 
-  const auto folderIdStr = req.url_params.get("folder_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!folderIdStr || !userIdStr) {
-    this->writeError(
-        res, 400, "Missing query parameters: folder_id and user_id required");
+  const auto folderIdStr = req.url_params.get("folder_id");
+  if (!folderIdStr) {
+    this->writeError(res, 400, "Missing query parameter: folder_id");
     return nullptr;
   }
 
   int64_t folderId = 0;
-  int32_t userId = 0;
   try {
     folderId = static_cast<int64_t>(std::stoll(folderIdStr));
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
   } catch (...) {
-    this->writeError(res, 400, "Invalid query parameter");
+    this->writeError(res, 400, "Invalid folder_id parameter");
     return nullptr;
   }
 
@@ -1071,42 +1331,46 @@ error RequestRouter::HandleFileUpload(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   // Parse multipart form data
   crow::multipart::message mp(req);
 
   const auto folderIdPart = mp.get_part_by_name("folder_id");
-  const auto userIdPart = mp.get_part_by_name("user_id");
   const auto filePart = mp.get_part_by_name("file");
 
-  if (folderIdPart.body.empty() || userIdPart.body.empty()) {
+  if (folderIdPart.body.empty()) {
     this->writeError(res, 400,
-                     "Multipart fields required: file, folder_id, user_id");
+                     "Multipart fields required: file, folder_id");
     return nullptr;
   }
 
   int64_t folderId = 0;
-  int32_t userId = 0;
   try {
     folderId = static_cast<int64_t>(std::stoll(folderIdPart.body));
-    userId = static_cast<int32_t>(std::stoi(userIdPart.body));
   } catch (...) {
-    this->writeError(res, 400, "Invalid folder_id or user_id");
+    this->writeError(res, 400, "Invalid folder_id");
     return nullptr;
   }
 
-  // Extract original filename from Content-Disposition header
-  std::string fileName = "upload";
-  const auto cdHeaderIt = filePart.headers.find("Content-Disposition");
-  if (cdHeaderIt != filePart.headers.end()) {
-    const auto& cd = cdHeaderIt->second.value;
-    const auto fnPos = cd.find("filename=\"");
-    if (fnPos != std::string::npos) {
-      const auto start = fnPos + 10;
-      const auto end = cd.find('"', start);
-      if (end != std::string::npos) {
-        fileName = cd.substr(start, end - start);
-      }
-    }
+  // Extract original filename: prefer Content-Disposition, fall back to the
+  // `original_name` FormData field (mobile WebViews sometimes strip the real
+  // filename and pass "untitled"/"blob" in the multipart header).
+  const auto originalNamePart = mp.get_part_by_name("original_name");
+  auto fileName = resolveOriginalFilename(filePart, originalNamePart);
+
+  // Если имя так и осталось дженериком ("upload"/"untitled"/"blob") — собираем
+  // осмысленное имя из таймстампа и расширения по Content-Type.
+  if (isGenericUploadName(fileName)) {
+    const auto ts = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch())
+                        .count();
+    const auto ext = extensionFromContentType(partContentType(filePart));
+    fileName = "file_" + std::to_string(ts) + ext;
   }
 
   // Compute unique relative path: {folderId}/{fileName}
@@ -1173,22 +1437,23 @@ error RequestRouter::HandleFileDownload(const crow::request& req,
     return nullptr;
   }
 
-  const auto fileIdStr = req.url_params.get("file_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!fileIdStr || !userIdStr) {
-    this->writeError(res, 400,
-                     "Missing query parameters: file_id and user_id required");
+  const auto fileIdStr = req.url_params.get("file_id");
+  if (!fileIdStr) {
+    this->writeError(res, 400, "Missing query parameter: file_id");
     return nullptr;
   }
 
   int64_t fileId = 0;
-  int32_t userId = 0;
   try {
     fileId = static_cast<int64_t>(std::stoll(fileIdStr));
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
   } catch (...) {
-    this->writeError(res, 400, "Invalid parameter");
+    this->writeError(res, 400, "Invalid file_id parameter");
     return nullptr;
   }
 
@@ -1277,6 +1542,100 @@ error RequestRouter::HandleRawFileDownload(const crow::request& req,
   return nullptr;
 }
 
+// ── Attachments: Upload (chat/mail)
+// ────────────────────────────────────────────
+
+error RequestRouter::HandleAttachmentUpload(const crow::request& req,
+                                            crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AttachmentUploadHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (this->storageRoot_.empty()) {
+    this->writeError(res, 503, "Storage root not configured");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  // Парсим multipart
+  crow::multipart::message mp(req);
+  const auto filePart = mp.get_part_by_name("file");
+
+  // Имя исходного файла берём из Content-Disposition парт-хедера, а если он
+  // содержит generic-placeholder (untitled/blob/upload) — из FormData-поля
+  // `original_name`. Это нужно для мобильных WebView, которые иногда теряют
+  // настоящее имя файла.
+  const auto originalNamePart = mp.get_part_by_name("original_name");
+  auto fileName = resolveOriginalFilename(filePart, originalNamePart);
+
+  // Если ни хедер, ни форма не дали человекочитаемого имени — собираем
+  // имя «attachment_<epoch>.<ext>», где расширение определяется по
+  // Content-Type загружаемой части.
+  if (isGenericUploadName(fileName)) {
+    const auto ts = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch())
+                        .count();
+    const auto ext = extensionFromContentType(partContentType(filePart));
+    fileName = "attachment_" + std::to_string(ts) + ext;
+  }
+
+  fileName = std::filesystem::path(fileName).filename().string();
+  if (fileName.empty() || fileName == "." || fileName == "..") {
+    const auto ts = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch())
+                        .count();
+    const auto ext = extensionFromContentType(partContentType(filePart));
+    fileName = "attachment_" + std::to_string(ts) + ext;
+  }
+
+  // Относительный путь: attachments/{userId}/{epochMs}/{fileName}
+  // Оригинальное имя сохраняется, уникальность обеспечивается подкаталогом
+  // с таймстампом (epoch-мс).
+  const auto epochMs =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count();
+  const std::string relDir =
+      "attachments/" + std::to_string(userId) + "/" + std::to_string(epochMs);
+  const std::string relPath = relDir + "/" + fileName;
+
+  const auto fullFsPath = std::filesystem::path(this->storageRoot_) / relPath;
+  std::error_code ec;
+  std::filesystem::create_directories(fullFsPath.parent_path(), ec);
+  if (ec) {
+    logger->Error("Cannot create attachment dir: " + ec.message());
+    this->writeError(res, 500, "Failed to prepare storage");
+    return nullptr;
+  }
+
+  std::ofstream outFile(fullFsPath, std::ios::binary);
+  if (!outFile.is_open()) {
+    logger->Error("Cannot write attachment: " + fullFsPath.string());
+    this->writeError(res, 500, "Failed to write attachment");
+    return nullptr;
+  }
+  outFile.write(filePart.body.data(),
+                static_cast<std::streamsize>(filePart.body.size()));
+  outFile.close();
+
+  logger->Info("Attachment uploaded: " + relPath +
+               " by user_id=" + std::to_string(userId));
+
+  nlohmann::json response = nlohmann::json::object();
+  response["path"] = relPath;
+  response["name"] = fileName;
+  response["size"] = static_cast<int64_t>(filePart.body.size());
+  this->writeJson(res, 201, response);
+  return nullptr;
+}
+
 // ── File Manager: Delete (user)
 // ──────────────────────────────────────────────
 
@@ -1293,22 +1652,23 @@ error RequestRouter::HandleFileDelete(const crow::request& req,
     return nullptr;
   }
 
-  const auto fileIdStr = req.url_params.get("file_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!fileIdStr || !userIdStr) {
-    this->writeError(res, 400,
-                     "Missing query parameters: file_id and user_id required");
+  const auto fileIdStr = req.url_params.get("file_id");
+  if (!fileIdStr) {
+    this->writeError(res, 400, "Missing query parameter: file_id");
     return nullptr;
   }
 
   int64_t fileId = 0;
-  int32_t userId = 0;
   try {
     fileId = static_cast<int64_t>(std::stoll(fileIdStr));
-    userId = static_cast<int32_t>(std::stoi(userIdStr));
   } catch (...) {
-    this->writeError(res, 400, "Invalid parameter");
+    this->writeError(res, 400, "Invalid file_id parameter");
     return nullptr;
   }
 
@@ -2328,37 +2688,25 @@ error RequestRouter::HandleProfileUploadAvatar(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   // Parse multipart form data
   crow::multipart::message mp(req);
-  const auto userIdPart  = mp.get_part_by_name("user_id");
-  const auto filePart    = mp.get_part_by_name("avatar");
+  const auto filePart = mp.get_part_by_name("avatar");
 
-  if (userIdPart.body.empty() || filePart.body.empty()) {
-    this->writeError(res, 400, "Multipart fields required: user_id, avatar");
+  if (filePart.body.empty()) {
+    this->writeError(res, 400, "Multipart field required: avatar");
     return nullptr;
   }
 
-  int32_t userId = 0;
-  try {
-    userId = static_cast<int32_t>(std::stoi(userIdPart.body));
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id");
-    return nullptr;
-  }
-
-  // Extract filename from Content-Disposition
-  std::string fileName = "avatar.jpg";
-  const auto cdHeaderIt = filePart.headers.find("Content-Disposition");
-  if (cdHeaderIt != filePart.headers.end()) {
-    const auto & cd = cdHeaderIt->second.value;
-    const auto fnPos = cd.find("filename=\"");
-    if (fnPos != std::string::npos) {
-      const auto start = fnPos + 10;
-      const auto end   = cd.find('"', start);
-      if (end != std::string::npos) {
-        fileName = cd.substr(start, end - start);
-      }
-    }
+  // Extract filename (with extension) via shared multipart helper.
+  auto fileName = extractMultipartFilename(filePart);
+  if (fileName.empty() || fileName == "upload") {
+    fileName = "avatar.jpg";
   }
 
   // Determine extension and build destination path
@@ -2541,6 +2889,178 @@ error RequestRouter::HandleAdminClearLogs(const crow::request& req,
   return nullptr;
 }
 
+// ── Admin: Server Action (start/stop/restart the pulse container)
+// ─────────────
+
+namespace {
+
+constexpr auto kDockerSocketPath = "/var/run/docker.sock";
+// Имя контейнера в docker-compose (см. packaging/docker-compose.yml).
+// Можно переопределить через env-переменную PULSE_CONTAINER_NAME.
+constexpr auto kDefaultPulseContainer = "pulse_server";
+constexpr auto kRestartExitDelayMs = 400;
+constexpr auto kDockerSocketRecvBuf = 2048;
+
+struct DockerApiResult {
+  bool ok = false;
+  int status = 0;
+  std::string message;
+};
+
+DockerApiResult callDockerApi(const std::string& container,
+                              const std::string& action) {
+  DockerApiResult result;
+  const auto fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) {
+    result.message = std::string("socket(): ") + std::strerror(errno);
+    return result;
+  }
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::strncpy(addr.sun_path, kDockerSocketPath, sizeof(addr.sun_path) - 1);
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+    result.message =
+        std::string("connect(") + kDockerSocketPath + "): " + std::strerror(errno);
+    ::close(fd);
+    return result;
+  }
+  const auto request =
+      "POST /v1.41/containers/" + container + "/" + action +
+      " HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  ssize_t sent = 0;
+  while (sent < static_cast<ssize_t>(request.size())) {
+    const auto n = ::send(fd, request.data() + sent, request.size() - sent, 0);
+    if (n <= 0) {
+      result.message = std::string("send(): ") + std::strerror(errno);
+      ::close(fd);
+      return result;
+    }
+    sent += n;
+  }
+  std::string response;
+  char buf[kDockerSocketRecvBuf];
+  while (true) {
+    const auto n = ::recv(fd, buf, sizeof(buf), 0);
+    if (n <= 0) {
+      break;
+    }
+    response.append(buf, static_cast<std::size_t>(n));
+  }
+  ::close(fd);
+  const auto spaceIdx = response.find(' ');
+  if (spaceIdx == std::string::npos) {
+    result.message = "Invalid Docker API response";
+    return result;
+  }
+  try {
+    result.status = std::stoi(response.substr(spaceIdx + 1, 3));
+  } catch (...) {
+    result.message = "Failed to parse status code";
+    return result;
+  }
+  result.ok = result.status >= 200 && result.status < 300;
+  if (!result.ok) {
+    const auto bodyIdx = response.find("\r\n\r\n");
+    if (bodyIdx != std::string::npos) {
+      result.message = response.substr(bodyIdx + 4);
+    } else {
+      result.message = "Docker API returned status " + std::to_string(result.status);
+    }
+  }
+  return result;
+}
+
+std::string pulseContainerName() {
+  const auto envVar = std::getenv("PULSE_CONTAINER_NAME");
+  if (envVar && *envVar) {
+    return envVar;
+  }
+  return kDefaultPulseContainer;
+}
+
+}  // namespace
+
+error RequestRouter::HandleAdminServerAction(const crow::request& req,
+                                             crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "AdminServerActionHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->fileManagerService) {
+    this->writeError(res, 503, "File manager service unavailable");
+    return nullptr;
+  }
+
+  const auto authHeader = req.get_header_value("Authorization");
+  if (authHeader.size() < 8) {
+    this->writeError(res, 401, "Missing Authorization header");
+    return nullptr;
+  }
+  const auto token = authHeader.substr(7);
+  auto [adminInfo, tokenErr] =
+      this->fileManagerService->ValidateAdminToken(token);
+  if (tokenErr) {
+    this->writeError(res, 401, tokenErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON");
+    return nullptr;
+  }
+  const auto action = body.value("action", std::string{});
+  if (action != "start" && action != "stop" && action != "restart") {
+    this->writeError(res, 400, "action must be start|stop|restart");
+    return nullptr;
+  }
+
+  const auto container = pulseContainerName();
+  logger->Info("Admin requested server action: " + action + " on " + container);
+
+  nlohmann::json response = nlohmann::json::object();
+  response["action"] = action;
+  response["container"] = container;
+
+  const auto apiResult = callDockerApi(container, action);
+  if (apiResult.ok) {
+    response["ok"] = true;
+    response["via"] = "docker-api";
+    response["status"] = apiResult.status;
+    this->writeJson(res, 200, response);
+    return nullptr;
+  }
+
+  logger->Error("Docker API " + action + " failed: " + apiResult.message);
+
+  // Fallback: if Docker socket is not mounted, handle 'restart' by exiting —
+  // compose restart policy (unless-stopped) will bring the container back up.
+  if (action == "restart") {
+    response["ok"] = true;
+    response["via"] = "self-exit";
+    response["note"] = "Docker API unreachable; relying on restart policy";
+    this->writeJson(res, 200, response);
+    std::thread([]() {
+      std::this_thread::sleep_for(
+          std::chrono::milliseconds(kRestartExitDelayMs));
+      std::_Exit(0);
+    }).detach();
+    return nullptr;
+  }
+
+  response["ok"] = false;
+  response["error"] = apiResult.message;
+  response["hint"] =
+      "Mount /var/run/docker.sock into the pulse-server container to enable "
+      "start/stop from the admin panel.";
+  this->writeJson(res, 503, response);
+  return nullptr;
+}
+
 // ── Board: Get Boards
 // ───────────────────────────────────────────────────────
 
@@ -2557,17 +3077,9 @@ error RequestRouter::HandleBoardGetBoards(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query parameter: user_id");
-    return nullptr;
-  }
-
-  int32_t userId = 0;
-  try {
-    userId = std::stoi(userIdStr);
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
@@ -2600,22 +3112,23 @@ error RequestRouter::HandleBoardGetBoard(const crow::request& req,
     return nullptr;
   }
 
-  const auto boardIdStr = req.url_params.get("board_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!boardIdStr || !userIdStr) {
-    this->writeError(res, 400,
-                     "Missing query parameters: board_id and user_id required");
+  const auto boardIdStr = req.url_params.get("board_id");
+  if (!boardIdStr) {
+    this->writeError(res, 400, "Missing query parameter: board_id");
     return nullptr;
   }
 
   int64_t boardId = 0;
-  int32_t userId = 0;
   try {
     boardId = std::stoll(boardIdStr);
-    userId = std::stoi(userIdStr);
   } catch (...) {
-    this->writeError(res, 400, "Invalid parameter");
+    this->writeError(res, 400, "Invalid board_id parameter");
     return nullptr;
   }
 
@@ -2646,6 +3159,12 @@ error RequestRouter::HandleBoardCreate(const crow::request& req,
     return nullptr;
   }
 
+  auto [creatorId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -2653,18 +3172,12 @@ error RequestRouter::HandleBoardCreate(const crow::request& req,
     return nullptr;
   }
 
-  if (!jsonBody.contains("name") || !jsonBody.contains("creator_id")) {
-    this->writeError(res, 400, "Missing required fields: name, creator_id");
+  if (!jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing required field: name");
     return nullptr;
   }
 
   const auto name = jsonBody["name"].get<std::string>();
-
-  if (!jsonBody["creator_id"].is_number_integer()) {
-    this->writeError(res, 400, "creator_id must be a valid integer");
-    return nullptr;
-  }
-  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
 
   std::vector<int32_t> memberIds;
   std::vector<int32_t> adminIds;
@@ -2707,52 +3220,127 @@ error RequestRouter::HandleBoardUpdate(const crow::request& req,
   static auto logger =
       kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
 
-  if (!this->boardService) {
-    this->writeError(res, 503, "Board service unavailable");
-    return nullptr;
-  }
-
-  nlohmann::json jsonBody;
-  auto err = this->parseJsonBody(req.body, jsonBody);
-  if (err) {
-    this->writeError(res, 400, err->What());
-    return nullptr;
-  }
-
-  if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
-      !jsonBody.contains("user_id")) {
-    this->writeError(res, 400,
-                     "Missing required fields: board_id, name, user_id");
-    return nullptr;
-  }
-
-  const auto boardId = jsonBody["board_id"].get<int64_t>();
-  const auto name = jsonBody["name"].get<std::string>();
-  const auto userId = jsonBody["user_id"].get<int32_t>();
-
-  std::vector<int32_t> memberIds;
-  std::vector<int32_t> adminIds;
-  if (jsonBody.contains("member_ids") && jsonBody["member_ids"].is_array()) {
-    for (const auto& id : jsonBody["member_ids"]) {
-      memberIds.push_back(id.get<int32_t>());
+  try {
+    if (!this->boardService) {
+      this->writeError(res, 503, "Board service unavailable");
+      return nullptr;
     }
-  }
-  if (jsonBody.contains("admin_ids") && jsonBody["admin_ids"].is_array()) {
-    for (const auto& id : jsonBody["admin_ids"]) {
-      adminIds.push_back(id.get<int32_t>());
-    }
-  }
 
-  auto [board, updateErr] = this->boardService->UpdateBoard(
-      boardId, name, memberIds, adminIds, userId);
-  if (updateErr) {
-    logger->Error("UpdateBoard failed: " + updateErr->What());
-    this->writeError(res, 403, updateErr->What());
+    auto [userId, authErr] = this->requireAuth(req);
+    if (authErr) {
+      this->writeError(res, 401, authErr->What());
+      return nullptr;
+    }
+
+    nlohmann::json jsonBody;
+    auto err = this->parseJsonBody(req.body, jsonBody);
+    if (err) {
+      this->writeError(res, 400, err->What());
+      return nullptr;
+    }
+
+    if (!jsonBody.contains("board_id") || !jsonBody.contains("name")) {
+      this->writeError(res, 400, "Missing required fields: board_id, name");
+      return nullptr;
+    }
+
+    // board_id может прийти как строкой, так и числом — нормализуем.
+    int64_t boardId = 0;
+    if (jsonBody["board_id"].is_number_integer()) {
+      boardId = jsonBody["board_id"].get<int64_t>();
+    } else if (jsonBody["board_id"].is_string()) {
+      try {
+        boardId = std::stoll(jsonBody["board_id"].get<std::string>());
+      } catch (...) {
+        this->writeError(res, 400, "board_id must be a valid integer");
+        return nullptr;
+      }
+    } else {
+      this->writeError(res, 400, "board_id must be a valid integer");
+      return nullptr;
+    }
+
+    if (!jsonBody["name"].is_string()) {
+      this->writeError(res, 400, "name must be a string");
+      return nullptr;
+    }
+    const auto name = jsonBody["name"].get<std::string>();
+
+    auto parseIds = [](const nlohmann::json& arr,
+                       std::vector<int32_t>& out) {
+      if (!arr.is_array()) {
+        return;
+      }
+      for (const auto& id : arr) {
+        if (id.is_number_integer()) {
+          out.push_back(id.get<int32_t>());
+        } else if (id.is_string()) {
+          try {
+            out.push_back(std::stoi(id.get<std::string>()));
+          } catch (...) {
+          }
+        }
+      }
+    };
+
+    std::vector<int32_t> memberIds;
+    std::vector<int32_t> adminIds;
+    if (jsonBody.contains("member_ids")) {
+      parseIds(jsonBody["member_ids"], memberIds);
+    }
+    if (jsonBody.contains("admin_ids")) {
+      parseIds(jsonBody["admin_ids"], adminIds);
+    }
+
+    // Убираем дубликаты, сохраняя порядок.
+    auto dedupe = [](std::vector<int32_t>& v) {
+      std::vector<int32_t> seen;
+      v.erase(std::remove_if(v.begin(), v.end(),
+                             [&seen](int32_t id) {
+                               if (std::ranges::find(seen, id) != seen.end()) {
+                                 return true;
+                               }
+                               seen.push_back(id);
+                               return false;
+                             }),
+              v.end());
+    };
+    dedupe(memberIds);
+    dedupe(adminIds);
+
+    // Инициатор обновления должен оставаться участником и админом,
+    // иначе следующий вызов UpdateBoard провалит проверку isAdmin.
+    if (std::ranges::find(memberIds, userId) == memberIds.end()) {
+      memberIds.push_back(userId);
+    }
+    if (std::ranges::find(adminIds, userId) == adminIds.end()) {
+      adminIds.push_back(userId);
+    }
+
+    logger->Info("UpdateBoard: board_id=" + std::to_string(boardId) +
+                 " user_id=" + std::to_string(userId) +
+                 " members=" + std::to_string(memberIds.size()) +
+                 " admins=" + std::to_string(adminIds.size()));
+
+    auto [board, updateErr] = this->boardService->UpdateBoard(
+        boardId, name, memberIds, adminIds, userId);
+    if (updateErr) {
+      logger->Error("UpdateBoard failed: " + updateErr->What());
+      this->writeError(res, 403, updateErr->What());
+      return nullptr;
+    }
+
+    this->writeJson(res, 200, board);
+    return nullptr;
+  } catch (const std::exception& ex) {
+    logger->Error(std::string("UpdateBoard exception: ") + ex.what());
+    this->writeError(res, 500, std::string("Internal error: ") + ex.what());
+    return nullptr;
+  } catch (...) {
+    logger->Error("UpdateBoard: unknown exception");
+    this->writeError(res, 500, "Internal error");
     return nullptr;
   }
-
-  this->writeJson(res, 200, board);
-  return nullptr;
 }
 
 // ── Board: Delete
@@ -2771,22 +3359,23 @@ error RequestRouter::HandleBoardDelete(const crow::request& req,
     return nullptr;
   }
 
-  const auto boardIdStr = req.url_params.get("board_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!boardIdStr || !userIdStr) {
-    this->writeError(res, 400,
-                     "Missing query parameters: board_id and user_id required");
+  const auto boardIdStr = req.url_params.get("board_id");
+  if (!boardIdStr) {
+    this->writeError(res, 400, "Missing query parameter: board_id");
     return nullptr;
   }
 
   int64_t boardId = 0;
-  int32_t userId = 0;
   try {
     boardId = std::stoll(boardIdStr);
-    userId = std::stoi(userIdStr);
   } catch (...) {
-    this->writeError(res, 400, "Invalid parameter");
+    this->writeError(res, 400, "Invalid board_id parameter");
     return nullptr;
   }
 
@@ -2819,6 +3408,12 @@ error RequestRouter::HandleColumnCreate(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -2826,16 +3421,13 @@ error RequestRouter::HandleColumnCreate(const crow::request& req,
     return nullptr;
   }
 
-  if (!jsonBody.contains("board_id") || !jsonBody.contains("name") ||
-      !jsonBody.contains("user_id")) {
-    this->writeError(res, 400,
-                     "Missing required fields: board_id, name, user_id");
+  if (!jsonBody.contains("board_id") || !jsonBody.contains("name")) {
+    this->writeError(res, 400, "Missing required fields: board_id, name");
     return nullptr;
   }
 
   const auto boardId = jsonBody["board_id"].get<int64_t>();
   const auto name = jsonBody["name"].get<std::string>();
-  const auto userId = jsonBody["user_id"].get<int32_t>();
 
   auto [column, createErr] =
       this->boardService->CreateColumn(boardId, name, userId);
@@ -2865,6 +3457,12 @@ error RequestRouter::HandleColumnUpdate(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -2873,7 +3471,7 @@ error RequestRouter::HandleColumnUpdate(const crow::request& req,
   }
 
   if (!jsonBody.contains("column_id") || !jsonBody.contains("board_id") ||
-      !jsonBody.contains("name") || !jsonBody.contains("user_id")) {
+      !jsonBody.contains("name")) {
     this->writeError(res, 400, "Missing required fields");
     return nullptr;
   }
@@ -2881,7 +3479,6 @@ error RequestRouter::HandleColumnUpdate(const crow::request& req,
   const auto columnId = jsonBody["column_id"].get<int64_t>();
   const auto boardId = jsonBody["board_id"].get<int64_t>();
   const auto name = jsonBody["name"].get<std::string>();
-  const auto userId = jsonBody["user_id"].get<int32_t>();
 
   auto [column, updateErr] =
       this->boardService->UpdateColumn(columnId, boardId, name, userId);
@@ -2911,24 +3508,26 @@ error RequestRouter::HandleColumnDelete(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   const auto columnIdStr = req.url_params.get("column_id");
   const auto boardIdStr = req.url_params.get("board_id");
-  const auto userIdStr = req.url_params.get("user_id");
 
-  if (!columnIdStr || !boardIdStr || !userIdStr) {
+  if (!columnIdStr || !boardIdStr) {
     this->writeError(
-        res, 400,
-        "Missing query parameters: column_id, board_id, user_id required");
+        res, 400, "Missing query parameters: column_id, board_id required");
     return nullptr;
   }
 
   int64_t columnId = 0;
   int64_t boardId = 0;
-  int32_t userId = 0;
   try {
     columnId = std::stoll(columnIdStr);
     boardId = std::stoll(boardIdStr);
-    userId = std::stoi(userIdStr);
   } catch (...) {
     this->writeError(res, 400, "Invalid parameter");
     return nullptr;
@@ -2963,6 +3562,12 @@ error RequestRouter::HandleCardCreate(const crow::request& req,
     return nullptr;
   }
 
+  auto [creatorId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -2971,10 +3576,9 @@ error RequestRouter::HandleCardCreate(const crow::request& req,
   }
 
   if (!jsonBody.contains("column_id") || !jsonBody.contains("board_id") ||
-      !jsonBody.contains("title") || !jsonBody.contains("creator_id")) {
-    this->writeError(
-        res, 400,
-        "Missing required fields: column_id, board_id, title, creator_id");
+      !jsonBody.contains("title")) {
+    this->writeError(res, 400,
+                     "Missing required fields: column_id, board_id, title");
     return nullptr;
   }
 
@@ -2985,7 +3589,6 @@ error RequestRouter::HandleCardCreate(const crow::request& req,
   const auto priority = jsonBody.value("priority", std::string{"medium"});
   const auto deadline = jsonBody.value("deadline", int64_t{0});
   const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
-  const auto creatorId = jsonBody["creator_id"].get<int32_t>();
 
   auto [card, createErr] =
       this->boardService->CreateCard(columnId, boardId, title, description,
@@ -3016,6 +3619,12 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -3024,9 +3633,9 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
   }
 
   if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
-      !jsonBody.contains("title") || !jsonBody.contains("user_id")) {
-    this->writeError(
-        res, 400, "Missing required fields: card_id, board_id, title, user_id");
+      !jsonBody.contains("title")) {
+    this->writeError(res, 400,
+                     "Missing required fields: card_id, board_id, title");
     return nullptr;
   }
 
@@ -3037,7 +3646,6 @@ error RequestRouter::HandleCardUpdate(const crow::request& req,
   const auto priority = jsonBody.value("priority", std::string{"medium"});
   const auto deadline = jsonBody.value("deadline", int64_t{0});
   const auto assigneeId = jsonBody.value("assignee_id", int32_t{0});
-  const auto userId = jsonBody["user_id"].get<int32_t>();
 
   auto [card, updateErr] =
       this->boardService->UpdateCard(cardId, boardId, title, description,
@@ -3068,6 +3676,12 @@ error RequestRouter::HandleCardMove(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json jsonBody;
   auto err = this->parseJsonBody(req.body, jsonBody);
   if (err) {
@@ -3076,10 +3690,10 @@ error RequestRouter::HandleCardMove(const crow::request& req,
   }
 
   if (!jsonBody.contains("card_id") || !jsonBody.contains("board_id") ||
-      !jsonBody.contains("new_column_id") || !jsonBody.contains("user_id")) {
+      !jsonBody.contains("new_column_id")) {
     this->writeError(
         res, 400,
-        "Missing required fields: card_id, board_id, new_column_id, user_id");
+        "Missing required fields: card_id, board_id, new_column_id");
     return nullptr;
   }
 
@@ -3087,7 +3701,6 @@ error RequestRouter::HandleCardMove(const crow::request& req,
   const auto boardId = jsonBody["board_id"].get<int64_t>();
   const auto newColumnId = jsonBody["new_column_id"].get<int64_t>();
   const auto newPosition = jsonBody.value("new_position", int32_t{0});
-  const auto userId = jsonBody["user_id"].get<int32_t>();
 
   auto [card, moveErr] = this->boardService->MoveCard(
       cardId, boardId, newColumnId, newPosition, userId);
@@ -3117,24 +3730,26 @@ error RequestRouter::HandleCardDelete(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   const auto cardIdStr = req.url_params.get("card_id");
   const auto boardIdStr = req.url_params.get("board_id");
-  const auto userIdStr = req.url_params.get("user_id");
 
-  if (!cardIdStr || !boardIdStr || !userIdStr) {
-    this->writeError(
-        res, 400,
-        "Missing query parameters: card_id, board_id, user_id required");
+  if (!cardIdStr || !boardIdStr) {
+    this->writeError(res, 400,
+                     "Missing query parameters: card_id, board_id required");
     return nullptr;
   }
 
   int64_t cardId = 0;
   int64_t boardId = 0;
-  int32_t userId = 0;
   try {
     cardId = std::stoll(cardIdStr);
     boardId = std::stoll(boardIdStr);
-    userId = std::stoi(userIdStr);
   } catch (...) {
     this->writeError(res, 400, "Invalid parameter");
     return nullptr;
@@ -3182,6 +3797,310 @@ error RequestRouter::HandleBoardGetEmployees(const crow::request& /*req*/,
   return nullptr;
 }
 
+// ── Board: Card details (checklist + comments)
+// ────────────────────────────────────
+
+error RequestRouter::HandleCardGetDetails(const crow::request& req,
+                                          crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardGetDetailsHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  const auto cardIdStr = req.url_params.get("card_id");
+  const auto boardIdStr = req.url_params.get("board_id");
+
+  if (!cardIdStr || !boardIdStr) {
+    this->writeError(res, 400,
+                     "Missing query parameters: card_id, board_id required");
+    return nullptr;
+  }
+
+  int64_t cardId = 0;
+  int64_t boardId = 0;
+  try {
+    cardId = std::stoll(cardIdStr);
+    boardId = std::stoll(boardIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  auto [details, err] =
+      this->boardService->GetCardDetails(cardId, boardId, userId);
+  if (err) {
+    logger->Error("GetCardDetails failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  this->writeJson(res, 200, details);
+  return nullptr;
+}
+
+error RequestRouter::HandleCardAddChecklistItem(const crow::request& req,
+                                                crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardAddChecklistItemHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("card_id") || !body.contains("board_id") ||
+      !body.contains("text")) {
+    this->writeError(res, 400, "Missing fields: card_id, board_id, text");
+    return nullptr;
+  }
+
+  const auto cardId = body["card_id"].get<int64_t>();
+  const auto boardId = body["board_id"].get<int64_t>();
+  const auto text = body["text"].get<std::string>();
+
+  auto [item, err] =
+      this->boardService->AddChecklistItem(cardId, boardId, text, userId);
+  if (err) {
+    logger->Error("AddChecklistItem failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  this->writeJson(res, 201, item);
+  return nullptr;
+}
+
+error RequestRouter::HandleCardUpdateChecklistItem(const crow::request& req,
+                                                   crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardUpdateChecklistItemHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("item_id") || !body.contains("card_id") ||
+      !body.contains("board_id")) {
+    this->writeError(res, 400,
+                     "Missing fields: item_id, card_id, board_id");
+    return nullptr;
+  }
+
+  const auto itemId = body["item_id"].get<int64_t>();
+  const auto cardId = body["card_id"].get<int64_t>();
+  const auto boardId = body["board_id"].get<int64_t>();
+  const auto text = body.value("text", std::string{});
+  const auto isDone = body.value("is_done", false);
+
+  auto [item, err] = this->boardService->UpdateChecklistItem(
+      itemId, cardId, boardId, text, isDone, userId);
+  if (err) {
+    logger->Error("UpdateChecklistItem failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  this->writeJson(res, 200, item);
+  return nullptr;
+}
+
+error RequestRouter::HandleCardDeleteChecklistItem(const crow::request& req,
+                                                   crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardDeleteChecklistItemHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  const auto itemIdStr = req.url_params.get("item_id");
+  const auto cardIdStr = req.url_params.get("card_id");
+  const auto boardIdStr = req.url_params.get("board_id");
+
+  if (!itemIdStr || !cardIdStr || !boardIdStr) {
+    this->writeError(
+        res, 400,
+        "Missing query parameters: item_id, card_id, board_id required");
+    return nullptr;
+  }
+
+  int64_t itemId = 0;
+  int64_t cardId = 0;
+  int64_t boardId = 0;
+  try {
+    itemId = std::stoll(itemIdStr);
+    cardId = std::stoll(cardIdStr);
+    boardId = std::stoll(boardIdStr);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid parameter");
+    return nullptr;
+  }
+
+  const auto err = this->boardService->DeleteChecklistItem(itemId, cardId,
+                                                           boardId, userId);
+  if (err) {
+    logger->Error("DeleteChecklistItem failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  nlohmann::json response = nlohmann::json::object();
+  response["success"] = true;
+  this->writeJson(res, 200, response);
+  return nullptr;
+}
+
+error RequestRouter::HandleCardAddComment(const crow::request& req,
+                                          crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardAddCommentHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  if (!body.contains("card_id") || !body.contains("board_id") ||
+      !body.contains("text")) {
+    this->writeError(res, 400, "Missing fields: card_id, board_id, text");
+    return nullptr;
+  }
+
+  const auto cardId = body["card_id"].get<int64_t>();
+  const auto boardId = body["board_id"].get<int64_t>();
+  const auto text = body["text"].get<std::string>();
+
+  auto [comment, err] =
+      this->boardService->AddComment(cardId, boardId, text, userId);
+  if (err) {
+    logger->Error("AddComment failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  this->writeJson(res, 201, comment);
+  return nullptr;
+}
+
+error RequestRouter::HandleCardUpdateComment(const crow::request& req,
+                                             crow::response& res) {
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "CardUpdateCommentHandler";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+
+  if (!this->boardService) {
+    this->writeError(res, 503, "Board service unavailable");
+    return nullptr;
+  }
+
+  nlohmann::json body;
+  try {
+    body = nlohmann::json::parse(req.body);
+  } catch (...) {
+    this->writeError(res, 400, "Invalid JSON body");
+    return nullptr;
+  }
+
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
+  if (!body.contains("comment_id") || !body.contains("card_id") ||
+      !body.contains("board_id") || !body.contains("text")) {
+    this->writeError(
+        res, 400, "Missing fields: comment_id, card_id, board_id, text");
+    return nullptr;
+  }
+
+  const auto commentId = body["comment_id"].get<int64_t>();
+  const auto cardId = body["card_id"].get<int64_t>();
+  const auto boardId = body["board_id"].get<int64_t>();
+  const auto text = body["text"].get<std::string>();
+
+  auto [comment, err] = this->boardService->UpdateComment(commentId, cardId,
+                                                          boardId, text, userId);
+  if (err) {
+    logger->Error("UpdateComment failed: " + err->What());
+    this->writeError(res, 403, err->What());
+    return nullptr;
+  }
+  this->writeJson(res, 200, comment);
+  return nullptr;
+}
+
 // ── Calendar
 // ──────────────────────────────────────────────────────────────────
 
@@ -3197,19 +4116,24 @@ error RequestRouter::HandleCalendarCreateEvent(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json body;
   if (const auto err = this->parseJsonBody(req.body, body); err) {
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
-  if (!body.contains("user_id") || !body.contains("title") ||
-      !body.contains("event_date") || !body.contains("event_time")) {
+  if (!body.contains("title") || !body.contains("event_date") ||
+      !body.contains("event_time")) {
     this->writeError(res, 400, "Missing required fields");
     return nullptr;
   }
 
-  const int32_t userId = body["user_id"].get<int32_t>();
   const std::string title = body["title"].get<std::string>();
   const int64_t eventDate = body["event_date"].get<int64_t>();
   const std::string eventTime = body["event_time"].get<std::string>();
@@ -3240,16 +4164,20 @@ error RequestRouter::HandleCalendarGetEvents(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  const auto dateFromStr = req.url_params.get("date_from");
-  const auto dateToStr = req.url_params.get("date_to");
-
-  if (!userIdStr || !dateFromStr || !dateToStr) {
-    this->writeError(res, 400, "Missing user_id, date_from or date_to");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  const int32_t userId = std::stoi(userIdStr);
+  const auto dateFromStr = req.url_params.get("date_from");
+  const auto dateToStr = req.url_params.get("date_to");
+
+  if (!dateFromStr || !dateToStr) {
+    this->writeError(res, 400, "Missing date_from or date_to");
+    return nullptr;
+  }
+
   const int64_t dateFrom = std::stoll(dateFromStr);
   const int64_t dateTo = std::stoll(dateToStr);
 
@@ -3279,13 +4207,12 @@ error RequestRouter::HandleCalendarUpcoming(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  const int32_t userId = std::stoi(userIdStr);
   const auto daysStr = req.url_params.get("days");
   const int32_t days = daysStr ? std::stoi(daysStr) : 3;
 
@@ -3314,19 +4241,24 @@ error RequestRouter::HandleCalendarMarkRead(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json body;
   if (const auto err = this->parseJsonBody(req.body, body); err) {
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
-  if (!body.contains("event_id") || !body.contains("user_id")) {
-    this->writeError(res, 400, "Missing event_id or user_id");
+  if (!body.contains("event_id")) {
+    this->writeError(res, 400, "Missing event_id");
     return nullptr;
   }
 
   const int64_t eventId = body["event_id"].get<int64_t>();
-  const int32_t userId = body["user_id"].get<int32_t>();
 
   auto [result, err] = this->calendarService->MarkEventRead(eventId, userId);
   if (err) {
@@ -3351,16 +4283,19 @@ error RequestRouter::HandleCalendarDeleteEvent(const crow::request& req,
     return nullptr;
   }
 
-  const auto eventIdStr = req.url_params.get("event_id");
-  const auto userIdStr = req.url_params.get("user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
 
-  if (!eventIdStr || !userIdStr) {
-    this->writeError(res, 400, "Missing event_id or user_id");
+  const auto eventIdStr = req.url_params.get("event_id");
+  if (!eventIdStr) {
+    this->writeError(res, 400, "Missing event_id");
     return nullptr;
   }
 
   const int64_t eventId = std::stoll(eventIdStr);
-  const int32_t userId = std::stoi(userIdStr);
 
   if (const auto err = this->calendarService->DeleteEvent(eventId, userId);
       err) {
@@ -3385,13 +4320,11 @@ error RequestRouter::HandleCalendarDeptHead(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
-
-  const int32_t userId = std::stoi(userIdStr);
 
   auto [result, err] = this->calendarService->IsUserDepartmentHead(userId);
   if (err) {
@@ -3502,18 +4435,12 @@ error RequestRouter::HandleTeleMostCreateRoom(const crow::request& req,
     return nullptr;
   }
 
-  nlohmann::json body;
-  if (const auto err = this->parseJsonBody(req.body, body); err) {
-    this->writeError(res, 400, err->What());
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  if (!body.contains("user_id")) {
-    this->writeError(res, 400, "Missing field: user_id");
-    return nullptr;
-  }
-
-  const auto userId = body["user_id"].get<int32_t>();
   auto [room, cErr] = this->teleMostService->CreateRoom(userId);
   if (cErr) {
     logger->Error("CreateRoom failed: " + cErr->What());
@@ -3542,19 +4469,24 @@ error RequestRouter::HandleTeleMostJoinRoom(const crow::request& req,
     return nullptr;
   }
 
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
+    return nullptr;
+  }
+
   nlohmann::json body;
   if (const auto err = this->parseJsonBody(req.body, body); err) {
     this->writeError(res, 400, err->What());
     return nullptr;
   }
 
-  if (!body.contains("room_id") || !body.contains("user_id")) {
-    this->writeError(res, 400, "Missing fields: room_id and user_id required");
+  if (!body.contains("room_id")) {
+    this->writeError(res, 400, "Missing field: room_id");
     return nullptr;
   }
 
   const auto roomId = body["room_id"].get<std::string>();
-  const auto userId = body["user_id"].get<int32_t>();
 
   auto [room, jErr] = this->teleMostService->JoinRoom(roomId, userId);
   if (jErr) {
@@ -3650,17 +4582,9 @@ error RequestRouter::HandleTeleMostGetSignals(const crow::request& req,
     return nullptr;
   }
 
-  const auto userIdStr = req.url_params.get("user_id");
-  if (!userIdStr) {
-    this->writeError(res, 400, "Missing query param: user_id");
-    return nullptr;
-  }
-
-  int32_t userId;
-  try {
-    userId = std::stoi(userIdStr);
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
@@ -3690,18 +4614,15 @@ error RequestRouter::HandleTeleMostCloseRoom(const crow::request& req,
     return nullptr;
   }
 
-  const auto roomIdParam = req.url_params.get("room_id");
-  const auto userIdParam = req.url_params.get("user_id");
-  if (!roomIdParam || !userIdParam) {
-    this->writeError(res, 400, "Missing query params: room_id and user_id");
+  auto [userId, authErr] = this->requireAuth(req);
+  if (authErr) {
+    this->writeError(res, 401, authErr->What());
     return nullptr;
   }
 
-  int32_t userId;
-  try {
-    userId = std::stoi(userIdParam);
-  } catch (...) {
-    this->writeError(res, 400, "Invalid user_id");
+  const auto roomIdParam = req.url_params.get("room_id");
+  if (!roomIdParam) {
+    this->writeError(res, 400, "Missing query param: room_id");
     return nullptr;
   }
 

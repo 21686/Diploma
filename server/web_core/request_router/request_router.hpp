@@ -65,6 +65,11 @@ class RequestRouter {
   /// @brief POST /api/v1/messenger/chats/create  body: {creator_id, name, member_ids[]}
   error HandleMessengerCreateChat(const crow::request& req, crow::response& res);
 
+  /// @brief PUT /api/v1/messenger/edit  body: {message_id, user_id, text_content}
+  /// Позволяет автору изменить текст своего сообщения в течение 30 минут
+  /// с момента отправки.
+  error HandleMessengerEdit(const crow::request& req, crow::response& res);
+
   /// [Route Handlers — Mail]
 
   /// @brief POST /api/v1/mail/send
@@ -113,6 +118,12 @@ class RequestRouter {
 
   /// @brief GET /api/v1/files/rawdownload?path=<relpath>&user_id=N
   error HandleRawFileDownload(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/attachments/upload  (multipart: user_id, file)
+  /// Загружает файл вложения чата/почты без проверок прав доступа
+  /// к файловому менеджеру. Возвращает относительный путь для сохранения
+  /// в attached_file_path сообщения или attached_files письма.
+  error HandleAttachmentUpload(const crow::request& req, crow::response& res);
 
   /// [Route Handlers — File Manager — Admin]
 
@@ -180,6 +191,9 @@ class RequestRouter {
   /// @brief DELETE /api/v1/admin/logs/clear
   error HandleAdminClearLogs(const crow::request& req, crow::response& res);
 
+  /// @brief POST /api/v1/admin/server/action  body: {action: "start"|"stop"|"restart"}
+  error HandleAdminServerAction(const crow::request& req, crow::response& res);
+
   /// @brief GET /api/v1/admin/sessions
   error HandleAdminGetSessions(const crow::request& req, crow::response& res);
 
@@ -235,6 +249,27 @@ class RequestRouter {
 
   /// @brief GET /api/v1/boards/employees
   error HandleBoardGetEmployees(const crow::request& req, crow::response& res);
+
+  /// @brief GET /api/v1/boards/cards/details?card_id=N&board_id=N&user_id=N
+  error HandleCardGetDetails(const crow::request& req, crow::response& res);
+
+  /// @brief POST /api/v1/boards/cards/checklist/items  body: {card_id, board_id, text, user_id}
+  error HandleCardAddChecklistItem(const crow::request& req,
+                                   crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/checklist/items  body: {item_id, card_id, board_id, text, is_done, user_id}
+  error HandleCardUpdateChecklistItem(const crow::request& req,
+                                      crow::response& res);
+
+  /// @brief DELETE /api/v1/boards/cards/checklist/items?item_id=N&card_id=N&board_id=N&user_id=N
+  error HandleCardDeleteChecklistItem(const crow::request& req,
+                                      crow::response& res);
+
+  /// @brief POST /api/v1/boards/cards/comments  body: {card_id, board_id, text, user_id}
+  error HandleCardAddComment(const crow::request& req, crow::response& res);
+
+  /// @brief PUT /api/v1/boards/cards/comments  body: {comment_id, card_id, board_id, text, user_id}
+  error HandleCardUpdateComment(const crow::request& req, crow::response& res);
 
   /// [Route Handlers — Calendar]
 
@@ -320,6 +355,13 @@ class RequestRouter {
 
   /// @brief Writes a JSON success response
   void writeJson(crow::response& res, int code, const nlohmann::json& body);
+
+  /// [Auth Helpers]
+
+  /// @brief Resolves the authenticated employee_id from the Authorization
+  /// header. Replaces the legacy pattern of reading user_id from query/body.
+  /// @return [employeeId, error] — error means 401 should be returned
+  std::tuple<int32_t, error> requireAuth(const crow::request& req);
 
 #pragma endregion
 
