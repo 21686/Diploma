@@ -147,7 +147,6 @@ TRUNCATE FileServerFolders RESTART IDENTITY CASCADE;
 INSERT INTO FileServerFolders (name, parent_id, fs_path, allowed_employee_ids, is_shared)
 VALUES
     ('Общее',    NULL, 'Общее',    '[]', TRUE),
-    ('Тест',     NULL, 'Тест',     '[]', TRUE),
     ('Вложения', NULL, 'Вложения', '[]', FALSE);
 
 -- ── Тестовый файл в папке Тест ───────────────────────────────────────────────
