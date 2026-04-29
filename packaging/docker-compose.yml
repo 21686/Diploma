@@ -29,6 +29,10 @@ services:
     depends_on:
       pulse-db:
         condition: service_healthy
+    environment:
+      # Имя собственного контейнера — используется HandleAdminServerAction
+      # для адресации /v1.41/containers/<name>/{start,stop,restart}
+      PULSE_CONTAINER_NAME: pulse_server
     ports:
       - "50501:50501"
     volumes:
@@ -37,6 +41,10 @@ services:
       - ./web_config.json:/opt/pulse/web_config.json:ro
       - ./client_config.json:/opt/pulse/client_config.json:ro
       - pulse_storage:/opt/pulse/storage
+      # Проброс docker.sock даёт админ-панели возможность стартовать/останавливать
+      # /перезапускать собственный контейнер. Кнопки в /admin шлют POST на
+      # /api/v1/admin/server/action, который ходит в Docker API через unix-сокет.
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - pulse-net
     restart: unless-stopped
