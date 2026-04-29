@@ -5,18 +5,18 @@
     <!-- Панель чатов -->
     <div class="chat-list-panel" :class="{ 'mobile-hidden': isMobile && !showChatList }">
       <div class="chat-list-header">
-        <h2>Чаты</h2>
-        <button class="new-chat-btn" title="Создать чат" @click="openNewChatModal">
+        <h2>{{ t('messenger.chats') }}</h2>
+        <button class="new-chat-btn" :title="t('messenger.newChat')" @click="openNewChatModal">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
             <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
         </button>
       </div>
       <div class="chat-search">
-        <input v-model="searchQuery" type="text" placeholder="Поиск по чатам..." />
+        <input v-model="searchQuery" type="text" :placeholder="t('messenger.searchPlaceholder')" />
       </div>
       <div class="chat-list">
-        <div v-if="loadingChats" class="chat-list-loading">Загрузка...</div>
+        <div v-if="loadingChats" class="chat-list-loading">{{ t('common.loading') }}</div>
         <div
           v-for="chat in filteredChats"
           :key="chat.id"
@@ -36,14 +36,14 @@
     <!-- Модальное окно: создать чат -->
     <div v-if="newChatModal.show" class="modal-backdrop" @click.self="closeNewChatModal">
       <div class="modal-card">
-        <h3>Новый чат</h3>
+        <h3>{{ t('messenger.newChat') }}</h3>
         <div class="modal-field">
-          <label>Название чата</label>
-          <input v-model="newChatModal.name" type="text" placeholder="Введите название..." @keyup.enter="submitNewChat" />
+          <label>{{ t('messenger.newChat') }}</label>
+          <input v-model="newChatModal.name" type="text" :placeholder="t('messenger.newChat')" @keyup.enter="submitNewChat" />
         </div>
         <div class="modal-field">
-          <label>Участники</label>
-          <input v-model="newChatModal.search" type="text" placeholder="Поиск сотрудников..." />
+          <label>{{ t('boards.members') }}</label>
+          <input v-model="newChatModal.search" type="text" :placeholder="t('messenger.searchEmployee')" />
           <div class="emp-list">
             <label
               v-for="emp in filteredModalEmployees"
@@ -54,14 +54,14 @@
               <span>{{ emp.full_name }}</span>
               <span class="emp-pos">{{ emp.position }}</span>
             </label>
-            <div v-if="filteredModalEmployees.length === 0" class="emp-empty">Нет сотрудников</div>
+            <div v-if="filteredModalEmployees.length === 0" class="emp-empty">{{ t('common.empty') }}</div>
           </div>
         </div>
         <div v-if="newChatModal.error" class="modal-error">{{ newChatModal.error }}</div>
         <div class="modal-actions">
-          <button class="btn-cancel" @click="closeNewChatModal">Отмена</button>
+          <button class="btn-cancel" @click="closeNewChatModal">{{ t('common.cancel') }}</button>
           <button class="btn-create" :disabled="newChatModal.loading" @click="submitNewChat">
-            {{ newChatModal.loading ? 'Создание...' : 'Создать' }}
+            {{ newChatModal.loading ? t('common.loading') : t('common.create') }}
           </button>
         </div>
       </div>
@@ -72,16 +72,16 @@
       <!-- Шапка чата -->
       <div class="chat-header">
         <div class="chat-header-left">
-          <button v-if="isMobile" class="back-to-chats-btn" @click="showChatList = true" aria-label="К списку чатов">
+          <button v-if="isMobile" class="back-to-chats-btn" @click="showChatList = true" :aria-label="t('messenger.backToChats')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"/>
             </svg>
           </button>
-          <div class="chat-header-avatar">{{ currentChat?.initials || 'ОЧ' }}</div>
-          <span class="chat-title">{{ currentChat?.name || 'Общий чат' }}</span>
+          <div class="chat-header-avatar">{{ currentChat?.initials || '#' }}</div>
+          <span class="chat-title">{{ currentChat?.name || t('messenger.chats') }}</span>
         </div>
         <div class="chat-header-right">
-          <router-link to="/profile" class="profile-btn" title="Профиль">👤</router-link>
+          <router-link to="/profile" class="profile-btn" :title="t('nav.profile')">👤</router-link>
         </div>
       </div>
 
@@ -93,7 +93,7 @@
                stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
           </svg>
-          <p>Нет сообщений.<br>Начните диалог!</p>
+          <p>{{ t('messenger.selectChat') }}</p>
         </div>
 
         <!-- Сообщения -->
@@ -108,24 +108,58 @@
 
           <div class="msg" :class="{ own: msg.isOwn, sending: msg.sending, failed: msg.failed }"
                :data-msg-id="msg.message_id">
-            <div class="msg-avatar">{{ getInitials(msg.sender_name, msg.isOwn) }}</div>
+            <div class="msg-avatar">
+              <img
+                v-if="msg.isOwn && session.avatarPath"
+                :src="ownAvatarUrl"
+                alt=""
+                class="msg-avatar-img"
+              />
+              <template v-else>{{ getInitials(msg.sender_name, msg.isOwn) }}</template>
+            </div>
             <div class="msg-content">
               <div class="msg-meta">
                 <span class="msg-name">{{ msg.sender_name || (msg.isOwn ? session.userName : '?') }}</span>
                 <span class="msg-time">{{ formatTime(msg.sent_at) }}</span>
               </div>
               <div class="msg-bubble">
+                <div v-if="msg.reply_to_message_id" class="reply-quote" @click="scrollToMessage(msg.reply_to_message_id)">
+                  <span class="reply-sender">{{ msg.reply_to_sender }}</span>
+                  <span class="reply-text">{{ msg.reply_to_text || '...' }}</span>
+                </div>
                 {{ msg.text_content }}
-                <a
-                  v-if="msg.attached_file_path"
-                  class="attach-chip attach-download"
-                  :href="`${API_BASE}/files/rawdownload?path=${encodeURIComponent(msg.attached_file_path)}&user_id=${session.userId}`"
-                  :download="msg.attached_file_path.split('/').pop()"
-                  target="_blank"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  {{ msg.attached_file_path.split('/').pop() }}
-                </a>
+                <span v-if="msg.edited_at && msg.edited_at > 0" class="msg-edited">{{ t('common.edited') }}</span>
+                <div v-if="msg.attached_file_path" class="attach-block">
+                  <a
+                    v-if="isImage(msg.attached_file_path)"
+                    :href="fileUrl(msg.attached_file_path)"
+                    target="_blank"
+                    class="attach-image-link"
+                  >
+                    <img :src="fileUrl(msg.attached_file_path)" :alt="fileName(msg.attached_file_path)" class="attach-preview" />
+                  </a>
+                  <a
+                    class="attach-chip attach-download"
+                    :href="fileUrl(msg.attached_file_path)"
+                    :download="fileName(msg.attached_file_path)"
+                    target="_blank"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    {{ fileName(msg.attached_file_path) }}
+                  </a>
+                </div>
+              </div>
+              <div class="msg-actions">
+                <button class="reply-btn" @click="setReply(msg)" :title="t('messenger.reply')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+                  </svg>
+                </button>
+                <button v-if="canEditMessage(msg)" class="edit-btn" @click="openEditModal(msg)" :title="t('messenger.editTooltip')">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
@@ -134,6 +168,13 @@
 
       <!-- Поле ввода -->
       <div class="chat-input-area">
+        <div v-if="replyTo" class="reply-preview-bar">
+          <div class="reply-preview">
+            <span class="reply-preview-sender">{{ replyTo.sender_name }}</span>
+            <span class="reply-preview-text">{{ replyTo.text_content || '...' }}</span>
+          </div>
+          <button class="reply-preview-close" @click="replyTo = null">&times;</button>
+        </div>
         <div v-if="selectedFile" class="file-preview-bar">
           <div class="file-tag">
             📄 {{ selectedFile.name }}
@@ -141,22 +182,44 @@
           </div>
         </div>
         <div class="input-row">
-          <button class="input-action-btn" title="Прикрепить файл" @click="$refs.fileInput.click()">📎</button>
+          <button class="input-action-btn" :title="t('common.attachFile')" @click="$refs.fileInput.click()">📎</button>
           <input type="file" ref="fileInput" style="display:none" @change="onFileChange" />
           <textarea
             ref="msgTextRef"
             v-model="messageText"
-            placeholder="Введите сообщение... (Enter — отправить, Shift+Enter — новая строка)"
+            :placeholder="t('messenger.typeMessage')"
             rows="1"
             @keydown.enter.exact.prevent="sendMessage"
             @input="autoResize"
           ></textarea>
-          <button class="send-btn" :disabled="sending" @click="sendMessage" title="Отправить">
+          <button class="send-btn" :disabled="sending" @click="sendMessage" :title="t('messenger.send')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="22" y1="2" x2="11" y2="13" />
               <polygon points="22 2 15 22 11 13 2 9 22 2" />
             </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно: редактирование сообщения -->
+    <div v-if="editModal.show" class="modal-backdrop" @click.self="closeEditModal">
+      <div class="modal-card">
+        <h3>{{ t('messenger.editTitle') }}</h3>
+        <div class="modal-field">
+          <label>{{ t('mail.body') }}</label>
+          <textarea
+            v-model="editModal.text"
+            rows="4"
+            :placeholder="t('messenger.editPlaceholder')"
+          ></textarea>
+        </div>
+        <div v-if="editModal.error" class="modal-error">{{ editModal.error }}</div>
+        <div class="modal-actions">
+          <button class="btn-cancel" @click="closeEditModal">{{ t('common.cancel') }}</button>
+          <button class="btn-create" :disabled="editModal.loading" @click="submitEditMessage">
+            {{ editModal.loading ? t('common.loading') : t('common.save') }}
           </button>
         </div>
       </div>
@@ -171,11 +234,18 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
 import { API_BASE } from '../api.js'
 
+const { t, locale } = useI18n()
 const session = useSessionStore()
+
+const ownAvatarUrl = computed(() => {
+  if (!session.avatarPath || !session.userId) return ''
+  return `${API_BASE}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+})
 
 // ── Мобайл: переключение панелей ─────────────────────────────────────────────
 const isMobile      = ref(window.innerWidth <= 768)
@@ -254,7 +324,7 @@ function closeNewChatModal() {
 
 async function submitNewChat() {
   const modal = newChatModal.value
-  if (!modal.name.trim()) { modal.error = 'Введите название чата'; return }
+  if (!modal.name.trim()) { modal.error = t('messenger.emptyChatName'); return }
   modal.error = ''
   modal.loading = true
   try {
@@ -276,7 +346,7 @@ async function submitNewChat() {
       if (created) { selectChat(created) }
     }
   } catch {
-    modal.error = 'Нет связи с сервером'
+    modal.error = t('auth.connectionError')
   } finally {
     modal.loading = false
   }
@@ -298,9 +368,78 @@ const currentChatId = ref(null)
 const messages      = ref([])
 const messageText   = ref('')
 const selectedFile  = ref(null)
+const replyTo       = ref(null)
 const sending       = ref(false)
 const chatPreviews  = ref({})
 const lastMessageId = ref(0)
+
+// ── Редактирование сообщения ──────────────────────────────────────────────────
+const EDIT_WINDOW_SEC = 30 * 60
+const editModal = ref({ show: false, messageId: null, text: '', loading: false, error: '' })
+
+function canEditMessage(msg) {
+  if (!msg.isOwn) { return false }
+  if (!msg.message_id || msg.message_id <= 0) { return false }
+  if (!msg.sent_at) { return false }
+  const nowSec = Math.floor(Date.now() / 1000)
+  return (nowSec - msg.sent_at) <= EDIT_WINDOW_SEC
+}
+
+function openEditModal(msg) {
+  editModal.value = {
+    show: true,
+    messageId: msg.message_id,
+    text: msg.text_content || '',
+    loading: false,
+    error: '',
+  }
+}
+
+function closeEditModal() {
+  editModal.value = { show: false, messageId: null, text: '', loading: false, error: '' }
+}
+
+async function submitEditMessage() {
+  const newText = editModal.value.text.trim()
+  if (!newText) {
+    editModal.value.error = t('messenger.emptyTextOnly')
+    return
+  }
+  const userId = session.userId
+  if (!userId || userId <= 0) {
+    editModal.value.error = t('messenger.notAuthed')
+    return
+  }
+  editModal.value.loading = true
+  editModal.value.error = ''
+  try {
+    const response = await fetch(`${API_BASE}/messenger/edit`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message_id: editModal.value.messageId,
+        user_id: userId,
+        text_content: newText,
+      }),
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      editModal.value.error = data.error || `HTTP ${response.status}`
+      editModal.value.loading = false
+      return
+    }
+    const idx = messages.value.findIndex(m => m.message_id === editModal.value.messageId)
+    if (idx !== -1) {
+      messages.value[idx].text_content = newText
+      messages.value[idx].edited_at = data.edited_at || Math.floor(Date.now() / 1000)
+    }
+    closeEditModal()
+    showToast(t('messenger.editedOk'), false)
+  } catch {
+    editModal.value.error = t('auth.connectionError')
+    editModal.value.loading = false
+  }
+}
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
 const toastText    = ref('')
@@ -408,7 +547,7 @@ function onFileChange(e) {
   const file = e.target.files[0]
   e.target.value = ''
   if (!file) { return }
-  if (file.name.length > 1024) { showToast('Имя файла слишком длинное'); return }
+  if (file.name.length > 1024) { showToast(t('messenger.fileNameTooLong')); return }
   selectedFile.value = file
 }
 
@@ -424,19 +563,49 @@ function autoResize() {
 async function sendMessage() {
   const userId = session.userId
   if (!userId || userId <= 0) {
-    showToast('Необходимо авторизоваться')
+    showToast(t('messenger.notAuthed'))
     return
   }
 
   const textContent = messageText.value.trim()
-  const attachedFilePath = selectedFile.value ? selectedFile.value.name : ''
+  const hasFile = !!selectedFile.value
 
-  if (!textContent && !attachedFilePath) {
-    showToast('Введите сообщение или прикрепите файл')
+  if (!textContent && !hasFile) {
+    showToast(t('messenger.emptyText'))
     return
   }
 
   sending.value = true
+
+  // Загружаем файл на сервер и получаем относительный путь.
+  // Храним в сообщении сам путь, чтобы потом можно было скачать файл.
+  let attachedFilePath = ''
+  if (hasFile) {
+    try {
+      const form = new FormData()
+      form.append('user_id', String(userId))
+      // original_name отправляем ДО файла, чтобы Crow гарантированно
+      // распарсил текстовое поле (иначе после бинарного file-парта
+      // мультипарт-парсер иногда пропускает текст-части).
+      form.append('original_name', selectedFile.value.name || '')
+      form.append('file', selectedFile.value, selectedFile.value.name || '')
+      const uploadRes = await fetch(`${API_BASE}/attachments/upload`, {
+        method: 'POST',
+        body: form,
+      })
+      if (!uploadRes.ok) {
+        showToast(t('messenger.attachmentSend'))
+        sending.value = false
+        return
+      }
+      const uploadData = await uploadRes.json()
+      attachedFilePath = uploadData.path || ''
+    } catch {
+      showToast(t('messenger.attachmentError'))
+      sending.value = false
+      return
+    }
+  }
 
   const userName = session.userName || `Сотрудник #${userId}`
   const payload = {
@@ -446,6 +615,7 @@ async function sendMessage() {
     chat_id: currentChatId.value,
     text_content: textContent,
     attached_file_path: attachedFilePath,
+    reply_to_message_id: replyTo.value ? replyTo.value.message_id : 0,
   }
 
   // Оптимистичный рендер
@@ -455,6 +625,9 @@ async function sendMessage() {
     sender_name: userName,
     text_content: textContent,
     attached_file_path: attachedFilePath,
+    reply_to_message_id: replyTo.value ? replyTo.value.message_id : 0,
+    reply_to_text: replyTo.value ? replyTo.value.text_content : '',
+    reply_to_sender: replyTo.value ? replyTo.value.sender_name : '',
     sent_at: null,
     isOwn: true,
     sending: true,
@@ -464,6 +637,7 @@ async function sendMessage() {
   messages.value.push(tempMsg)
   messageText.value = ''
   selectedFile.value = null
+  replyTo.value = null
   if (msgTextRef.value) { msgTextRef.value.style.height = 'auto' }
   await nextTick()
   scrollToBottom()
@@ -501,28 +675,58 @@ async function sendMessage() {
       messages.value[idx].sending = false
       messages.value[idx].failed = true
     }
-    showToast('Нет связи с сервером')
+    showToast(t('auth.connectionError'))
   } finally {
     sending.value = false
     if (msgTextRef.value) { msgTextRef.value.focus() }
   }
 }
 
+// ── Ответ на сообщение ───────────────────────────────────────────────────────
+function setReply(msg) {
+  replyTo.value = msg
+  if (msgTextRef.value) { msgTextRef.value.focus() }
+}
+
+function scrollToMessage(messageId) {
+  const el = chatBodyRef.value?.querySelector(`[data-msg-id="${messageId}"]`)
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.add('highlight')
+    setTimeout(() => el.classList.remove('highlight'), 1500)
+  }
+}
+
 // ── Хелперы ───────────────────────────────────────────────────────────────────
 function formatTime(unixSec) {
   if (!unixSec) { return '' }
-  return new Date(unixSec * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+  return new Date(unixSec * 1000).toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' })
 }
 
 function getDateLabel(unixSec) {
-  if (!unixSec) { return 'Сегодня' }
+  if (!unixSec) { return t('messenger.today') }
   const d = new Date(unixSec * 1000)
   const today = new Date()
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
-  if (d.toDateString() === today.toDateString()) { return 'Сегодня' }
-  if (d.toDateString() === yesterday.toDateString()) { return 'Вчера' }
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+  if (d.toDateString() === today.toDateString()) { return t('messenger.today') }
+  if (d.toDateString() === yesterday.toDateString()) { return t('messenger.yesterday') }
+  const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+  return d.toLocaleDateString(tag, { day: 'numeric', month: 'long' })
+}
+
+function isImage(filePath) {
+  const ext = filePath.split('.').pop().toLowerCase()
+  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)
+}
+
+function fileName(filePath) {
+  return filePath.split('/').pop()
+}
+
+function fileUrl(filePath) {
+  return `${API_BASE}/files/rawdownload?path=${encodeURIComponent(filePath)}&user_id=${session.userId}`
 }
 
 function getInitials(name, isOwn) {
@@ -814,6 +1018,13 @@ onUnmounted(() => {
   font-weight: 700;
   flex-shrink: 0;
   border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.msg-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .msg.own .msg-avatar {
@@ -863,7 +1074,179 @@ onUnmounted(() => {
   opacity: 0.8;
 }
 
-.attach-chip { font-size: 0.8rem; margin-top: 4px; opacity: 0.85; }
+/* ── Reply ── */
+.reply-quote {
+  background: rgba(255, 255, 255, 0.18);
+  border-left: 3px solid #ffffff;
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.msg.own .reply-quote {
+  background: rgba(255, 255, 255, 0.22);
+  border-left-color: #ffffff;
+}
+
+.msg:not(.own) .reply-quote {
+  background: rgba(124, 58, 237, 0.12);
+  border-left-color: var(--accent, #7c3aed);
+}
+
+.reply-sender {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.msg:not(.own) .reply-sender {
+  color: var(--accent, #7c3aed);
+}
+
+.reply-text {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.msg:not(.own) .reply-text {
+  color: var(--text, #1f2937);
+  opacity: 0.85;
+}
+
+.msg-actions {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: -68px;
+  display: none;
+  gap: 4px;
+  z-index: 3;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Для своих сообщений (row-reverse, справа от экрана) кнопки уходили бы
+   за правый край и обрезались — выносим их влево от пузыря. */
+.msg.own .msg-actions {
+  right: auto;
+  left: -68px;
+}
+
+.msg:hover .msg-actions { display: inline-flex; }
+
+.reply-btn,
+.edit-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, color 0.15s;
+}
+
+.reply-btn:hover,
+.edit-btn:hover { background: var(--surface-alt); color: var(--accent, #7c3aed); }
+
+.msg-edited {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.msg-content { position: relative; }
+
+.reply-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  background: rgba(124, 58, 237, 0.08);
+  border-left: 3px solid var(--accent, #7c3aed);
+  border-radius: 6px;
+}
+
+.reply-preview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.reply-preview-sender {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent, #7c3aed);
+}
+
+.reply-preview-text {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reply-preview-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
+}
+.reply-preview-close:hover { color: var(--danger, #dc2626); }
+
+.msg.highlight .msg-bubble {
+  outline: 2px solid var(--accent, #7c3aed);
+  outline-offset: 2px;
+  transition: outline-color 0.3s;
+}
+
+.attach-block {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attach-image-link {
+  display: block;
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 280px;
+}
+
+.attach-preview {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+}
+
+.attach-chip { font-size: 0.8rem; margin-top: 4px; opacity: 0.95; }
 .attach-download {
   display: inline-flex;
   align-items: center;
@@ -871,8 +1254,22 @@ onUnmounted(() => {
   color: var(--accent, #7c3aed);
   text-decoration: none;
   cursor: pointer;
+  font-weight: 600;
 }
-.attach-download:hover { opacity: 0.8; }
+.attach-download:hover { opacity: 0.85; }
+
+/* На пузырях своих сообщений (фон — accent) фиолетовый текст сливается
+   с фоном; используем bubble-out-fg (контрастный к accent). */
+.msg.own .attach-download {
+  color: var(--bubble-out-fg, #ffffff);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.55);
+  text-underline-offset: 2px;
+}
+.msg.own .attach-download:hover {
+  text-decoration-color: var(--bubble-out-fg, #ffffff);
+  opacity: 1;
+}
 
 /* ── Поле ввода ── */
 .chat-input-area {
@@ -1040,6 +1437,40 @@ textarea::placeholder { color: var(--text-muted); }
   /* Чуть меньше пузырей */
   .msg { max-width: 88%; }
   .chat-body { padding: 12px 12px; }
+
+  /* Действия над сообщением — hover на тач-устройствах не работает,
+     поэтому кнопки всегда видны и лежат под пузырём, прижимаясь к его краю
+     (правому для своих сообщений, левому — для входящих). */
+  .msg-actions {
+    position: static;
+    transform: none;
+    display: inline-flex !important;
+    margin-top: 6px;
+    gap: 8px;
+    opacity: 0.85;
+    align-self: flex-start;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    border-radius: 0;
+  }
+  .msg.own .msg-actions { align-self: flex-end; }
+
+  .reply-btn,
+  .edit-btn {
+    width: 38px;
+    height: 38px;
+    background: var(--surface-alt, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .reply-btn:active,
+  .edit-btn:active { opacity: 1; background: var(--accent, #7c3aed); color: #fff; border-color: transparent; }
+
+  /* Метка «изменено» не должна жаться к кнопкам — переносим на следующую
+     строку при необходимости. */
+  .msg-edited { display: inline-block; }
 }
 
 /* ── Toast ── */
