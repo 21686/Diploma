@@ -26,7 +26,7 @@ std::string toHex(const std::vector<uint8_t>& bytes) {
 
 std::tuple<std::vector<uint8_t>, error> fromHex(const std::string& hex) {
   if (hex.size() % 2 != 0) {
-    return {{}, errors::New("Invalid hex string length")};
+    return {std::vector<uint8_t>{}, errors::New("Invalid hex string length")};
   }
 
   std::vector<uint8_t> out;
@@ -52,7 +52,7 @@ std::tuple<std::vector<uint8_t>, error> fromHex(const std::string& hex) {
     int high = 0;
     int low = 0;
     if (!digit(hex[i], high) || !digit(hex[i + 1], low)) {
-      return {{}, errors::New("Invalid hex character")};
+      return {std::vector<uint8_t>{}, errors::New("Invalid hex character")};
     }
     out.push_back(static_cast<uint8_t>((high << 4) | low));
   }
@@ -81,7 +81,7 @@ std::tuple<std::vector<uint8_t>, error> pbkdf2(const std::string& password,
       static_cast<int>(salt.size()), iterations, EVP_sha256(), outputLen,
       output.data());
   if (rc != 1) {
-    return {{}, errors::New("PBKDF2 derivation failed")};
+    return {std::vector<uint8_t>{}, errors::New("PBKDF2 derivation failed")};
   }
   return {output, nullptr};
 }
