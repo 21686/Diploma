@@ -184,11 +184,10 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 
-const { t, locale } = useI18n()
+const { t, tm, locale } = useI18n()
 const session = useSessionStore()
-const API = API_BASE
 
 // ── State ─────────────────────────────────────────────────────────────────────
 const today = new Date()
@@ -209,7 +208,13 @@ const myDeptId    = ref(0)
 const newEvent = ref({ title: '', time: '09:00', departmentId: 0 })
 
 // ── Константы ─────────────────────────────────────────────────────────────────
-const weekdays = computed(() => t('calendar.weekdays'))
+// tm() возвращает «сырое» сообщение (массив/объект). t() стрингифицирует
+// массив — поэтому именно tm для weekdays. Зависимость от locale обеспечивает
+// реактивность при переключении языка.
+const weekdays = computed(() => {
+    void locale.value
+    return tm('calendar.weekdays')
+})
 
 function priorityLabel(p) {
     return {
@@ -325,7 +330,7 @@ function monthRange() {
 async function loadEvents() {
     const { dateFrom, dateTo } = monthRange()
     try {
-        const r = await fetch(`${API}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
+        const r = await fetch(`${getApiBase()}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
         const data = await r.json()
         events.value = data.events || []
     } catch (e) {
@@ -336,7 +341,7 @@ async function loadEvents() {
 async function loadBoardCards() {
     if (!session.userId) return
     try {
-        const r = await fetch(`${API}/boards?user_id=${session.userId}`)
+        const r = await fetch(`${getApiBase()}/boards?user_id=${session.userId}`)
         const data = await r.json()
         const boards = data.boards || []
 
@@ -345,7 +350,7 @@ async function loadBoardCards() {
 
         for (const board of boards) {
             try {
-                const br = await fetch(`${API}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+                const br = await fetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
                 const bd = await br.json()
                 for (const card of (bd.cards || [])) {
                     if (card.deadline && card.deadline >= dateFrom && card.deadline <= dateTo) {
@@ -367,7 +372,7 @@ async function loadAll() {
 
 async function loadDeptHeadStatus() {
     try {
-        const r = await fetch(`${API}/calendar/department-head?user_id=${session.userId}`)
+        const r = await fetch(`${getApiBase()}/calendar/department-head?user_id=${session.userId}`)
         const data = await r.json()
         isDeptHead.value = data.is_head || false
         myDeptId.value   = data.department_id || 0
@@ -394,7 +399,7 @@ async function createEvent() {
     const eventDate = Math.floor(new Date(y, m - 1, d).getTime() / 1000)
 
     try {
-        const r = await fetch(`${API}/calendar/events/create`, {
+        const r = await fetch(`${getApiBase()}/calendar/events/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -417,7 +422,7 @@ async function createEvent() {
 
 async function deleteEvent(ev) {
     try {
-        await fetch(`${API}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
+        await fetch(`${getApiBase()}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
             method: 'DELETE',
         })
         events.value = events.value.filter(e => e.event_id !== ev.event_id)

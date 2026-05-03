@@ -1127,7 +1127,7 @@ onUnmounted(() => {
   top: 50%;
   transform: translateY(-50%);
   right: -68px;
-  display: none;
+  display: inline-flex;
   gap: 4px;
   z-index: 3;
   padding: 2px;
@@ -1135,7 +1135,11 @@ onUnmounted(() => {
   border: 1px solid var(--border);
   border-radius: 999px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  opacity: 0.85;
+  transition: opacity .15s;
 }
+.msg-actions:hover,
+.msg:hover .msg-actions { opacity: 1; }
 
 /* Для своих сообщений (row-reverse, справа от экрана) кнопки уходили бы
    за правый край и обрезались — выносим их влево от пузыря. */
@@ -1143,8 +1147,6 @@ onUnmounted(() => {
   right: auto;
   left: -68px;
 }
-
-.msg:hover .msg-actions { display: inline-flex; }
 
 .reply-btn,
 .edit-btn {

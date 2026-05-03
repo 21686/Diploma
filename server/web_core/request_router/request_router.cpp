@@ -171,21 +171,20 @@ std::string extractMultipartFilename(const crow::multipart::part& part) {
   return "upload";
 }
 
-// Resolves the original filename, preferring the multipart Content-Disposition
-// header but falling back to the `original_name` form field when the header
-// gave only a generic placeholder. Some mobile WebViews (Capacitor, Tauri WKWebView)
-// strip the real filename and substitute "untitled" or "blob" — this fallback
-// recovers the real name.
+// Resolves the original filename. Prefers the explicit `original_name` form
+// field (the client always sets it from File.name) over the multipart
+// Content-Disposition header — Crow's parser sometimes loses the latter after
+// a preceding binary part, and mobile WebViews (Capacitor, Tauri WKWebView)
+// substitute "untitled"/"blob"/"upload" in the header. Only when neither
+// source yields a real name do we fall back to the header's value (typically
+// "upload"), which the caller turns into a synthetic "attachment_<ts>.<ext>".
 std::string resolveOriginalFilename(const crow::multipart::part& filePart,
                                     const crow::multipart::part& originalNamePart) {
-  auto headerName = extractMultipartFilename(filePart);
-  if (!isGenericUploadName(headerName)) {
-    return headerName;
-  }
   auto formName = stripDirComponents(originalNamePart.body);
   if (!formName.empty() && !isGenericUploadName(formName)) {
     return formName;
   }
+  auto headerName = extractMultipartFilename(filePart);
   return headerName;
 }
 
