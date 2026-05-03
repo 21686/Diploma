@@ -237,14 +237,15 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 
+const API_BASE = getApiBase()
 const { t, locale } = useI18n()
 const session = useSessionStore()
 
 const ownAvatarUrl = computed(() => {
   if (!session.avatarPath || !session.userId) return ''
-  return `${API_BASE}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+  return `${getApiBase()}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
 })
 
 // ── Мобайл: переключение панелей ─────────────────────────────────────────────

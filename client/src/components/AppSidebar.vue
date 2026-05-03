@@ -233,16 +233,16 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 
+const API = getApiBase()
 const { t, locale } = useI18n()
 const session = useSessionStore()
 const route   = useRoute()
-const API     = API_BASE
 
 const avatarUrl = computed(() => {
     if (!session.avatarPath || !session.userId) return ''
-    return `${API}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+    return `${getApiBase()}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
 })
 
 // ── Состояние сайдбара ────────────────────────────────────────────────────────

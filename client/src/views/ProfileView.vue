@@ -249,9 +249,10 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore, PALETTES } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 import { setAppLocale } from '../i18n/index.js'
 
+const API_BASE = getApiBase()
 const { t, locale } = useI18n()
 const currentLocale = computed(() => locale.value)
 
