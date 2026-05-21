@@ -59,7 +59,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE, clearServerUrl } from '../api.js'
+import { getApiBase, clearServerUrl } from '../api.js'
 
 const { t } = useI18n()
 const router  = useRouter()
@@ -88,7 +88,7 @@ async function login() {
 
   loading.value = true
   try {
-    const response = await fetch(`${API_BASE}/auth/login`, {
+    const response = await fetch(`${getApiBase()}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

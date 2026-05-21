@@ -136,16 +136,16 @@
                     target="_blank"
                     class="attach-image-link"
                   >
-                    <img :src="fileUrl(msg.attached_file_path)" :alt="fileName(msg.attached_file_path)" class="attach-preview" />
+                    <img :src="fileUrl(msg.attached_file_path)" :alt="displayFileName(msg)" class="attach-preview" />
                   </a>
                   <a
                     class="attach-chip attach-download"
                     :href="fileUrl(msg.attached_file_path)"
-                    :download="fileName(msg.attached_file_path)"
+                    :download="displayFileName(msg)"
                     target="_blank"
                   >
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    {{ fileName(msg.attached_file_path) }}
+                    {{ displayFileName(msg) }}
                   </a>
                 </div>
               </div>
@@ -580,16 +580,21 @@ async function sendMessage() {
 
   // Загружаем файл на сервер и получаем относительный путь.
   // Храним в сообщении сам путь, чтобы потом можно было скачать файл.
+  // Имя файла сохраняем отдельно — оно идёт в attached_file_name и
+  // используется при отображении и скачивании, чтобы оригинальное имя
+  // не зависело от того, как мультипарт-хедер дошёл до бекенда.
   let attachedFilePath = ''
+  let attachedFileName = ''
   if (hasFile) {
+    const originalName = selectedFile.value.name || ''
     try {
       const form = new FormData()
       form.append('user_id', String(userId))
       // original_name отправляем ДО файла, чтобы Crow гарантированно
       // распарсил текстовое поле (иначе после бинарного file-парта
       // мультипарт-парсер иногда пропускает текст-части).
-      form.append('original_name', selectedFile.value.name || '')
-      form.append('file', selectedFile.value, selectedFile.value.name || '')
+      form.append('original_name', originalName)
+      form.append('file', selectedFile.value, originalName)
       const uploadRes = await fetch(`${API_BASE}/attachments/upload`, {
         method: 'POST',
         body: form,
@@ -601,6 +606,9 @@ async function sendMessage() {
       }
       const uploadData = await uploadRes.json()
       attachedFilePath = uploadData.path || ''
+      // Предпочитаем имя из локального File-объекта (всегда корректное),
+      // и только при его отсутствии — то, что вернул сервер.
+      attachedFileName = originalName || uploadData.name || ''
     } catch {
       showToast(t('messenger.attachmentError'))
       sending.value = false
@@ -616,6 +624,7 @@ async function sendMessage() {
     chat_id: currentChatId.value,
     text_content: textContent,
     attached_file_path: attachedFilePath,
+    attached_file_name: attachedFileName,
     reply_to_message_id: replyTo.value ? replyTo.value.message_id : 0,
   }
 
@@ -623,13 +632,15 @@ async function sendMessage() {
   const tempKey = `temp-${Date.now()}`
   const tempMsg = {
     key: tempKey,
+    sender_id: userId,
     sender_name: userName,
     text_content: textContent,
     attached_file_path: attachedFilePath,
+    attached_file_name: attachedFileName,
     reply_to_message_id: replyTo.value ? replyTo.value.message_id : 0,
     reply_to_text: replyTo.value ? replyTo.value.text_content : '',
     reply_to_sender: replyTo.value ? replyTo.value.sender_name : '',
-    sent_at: null,
+    sent_at: Math.floor(Date.now() / 1000),
     isOwn: true,
     sending: true,
     failed: false,
@@ -667,6 +678,9 @@ async function sendMessage() {
           if (data.message_id > lastMessageId.value) {
             lastMessageId.value = data.message_id
           }
+        }
+        if (data.sent_at) {
+          messages.value[idx].sent_at = data.sent_at
         }
       }
     }
@@ -724,6 +738,16 @@ function isImage(filePath) {
 
 function fileName(filePath) {
   return filePath.split('/').pop()
+}
+
+// Возвращает имя для отображения в чате. Предпочитает оригинальное имя,
+// сохранённое в attached_file_name, и падает обратно к basename пути для
+// старых сообщений, у которых поле ещё не заполнено.
+function displayFileName(msg) {
+  if (msg && msg.attached_file_name) {
+    return msg.attached_file_name
+  }
+  return fileName(msg && msg.attached_file_path ? msg.attached_file_path : '')
 }
 
 function fileUrl(filePath) {

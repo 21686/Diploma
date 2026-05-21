@@ -2,10 +2,12 @@
 
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -2977,6 +2979,41 @@ std::string pulseContainerName() {
   return kDefaultPulseContainer;
 }
 
+// Fallback path: run `docker <action> <container>` via subprocess and capture
+// stderr. Used when /var/run/docker.sock is not mounted into the pulse-server
+// container, but the host still has a working docker CLI on PATH.
+DockerApiResult runDockerCli(const std::string& container,
+                             const std::string& action) {
+  DockerApiResult result;
+  const auto command = "docker " + action + " " + container + " 2>&1";
+  auto* pipe = ::popen(command.c_str(), "r");
+  if (pipe == nullptr) {
+    result.message =
+        std::string("popen(): ") + std::strerror(errno);
+    return result;
+  }
+  std::string output;
+  char buf[kDockerSocketRecvBuf];
+  while (std::fgets(buf, sizeof(buf), pipe) != nullptr) {
+    output.append(buf);
+  }
+  const auto closeStatus = ::pclose(pipe);
+  if (closeStatus == -1) {
+    result.message =
+        std::string("pclose(): ") + std::strerror(errno);
+    return result;
+  }
+  if (WIFEXITED(closeStatus) && WEXITSTATUS(closeStatus) == 0) {
+    result.ok = true;
+    result.status = 200;
+    return result;
+  }
+  result.status =
+      WIFEXITED(closeStatus) ? WEXITSTATUS(closeStatus) : -1;
+  result.message = output.empty() ? "docker CLI failed" : output;
+  return result;
+}
+
 }  // namespace
 
 error RequestRouter::HandleAdminServerAction(const crow::request& req,
@@ -3025,6 +3062,8 @@ error RequestRouter::HandleAdminServerAction(const crow::request& req,
   response["action"] = action;
   response["container"] = container;
 
+  // Try the Docker Engine API first (works only if /var/run/docker.sock is
+  // mounted into the pulse-server container).
   const auto apiResult = callDockerApi(container, action);
   if (apiResult.ok) {
     response["ok"] = true;
@@ -3036,12 +3075,27 @@ error RequestRouter::HandleAdminServerAction(const crow::request& req,
 
   logger->Error("Docker API " + action + " failed: " + apiResult.message);
 
-  // Fallback: if Docker socket is not mounted, handle 'restart' by exiting —
+  // Fall back to running `docker <action> <container>` via subprocess. This
+  // covers deployments where the unix socket is not mounted but the docker
+  // CLI is reachable (e.g. server runs as a systemd unit on the host).
+  const auto cliResult = runDockerCli(container, action);
+  if (cliResult.ok) {
+    response["ok"] = true;
+    response["via"] = "docker-cli";
+    response["status"] = cliResult.status;
+    this->writeJson(res, 200, response);
+    return nullptr;
+  }
+
+  logger->Error("Docker CLI " + action + " failed: " + cliResult.message);
+
+  // Last-resort fallback: handle 'restart' by exiting the current process —
   // compose restart policy (unless-stopped) will bring the container back up.
   if (action == "restart") {
     response["ok"] = true;
     response["via"] = "self-exit";
-    response["note"] = "Docker API unreachable; relying on restart policy";
+    response["note"] =
+        "Docker API and CLI unreachable; relying on restart policy";
     this->writeJson(res, 200, response);
     std::thread([]() {
       std::this_thread::sleep_for(
@@ -3052,10 +3106,12 @@ error RequestRouter::HandleAdminServerAction(const crow::request& req,
   }
 
   response["ok"] = false;
-  response["error"] = apiResult.message;
+  response["error"] = cliResult.message;
+  response["api_error"] = apiResult.message;
   response["hint"] =
-      "Mount /var/run/docker.sock into the pulse-server container to enable "
-      "start/stop from the admin panel.";
+      "Mount /var/run/docker.sock into the pulse-server container or make "
+      "the docker CLI reachable on PATH to enable start/stop from the admin "
+      "panel.";
   this->writeJson(res, 503, response);
   return nullptr;
 }

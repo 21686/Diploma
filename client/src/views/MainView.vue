@@ -122,14 +122,14 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 
 const { t } = useI18n()
 const session = useSessionStore()
 
 const avatarUrl = computed(() => {
   if (!session.avatarPath || !session.userId) return ''
-  return `${API_BASE}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
+  return `${getApiBase()}/files/rawdownload?path=${encodeURIComponent(session.avatarPath)}&user_id=${session.userId}`
 })
 </script>
 

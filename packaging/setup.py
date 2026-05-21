@@ -109,6 +109,24 @@ def _cleanup_old_backups(folder: str, keep: int):
         pass
 
 
+def _resolve_backup_folder(cfg: dict) -> str:
+    """Возвращает абсолютный путь до папки бэкапов.
+
+    Если в конфиге пусто/пробелы — используем BACKUP_DEFAULT_DIR. Это нужно,
+    потому что админ-панель может прислать пустую строку: dict.get(..., default)
+    в этом случае default не возвращает.
+    Относительные пути приводим к абсолютным относительно INSTALL_DIR, иначе
+    бэкапы оседали бы в CWD сервера и их было бы трудно найти.
+    """
+    raw = (cfg.get("folder") or "").strip()
+    if not raw:
+        return str(BACKUP_DEFAULT_DIR)
+    p = Path(raw)
+    if not p.is_absolute():
+        p = INSTALL_DIR / p
+    return str(p)
+
+
 def _run_backup() -> dict:
     cfg = _load_backup_config()
     db_cfg_path = INSTALL_DIR / "db_config.json"
@@ -119,12 +137,12 @@ def _run_backup() -> dict:
 
     db_user = db_cfg.get("user", "pulse")
     db_name = db_cfg.get("dbname", "corporate_system")
-    folder  = cfg.get("folder", str(BACKUP_DEFAULT_DIR))
+    folder  = _resolve_backup_folder(cfg)
 
     try:
         Path(folder).mkdir(parents=True, exist_ok=True)
     except Exception as e:
-        return {"ok": False, "error": f"Не удалось создать директорию: {e}"}
+        return {"ok": False, "error": f"Не удалось создать директорию '{folder}': {e}"}
 
     ts       = time.strftime("%Y%m%d_%H%M%S")
     filename = f"pulse_backup_{ts}.sql"
@@ -147,7 +165,7 @@ def _run_backup() -> dict:
     keep = int(cfg.get("keep_count", 10))
     _cleanup_old_backups(folder, keep)
 
-    return {"ok": True, "file": str(filepath), "size": filepath.stat().st_size}
+    return {"ok": True, "folder": folder, "file": str(filepath), "size": filepath.stat().st_size}
 
 
 def _backup_scheduler():
@@ -181,10 +199,15 @@ def _backup_scheduler():
             continue
 
         _last_backup_at = time.time()
-        threading.Thread(target=_run_backup, daemon=True).start()
+        def _do_scheduled_backup():
+            res = _run_backup()
+            _log(f"Авто-бэкап: {res}", "success" if res.get("ok") else "error")
+        threading.Thread(target=_do_scheduled_backup, daemon=True).start()
 
 
 def _list_backups(folder: str) -> list[dict]:
+    if not (folder or "").strip():
+        return []
     try:
         p = Path(folder)
         if not p.exists():
@@ -1207,8 +1230,8 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
 
         if path == "/api/backup/list":
             cfg = _load_backup_config()
-            folder = cfg.get("folder", str(BACKUP_DEFAULT_DIR))
-            _send_json(self, {"backups": _list_backups(folder)})
+            folder = _resolve_backup_folder(cfg)
+            _send_json(self, {"folder": folder, "backups": _list_backups(folder)})
             return
 
         if path == "/api/events":
@@ -1599,8 +1622,13 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             cfg  = _load_backup_config()
             cfg.update({k: body[k] for k in body if k in
                         ("enabled", "frequency", "time", "day_of_week", "folder", "keep_count")})
+            # Нормализуем папку: подрезаем пробелы и переходим к дефолту,
+            # если пользователь оставил поле пустым. Иначе планировщик
+            # попытается записать дамп в CWD сервера, что неочевидно.
+            raw_folder = (cfg.get("folder") or "").strip()
+            cfg["folder"] = raw_folder or str(BACKUP_DEFAULT_DIR)
             _save_backup_config(cfg)
-            _send_json(self, {"ok": True})
+            _send_json(self, {"ok": True, "folder": cfg["folder"]})
             return
 
         if path == "/api/backup/run":

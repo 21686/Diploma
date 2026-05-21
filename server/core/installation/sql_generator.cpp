@@ -192,6 +192,7 @@ CREATE TABLE IF NOT EXISTS Messages (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     text_content TEXT,
     attached_file_path VARCHAR(1024),
+    attached_file_name VARCHAR(1024),
     reply_to_message_id BIGINT DEFAULT NULL,
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
     FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
@@ -202,6 +203,11 @@ CREATE TABLE IF NOT EXISTS Messages (
 -- CREATE TABLE IF NOT EXISTS не трогает существующую таблицу, поэтому нужна
 -- отдельная инструкция ALTER.
 ALTER TABLE Messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT DEFAULT NULL;
+
+-- Миграция: добавляем attached_file_name (оригинальное имя файла для отображения).
+-- Старые строки получают NULL — клиент в этом случае показывает basename из
+-- attached_file_path как раньше.
+ALTER TABLE Messages ADD COLUMN IF NOT EXISTS attached_file_name VARCHAR(1024);
 
 DO $mig$
 BEGIN

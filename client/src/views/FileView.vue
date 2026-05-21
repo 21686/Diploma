@@ -3,11 +3,10 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
-import { API_BASE } from '@/api.js'
+import { getApiBase } from '@/api.js'
 
 const { t, locale } = useI18n()
 const session = useSessionStore()
-const apiBase = API_BASE
 
 const isMobile = ref(window.innerWidth <= 768)
 window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
@@ -52,7 +51,7 @@ function showToast(msg, type = 'success') {
 
 async function loadFolders() {
   try {
-    const res = await fetch(`${apiBase}/files/folders?user_id=${session.userId}`)
+    const res = await fetch(`${getApiBase()}/files/folders?user_id=${session.userId}`)
     if (!res.ok) return
     const data = await res.json()
     folders.value = data.folders || []
@@ -67,7 +66,7 @@ async function openFolder(folder) {
   loading.value = true
   try {
     const res = await fetch(
-      `${apiBase}/files/contents?folder_id=${folder.folder_id}&user_id=${session.userId}`
+      `${getApiBase()}/files/contents?folder_id=${folder.folder_id}&user_id=${session.userId}`
     )
     if (!res.ok) { showToast(t('common.error'), 'error'); return }
     const data = await res.json()
@@ -136,7 +135,7 @@ async function uploadFile(file) {
     form.append('original_name', file.name || '')
     form.append('file', file, file.name || '')
 
-    const res = await fetch(`${apiBase}/files/upload`, {
+    const res = await fetch(`${getApiBase()}/files/upload`, {
       method: 'POST',
       body: form,
     })
@@ -159,7 +158,7 @@ async function uploadFile(file) {
 async function downloadFile(file) {
   try {
     const res = await fetch(
-      `${apiBase}/files/download?file_id=${file.file_id}&user_id=${session.userId}`
+      `${getApiBase()}/files/download?file_id=${file.file_id}&user_id=${session.userId}`
     )
     if (!res.ok) { showToast(t('files.downloadError'), 'error'); return }
     const blob = await res.blob()
@@ -180,7 +179,7 @@ async function deleteFile(file) {
   if (!confirm(t('files.deleteConfirm'))) return
   try {
     const res = await fetch(
-      `${apiBase}/files/delete?file_id=${file.file_id}&user_id=${session.userId}`,
+      `${getApiBase()}/files/delete?file_id=${file.file_id}&user_id=${session.userId}`,
       { method: 'DELETE' }
     )
     if (!res.ok) { showToast(t('common.error'), 'error'); return }

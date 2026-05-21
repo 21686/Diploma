@@ -1848,16 +1848,18 @@ async function serverAction(action) {
     let data = {};
     try { data = await res.json(); } catch {}
     if (!res.ok || data.ok === false) {
-      const msg = data.error || data.hint || `HTTP ${res.status}`;
-      showToast(`Не удалось: ${msg}`, 'error');
+      const reason = data.error || data.hint || `HTTP ${res.status}`;
+      const note = (data.hint && data.error) ? `\n${data.hint}` : '';
+      showToast(`Не удалось: ${reason}${note}`, 'error');
       return;
     }
+    const via = data.via ? ` (${data.via})` : '';
     if (action === 'restart') {
-      showToast('Сервер перезагружается…', 'ok');
+      showToast(`Сервер перезагружается…${via}`, 'ok');
     } else if (action === 'stop') {
-      showToast('Сервер остановлен', 'ok');
+      showToast(`Сервер остановлен${via}`, 'ok');
     } else {
-      showToast('Запрос отправлен', 'ok');
+      showToast(`Сервер запущен${via}`, 'ok');
     }
   } catch (e) {
     showToast('Связь с сервером потеряна (ожидаемо при перезагрузке)', 'ok');

@@ -108,6 +108,11 @@ error MessengerService::buildProtoMessage(const nlohmann::json& body,
     outMsg.set_attached_file_path(
         body["attached_file_path"].get<std::string>());
   }
+  if (body.contains("attached_file_name") &&
+      body["attached_file_name"].is_string()) {
+    outMsg.set_attached_file_name(
+        body["attached_file_name"].get<std::string>());
+  }
   if (body.contains("reply_to_message_id") &&
       body["reply_to_message_id"].is_number_integer()) {
     outMsg.set_reply_to_message_id(
@@ -125,6 +130,7 @@ nlohmann::json MessengerService::protoToJson(const ChatMessage& msg) {
   entry["chat_id"] = msg.chat_id();
   entry["text_content"] = msg.text_content();
   entry["attached_file_path"] = msg.attached_file_path();
+  entry["attached_file_name"] = msg.attached_file_name();
   entry["sent_at"] = msg.sent_at();
   entry["reply_to_message_id"] = msg.reply_to_message_id();
   entry["reply_to_text"] = msg.reply_to_text();
@@ -333,12 +339,13 @@ error SendMessageCallState::saveToDb(int64_t* outMessageId,
     const auto replyId = this->request.reply_to_message_id();
     const auto query =
         "INSERT INTO Messages (chat_id, sender_id, text_content, "
-        "attached_file_path, reply_to_message_id) "
+        "attached_file_path, attached_file_name, reply_to_message_id) "
         "VALUES (" +
         transaction.quote(this->request.chat_id()) + ", " +
         transaction.quote(this->request.sender_id()) + ", " +
         transaction.quote(this->request.text_content()) + ", " +
         transaction.quote(this->request.attached_file_path()) + ", " +
+        transaction.quote(this->request.attached_file_name()) + ", " +
         (replyId > 0 ? transaction.quote(replyId) : std::string("NULL")) +
         ") RETURNING message_id, EXTRACT(EPOCH FROM sent_at)::bigint AS "
         "sent_epoch";
@@ -433,7 +440,7 @@ error GetChatHistoryCallState::loadFromDb(
     std::string query =
         "SELECT m.message_id, m.sender_id, e.full_name AS sender_name, "
         "       d.name AS department, m.chat_id, m.text_content, "
-        "       m.attached_file_path, "
+        "       m.attached_file_path, m.attached_file_name, "
         "       EXTRACT(EPOCH FROM m.sent_at)::bigint AS sent_epoch, "
         "       m.reply_to_message_id, "
         "       rm.text_content AS reply_to_text, "
@@ -475,6 +482,9 @@ error GetChatHistoryCallState::loadFromDb(
       msg.set_attached_file_path(row["attached_file_path"].is_null()
                                      ? ""
                                      : row["attached_file_path"].c_str());
+      msg.set_attached_file_name(row["attached_file_name"].is_null()
+                                     ? ""
+                                     : row["attached_file_name"].c_str());
       msg.set_sent_at(row["sent_epoch"].as<int64_t>());
 
       if (!row["department"].is_null()) {
