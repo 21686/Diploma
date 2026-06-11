@@ -41,4 +41,11 @@
 *.dwo
 build/
 client/node_modules/
+client/dist/
 server/generated/
+generated/
+client/.vite/
+installer/server
+installer/server.exe
+dist/
+/dist

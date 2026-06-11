@@ -8,10 +8,10 @@ namespace sqlgen {
 
 SqlGenerator::SqlGenerator(const std::string& configPath,
                            const std::string& outputPath)
-    : configPath_(configPath),
-      outputPath_(std::filesystem::path(outputPath)
-                      .replace_extension(".sql")
-                      .string()) {}
+    : configPath(configPath),
+      outputPath(std::filesystem::path(outputPath)
+                     .replace_extension(".sql")
+                     .string()) {}
 
 error SqlGenerator::Generate() {
   // Parse install_config.json
@@ -56,9 +56,9 @@ error SqlGenerator::Generate() {
 // ───────────────────────────────────────────────────────────
 
 error SqlGenerator::parseConfig(Json::Value& root) const {
-  std::ifstream configFile(configPath_);
+  std::ifstream configFile(this->configPath);
   if (!configFile.is_open()) {
-    return errors::New("Unable to open config file: " + configPath_);
+    return errors::New("Unable to open config file: " + this->configPath);
   }
 
   Json::CharReaderBuilder builder;
@@ -73,9 +73,9 @@ error SqlGenerator::parseConfig(Json::Value& root) const {
 }
 
 error SqlGenerator::writeSqlToFile(const std::string& sql) const {
-  std::ofstream outFile(outputPath_);
+  std::ofstream outFile(this->outputPath);
   if (!outFile.is_open()) {
-    return errors::New("Unable to create output SQL file: " + outputPath_);
+    return errors::New("Unable to create output SQL file: " + this->outputPath);
   }
   outFile << sql;
   outFile.close();
@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS Departments (
     department_id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     description TEXT NOT NULL,
+    head_id INT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -122,14 +123,33 @@ CREATE TABLE IF NOT EXISTS Employees (
     position VARCHAR(255) NOT NULL,
     password_hash TEXT NOT NULL,
     accessible_folders JSONB,
+    avatar_path VARCHAR(1024),
     status VARCHAR(20) NOT NULL CHECK (status IN ('работает', 'уволен')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Backfill columns for older installations that predate avatar_path/status.
+ALTER TABLE Employees ADD COLUMN IF NOT EXISTS avatar_path VARCHAR(1024);
+ALTER TABLE Employees ADD COLUMN IF NOT EXISTS status VARCHAR(20);
+UPDATE Employees SET status = 'работает' WHERE status IS NULL OR status = '';
+
 CREATE INDEX IF NOT EXISTS idx_employees_email ON Employees(email);
 CREATE INDEX IF NOT EXISTS idx_employees_status ON Employees(status);
 CREATE INDEX IF NOT EXISTS idx_employees_folders ON Employees USING GIN (accessible_folders);
+
+-- Table: Sessions (client auth tokens)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  SERIAL PRIMARY KEY,
+    employee_id INT NOT NULL,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '24 hours'),
+    FOREIGN KEY (employee_id) REFERENCES Employees(employee_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
 
 -- Junction table: EmployeeDepartments (many-to-many)
 CREATE TABLE IF NOT EXISTS EmployeeDepartments (
@@ -172,9 +192,36 @@ CREATE TABLE IF NOT EXISTS Messages (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     text_content TEXT,
     attached_file_path VARCHAR(1024),
+    attached_file_name VARCHAR(1024),
+    reply_to_message_id BIGINT DEFAULT NULL,
     FOREIGN KEY (chat_id) REFERENCES Chats(chat_id) ON DELETE CASCADE,
-    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT
+    FOREIGN KEY (sender_id) REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    FOREIGN KEY (reply_to_message_id) REFERENCES Messages(message_id) ON DELETE SET NULL
 );
+
+-- Миграция: добавляем reply_to_message_id в уже существующие БД, где колонки нет.
+-- CREATE TABLE IF NOT EXISTS не трогает существующую таблицу, поэтому нужна
+-- отдельная инструкция ALTER.
+ALTER TABLE Messages ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT DEFAULT NULL;
+
+-- Миграция: добавляем attached_file_name (оригинальное имя файла для отображения).
+-- Старые строки получают NULL — клиент в этом случае показывает basename из
+-- attached_file_path как раньше.
+ALTER TABLE Messages ADD COLUMN IF NOT EXISTS attached_file_name VARCHAR(1024);
+
+DO $mig$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_name = 'messages' AND constraint_name = 'messages_reply_to_message_id_fkey'
+    ) THEN
+        ALTER TABLE Messages
+            ADD CONSTRAINT messages_reply_to_message_id_fkey
+            FOREIGN KEY (reply_to_message_id)
+            REFERENCES Messages(message_id) ON DELETE SET NULL;
+    END IF;
+END
+$mig$;
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat_sent ON Messages(chat_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON Messages(sender_id);
@@ -338,6 +385,76 @@ CREATE INDEX IF NOT EXISTS idx_boardaudit_board    ON BoardAuditLog(board_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_employee ON BoardAuditLog(employee_id);
 CREATE INDEX IF NOT EXISTS idx_boardaudit_logged   ON BoardAuditLog(logged_at);
 
+-- Table: BoardCardChecklists (exactly one checklist per card)
+CREATE TABLE IF NOT EXISTS BoardCardChecklists (
+    checklist_id BIGSERIAL PRIMARY KEY,
+    card_id      BIGINT NOT NULL UNIQUE REFERENCES BoardCards(card_id) ON DELETE CASCADE,
+    board_id     BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    created_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardchecklists_card  ON BoardCardChecklists(card_id);
+CREATE INDEX IF NOT EXISTS idx_boardchecklists_board ON BoardCardChecklists(board_id);
+
+-- Table: BoardCardChecklistItems (many per checklist)
+CREATE TABLE IF NOT EXISTS BoardCardChecklistItems (
+    item_id      BIGSERIAL PRIMARY KEY,
+    checklist_id BIGINT NOT NULL REFERENCES BoardCardChecklists(checklist_id) ON DELETE CASCADE,
+    text         VARCHAR(1000) NOT NULL,
+    is_done      BOOLEAN NOT NULL DEFAULT FALSE,
+    position     INT NOT NULL DEFAULT 0,
+    created_at   BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardchecklistitems_list ON BoardCardChecklistItems(checklist_id);
+
+-- Table: BoardCardComments (add and edit; delete is intentionally not exposed)
+CREATE TABLE IF NOT EXISTS BoardCardComments (
+    comment_id BIGSERIAL PRIMARY KEY,
+    card_id    BIGINT NOT NULL REFERENCES BoardCards(card_id) ON DELETE CASCADE,
+    board_id   BIGINT NOT NULL REFERENCES Boards(board_id) ON DELETE CASCADE,
+    author_id  INT NOT NULL REFERENCES Employees(employee_id) ON DELETE RESTRICT,
+    text       TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    edited_at  BIGINT
+);
+
+CREATE INDEX IF NOT EXISTS idx_boardcomments_card  ON BoardCardComments(card_id);
+CREATE INDEX IF NOT EXISTS idx_boardcomments_board ON BoardCardComments(board_id);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Event Calendar
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- Table: EventCalendar
+CREATE TABLE IF NOT EXISTS EventCalendar (
+    event_id      BIGSERIAL PRIMARY KEY,
+    user_id       INT NOT NULL REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    title         VARCHAR(500) NOT NULL,
+    event_date    BIGINT NOT NULL,
+    event_time    VARCHAR(8) NOT NULL DEFAULT '00:00',
+    department_id INT NOT NULL DEFAULT 0,
+    is_read       BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at    BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_user    ON EventCalendar(user_id);
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_date    ON EventCalendar(event_date);
+CREATE INDEX IF NOT EXISTS idx_eventcalendar_dept    ON EventCalendar(department_id);
+
+-- Table: Sessions (user auth sessions)
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id  BIGSERIAL PRIMARY KEY,
+    employee_id BIGINT NOT NULL REFERENCES Employees(employee_id) ON DELETE CASCADE,
+    token       VARCHAR(256) NOT NULL UNIQUE,
+    expires_at  BIGINT NOT NULL,
+    created_at  BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::bigint
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_token      ON sessions(token);
+CREATE INDEX IF NOT EXISTS idx_sessions_employee   ON sessions(employee_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires    ON sessions(expires_at);
+
 -- Grant privileges to 'admin' user on schema objects
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO admin;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO admin;
@@ -427,10 +544,17 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
     const auto name = dept.get("name", "").asString();
     const auto desc = dept.get("description", "").asString();
 
-    sql << "INSERT INTO Departments (department_id, name, description) "
+    // Determine head_id
+    std::string headSql = "NULL";
+    const auto headName = dept.get("head", "").asString();
+    if (!headName.empty() && outEmployeeIds.count(headName)) {
+      headSql = std::to_string(outEmployeeIds.at(headName));
+    }
+
+    sql << "INSERT INTO Departments (department_id, name, description, head_id) "
            "VALUES ("
         << deptId << ", '" << escapeSqlString(name) << "', '"
-        << escapeSqlString(desc) << "');\n";
+        << escapeSqlString(desc) << "', " << headSql << ");\n";
 
     // Insert all members (not just head)
     if (dept.isMember("members") && dept["members"].isArray()) {
@@ -442,14 +566,11 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
               << outEmployeeIds.at(memberName) << ", " << deptId << ");\n";
         }
       }
-    } else if (dept.isMember("head")) {
+    } else if (!headName.empty() && outEmployeeIds.count(headName)) {
       // Fallback: old config format with only head
-      const auto head = dept.get("head", "").asString();
-      if (!head.empty() && outEmployeeIds.count(head)) {
-        sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
-               "VALUES ("
-            << outEmployeeIds.at(head) << ", " << deptId << ");\n";
-      }
+      sql << "INSERT INTO EmployeeDepartments (employee_id, department_id) "
+             "VALUES ("
+          << outEmployeeIds.at(headName) << ", " << deptId << ");\n";
     }
 
     sql << "\n";
@@ -470,12 +591,6 @@ std::tuple<std::string, error> SqlGenerator::generateEmployeesAndDepartments(
 std::tuple<std::string, error> SqlGenerator::generateChatsAndParticipants(
     const Json::Value& root,
     const std::unordered_map<std::string, int>& employeeIds) const {
-  if (!root.isMember("chats") || !root["chats"].isArray()) {
-    return {"", errors::New("Config: 'chats' array is required")};
-  }
-
-  const auto& chats = root["chats"];
-
   std::ostringstream sql;
   sql << "-- Initial data: Chats and ChatParticipants\n";
   sql << "START TRANSACTION;\n\n";
@@ -488,33 +603,41 @@ std::tuple<std::string, error> SqlGenerator::generateChatsAndParticipants(
   sql << "TRUNCATE TABLE Messages, ChatParticipants, Chats RESTART IDENTITY "
          "CASCADE;\n\n";
 
-  sql << "-- Chats and their participants\n";
-  int chatId = 1;
-  for (const auto& chat : chats) {
-    if (!chat.isObject()) {
-      continue;
-    }
+  sql << "-- General chat (always created, all employees are participants)\n";
+  sql << "INSERT INTO Chats (chat_id, name) VALUES (1, 'Общий чат');\n";
+  for (const auto& [name, employeeId] : employeeIds) {
+    sql << "INSERT INTO ChatParticipants (chat_id, employee_id) VALUES (1, "
+        << employeeId << ");\n";
+  }
+  sql << "\n";
 
-    const auto name = chat.get("name", "").asString();
+  // Additional chats from config (optional)
+  int chatId = 2;
+  if (root.isMember("chats") && root["chats"].isArray()) {
+    const auto& chats = root["chats"];
+    sql << "-- Additional chats from install config\n";
+    for (const auto& chat : chats) {
+      if (!chat.isObject()) {
+        continue;
+      }
 
-    sql << "INSERT INTO Chats (chat_id, name) "
-           "VALUES ("
-        << chatId << ", '" << escapeSqlString(name) << "');\n";
+      const auto name = chat.get("name", "").asString();
+      sql << "INSERT INTO Chats (chat_id, name) VALUES ("
+          << chatId << ", '" << escapeSqlString(name) << "');\n";
 
-    // Insert participants
-    if (chat.isMember("participants") && chat["participants"].isArray()) {
-      for (const auto& participant : chat["participants"]) {
-        const auto participantName = participant.asString();
-        if (employeeIds.count(participantName)) {
-          sql << "INSERT INTO ChatParticipants (chat_id, employee_id) "
-                 "VALUES ("
-              << chatId << ", " << employeeIds.at(participantName) << ");\n";
+      if (chat.isMember("participants") && chat["participants"].isArray()) {
+        for (const auto& participant : chat["participants"]) {
+          const auto participantName = participant.asString();
+          if (employeeIds.count(participantName)) {
+            sql << "INSERT INTO ChatParticipants (chat_id, employee_id) VALUES ("
+                << chatId << ", " << employeeIds.at(participantName) << ");\n";
+          }
         }
       }
-    }
 
-    sql << "\n";
-    ++chatId;
+      sql << "\n";
+      ++chatId;
+    }
   }
 
   // Sync sequence

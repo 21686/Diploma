@@ -1,0 +1,18 @@
+[Unit]
+Description=Pulse Corporate System Server
+Documentation=https://github.com/your/pulse
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pulse/bin
+ExecStartPre=/usr/bin/docker compose -f /opt/pulse/docker-compose.yml up -d postgres
+ExecStart=/opt/pulse/bin/server
+# Feed "2\n" to select "Start server" from the interactive menu
+StandardInput=file:/opt/pulse/start_input.txt
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

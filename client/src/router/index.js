@@ -7,6 +7,12 @@ const routes = [
         redirect: '/auth',
     },
     {
+        path: '/connect',
+        name: 'connect',
+        component: () => import('../views/ConnectView.vue'),
+        meta: { public: true },
+    },
+    {
         path: '/auth',
         name: 'auth',
         component: () => import('../views/AuthView.vue'),
@@ -43,6 +49,16 @@ const routes = [
         component: () => import('../views/BoardView.vue'),
     },
     {
+        path: '/calendar',
+        name: 'calendar',
+        component: () => import('../views/CalendarView.vue'),
+    },
+    {
+        path: '/telemost',
+        name: 'telemost',
+        component: () => import('../views/TelemostView.vue'),
+    },
+    {
         path: '/:pathMatch(.*)*',
         redirect: '/auth',
     },
@@ -53,8 +69,14 @@ const router = createRouter({
     routes,
 })
 
-// Глобальный guard — редирект на /auth если не авторизован
+// Глобальный guard
 router.beforeEach((to) => {
+    // Если сервер не настроен — отправить на /connect (кроме самого /connect)
+    const serverConfigured = typeof window !== 'undefined' && !!localStorage.getItem('pulse_server_url')
+    if (!serverConfigured && to.name !== 'connect') {
+        return { name: 'connect' }
+    }
+
     const session = useSessionStore()
     if (!to.meta.public && !session.isAuthenticated) {
         return { name: 'auth' }

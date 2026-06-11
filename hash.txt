@@ -1,0 +1,32 @@
+Пропала кнопка редактирования в компьютерной версии
+
+Сделать так, чтобы название файла при загрузке созранялось вместе с расширением. Сохраняй название вместе с рассширением в бд. VARCHAR   name - должно быть таким же, как название загруженного файла. - сейчас это все называется upload при загрузке
+
+
+Сделать так, чтобы кнопки в админ панели управления сервером : перезапустить, остановить, запустить - работали не только через терминал, а выполняли соответствующие функции внутри докер контейнера pulse (сейчас возникает ошибка - возможно управление только через терминал)
+Это кнопки:
+
+<div class="server-btns">
+          <button class="btn btn-success" onclick="serverAction('start')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px;vertical-align:middle">
+              <polygon points="5,3 19,12 5,21"/>
+            </svg>Запустить
+          </button>
+          <button class="btn btn-danger-outline" onclick="serverAction('stop')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="margin-right:6px;vertical-align:middle">
+              <rect x="4" y="4" width="16" height="16" rx="2"/>
+            </svg>Остановить
+          </button>
+          <button class="btn btn-warn" onclick="serverAction('restart')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:middle">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>Перезагрузить
+          </button>
+        </div>
+        из index.html
+
+Если возникнут вопросы и предложение - пиши
+
+фотография пользователя теперь отображается только в профиле - сделать так, чтобы отображалась везде, где есть профиль
+
+

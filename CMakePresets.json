@@ -8,7 +8,9 @@
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
                 "CMAKE_INSTALL_PREFIX": "${sourceDir}/install/${presetName}",
-                "VCPKG_OVERLAY_PORTS": "/home/kirill/Desktop/Diploma/ports"
+                "VCPKG_OVERLAY_PORTS": "/home/kirill/Desktop/Diploma/ports",
+                "VCPKG_ROOT": "/home/kirill/vcpkg",
+                "VCPKG_FEATURE_FLAGS": "manifests"
             }
         },
         {
@@ -82,6 +84,20 @@
                 "CMAKE_C_COMPILER": "cl",
                 "CMAKE_CXX_COMPILER": "cl"
             }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "amd64-linux-release",
+            "displayName": "AMD64 Linux Release",
+            "configurePreset": "amd64-linux-release",
+            "jobs": 1
+        },
+        {
+            "name": "amd64-linux-debug",
+            "displayName": "AMD64 Linux Debug",
+            "configurePreset": "amd64-linux-debug",
+            "jobs": 1
         }
     ]
 }

@@ -1,8 +1,11 @@
+#include <curl/curl.h>
+
 #include <print>
 #include <string>
 #include <thread>
 
 #include "board_service.hpp"
+#include "calendar_service.hpp"
 #include "config_loader.hpp"
 #include "errors/errors.hpp"
 #include "file_manager_service.hpp"
@@ -10,6 +13,7 @@
 #include "mail_service.hpp"
 #include "messenger_service.hpp"
 #include "server_manager/server_manager.hpp"
+#include "telemost_service.hpp"
 #include "web_server.hpp"
 
 // ── Константы
@@ -26,13 +30,24 @@ inline constexpr auto messengerWorkerThreads = 2;
 inline constexpr auto mailGrpcAddress = "0.0.0.0:50503";
 inline constexpr auto fileManagerGrpcAddress = "0.0.0.0:50504";
 inline constexpr auto boardGrpcAddress = "0.0.0.0:50505";
+inline constexpr auto calendarGrpcAddress = "0.0.0.0:50506";
+inline constexpr auto teleMostGrpcAddress = "0.0.0.0:50507";
+
+// Период spin-цикла рабочего потока: достаточно мелкий, чтобы быстро реагировать
+// на запрос завершения, и достаточно крупный, чтобы не нагружать CPU.
+inline constexpr auto WorkerSpinIntervalMs = 200;
+// Размер буфера для std::cin.ignore при сбросе невалидного ввода в меню.
+inline constexpr auto MenuInputDiscardLimit = 10000;
 
 }  // namespace policy
 
-// ── Чтение строки подключения к БД из конфига
-// ─────────────────────────────────────────────
+// ── Helpers
+// ─────────────────────────────────────────────────────────────────
 
-std::tuple<std::string, error> readDbConnectionString(
+namespace helpers {
+
+/// @brief Reads database connection string from config
+std::tuple<std::string, error> ReadDbConnectionString(
     const std::string& configDir) {
   auto [loader, loadErr] =
       config::ConfigLoader::Load(std::string(configDir) + "/db_config.json");
@@ -58,21 +73,23 @@ std::tuple<std::string, error> readDbConnectionString(
   return {connectionString, nullptr};
 }
 
-// ── Чтение корня хранилища из web_config.json
-// ────────────────────────────────────────────
-
-std::string readStorageRoot(const std::string& configDir) {
+/// @brief Reads storage root from config
+std::tuple<std::string, error> ReadStorageRoot(const std::string& configDir) {
   auto [loader, loadErr] =
       config::ConfigLoader::Load(std::string(configDir) + "/web_config.json");
   if (loadErr) {
-    return "/var/lib/pulse/storage";
+    return {"storage", errors::Wrap(loadErr, "Failed to load web_config.json")};
   }
+
   auto [root, rootErr] = loader.GetString("storage_root");
   if (rootErr) {
-    return "/var/lib/pulse/storage";
+    return {"storage", errors::Wrap(rootErr, "Failed to read storage_root")};
   }
-  return root;
+
+  return {root, nullptr};
 }
+
+}  // namespace helpers
 
 // ── StartServers
 // ─────────────────────────────────────────────────────────────────
@@ -80,21 +97,33 @@ std::string readStorageRoot(const std::string& configDir) {
 ///
 /// @brief
 /// Запускает рабочие потоки:
-///   Рабочий 1 → webCore::WebServer             (HTTP  :50501)
-///   Рабочий 2 → messenger::AsyncMessengerServer (gRPC  :50502, async CQ)
-///   Рабочий 3 → mailSvc::RunMailServer          (gRPC  :50503, sync)
-///   Рабочий 4 → fileMgr::RunFileManagerServer   (gRPC  :50504, sync)
-///   Рабочий 5 → boardSvc::RunBoardServer        (gRPC  :50505, sync)
+///   Рабочий 1 → webCore::WebServer              (HTTP  :50501)
+///   Рабочий 2 → messenger::AsyncMessengerServer  (gRPC  :50502, async CQ)
+///   Рабочий 3 → mailSvc::RunMailServer           (gRPC  :50503, sync)
+///   Рабочий 4 → fileMgr::RunFileManagerServer    (gRPC  :50504, sync)
+///   Рабочий 5 → boardSvc::RunBoardServer         (gRPC  :50505, sync)
+///   Рабочий 6 → calendarSvc::RunCalendarServer   (gRPC  :50506, sync)
+///   Рабочий 7 → teleMostSvc::RunTeleMostServer   (gRPC  :50507, sync,
+///   in-memory)
 ///
 error StartServers() {
-  // Читаем строку подключения к БД один раз
-  auto [dbConnectionString, dbErr] = readDbConnectionString(policy::configDir);
+  // Initialize libcurl
+  curl_global_init(CURL_GLOBAL_ALL);
+
+  // Read database connection string
+  auto [dbConnectionString, dbErr] =
+      helpers::ReadDbConnectionString(policy::configDir);
   if (dbErr) {
     std::println("[WARN] {}", dbErr->What());
     std::println("[WARN] gRPC servers will not have DB access.");
   }
 
-  const auto storageRoot = readStorageRoot(policy::configDir);
+  // Read storage root directory
+  auto [storageRoot, storageErr] = helpers::ReadStorageRoot(policy::configDir);
+  if (storageErr) {
+    std::println("[WARN] {}", storageErr->What());
+    std::println("[WARN] Using default storage directory.");
+  }
   std::println("[INFO] File storage root: {}", storageRoot);
 
   // ── Рабочий 1: HTTP веб-сервер ─────────────────────────────────────────
@@ -111,7 +140,8 @@ error StartServers() {
     }
 
     while (!server::IsShutdownRequested()) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      std::this_thread::sleep_for(
+          std::chrono::milliseconds(policy::WorkerSpinIntervalMs));
     }
 
     webServer->Stop();
@@ -168,9 +198,8 @@ error StartServers() {
   // ── Рабочий 5: синхронный gRPC-сервер досок задач ────────────────────
 
   auto boardThread = std::thread([dbConnectionString]() {
-    const auto err = boardSvc::RunBoardServer(policy::boardGrpcAddress,
-                                              dbConnectionString,
-                                              server::shutdownFlag);
+    const auto err = boardSvc::RunBoardServer(
+        policy::boardGrpcAddress, dbConnectionString, server::shutdownFlag);
 
     if (err) {
       std::println("[ERROR] Board gRPC server failed: {}", err->What());
@@ -180,6 +209,36 @@ error StartServers() {
 
   std::println("[INFO] Board gRPC server starting on {}",
                policy::boardGrpcAddress);
+
+  // ── Рабочий 6: синхронный gRPC-сервер календаря ──────────────────────
+
+  auto calendarThread = std::thread([dbConnectionString]() {
+    const auto err = calendarSvc::RunCalendarServer(
+        policy::calendarGrpcAddress, dbConnectionString, server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] Calendar gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] Calendar gRPC server starting on {}",
+               policy::calendarGrpcAddress);
+
+  // ── Рабочий 7: синхронный gRPC-сервер телемоста (WebRTC signaling) ────────
+
+  auto teleMostThread = std::thread([]() {
+    const auto err = teleMostSvc::RunTeleMostServer(policy::teleMostGrpcAddress,
+                                                    server::shutdownFlag);
+
+    if (err) {
+      std::println("[ERROR] TeleMost gRPC server failed: {}", err->What());
+      server::RequestShutdown();
+    }
+  });
+
+  std::println("[INFO] TeleMost gRPC server starting on {}",
+               policy::teleMostGrpcAddress);
 
   // ── Управляющий поток — ждёт SIGINT/SIGTERM ────────────────────────────
 
@@ -200,6 +259,12 @@ error StartServers() {
   if (boardThread.joinable()) {
     boardThread.join();
   }
+  if (calendarThread.joinable()) {
+    calendarThread.join();
+  }
+  if (teleMostThread.joinable()) {
+    teleMostThread.join();
+  }
 
   return err;
 }
@@ -211,8 +276,9 @@ void Menu() {
   while (true) {
     std::println("\n=== Corporate Messenger — Control Panel ===");
     std::println("1. Install  (generate database schema)");
-    std::println("2. Start    (web :{} + messenger :50502 + mail :50503 + files :50504)",
-                 policy::webServerPort);
+    std::println(
+        "2. Start    (web :{} + messenger :50502 + mail :50503 + files :50504)",
+        policy::webServerPort);
     std::println("3. Shutdown (stop all services)");
     std::println("4. Exit");
     std::println("===========================================");
@@ -221,7 +287,7 @@ void Menu() {
     int choice = 0;
     if (!(std::cin >> choice)) {
       std::cin.clear();
-      std::cin.ignore(10000, '\n');
+      std::cin.ignore(policy::MenuInputDiscardLimit, '\n');
       std::println("[WARN] Invalid input. Please enter a number.");
       continue;
     }
@@ -275,7 +341,17 @@ void Menu() {
 // ── Entry point
 // ──────────────────────────────────────────────────────────────────
 
-int main() {
+int main(int argc, char* argv[]) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--start") {
+      const auto err = StartServers();
+      if (err) {
+        std::println("[ERROR] Server error: {}", err->What());
+        return 1;
+      }
+      return 0;
+    }
+  }
   Menu();
   return 0;
 }

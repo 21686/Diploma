@@ -1,0 +1,7 @@
+{
+  "host": "localhost",
+  "port": 5429,
+  "dbname": "pulse",
+  "user": "pulse",
+  "password": "postgres"
+}

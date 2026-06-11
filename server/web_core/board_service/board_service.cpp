@@ -1,5 +1,7 @@
 #include "board_service.hpp"
 
+#include <iostream>
+
 namespace boardSvc {
 
 // ── Helpers
@@ -15,8 +17,9 @@ static int64_t nowUnix() {
 // BoardService (gRPC client)
 // ─────────────────────────────────────────────────────────────────────────────
 
-BoardService::BoardService(std::shared_ptr<grpc::Channel> channel)
-    : stub_(board::BoardService::NewStub(channel)) {}
+BoardService::BoardService(std::shared_ptr<grpc::Channel> channel) {
+  this->stub = board::BoardService::NewStub(channel);
+}
 
 std::tuple<BoardServicePtr, error> BoardService::Create(
     const std::string& grpcAddress) {
@@ -37,7 +40,7 @@ std::tuple<nlohmann::json, error> BoardService::GetBoards(int32_t userId) {
   req.set_user_id(userId);
 
   board::BoardList res;
-  const auto status = this->stub_->GetBoards(&ctx, req, &res);
+  const auto status = this->stub->GetBoards(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -72,7 +75,7 @@ std::tuple<nlohmann::json, error> BoardService::GetBoard(int64_t boardId,
   req.set_user_id(userId);
 
   board::BoardContents res;
-  const auto status = this->stub_->GetBoard(&ctx, req, &res);
+  const auto status = this->stub->GetBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -147,7 +150,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateBoard(
   }
 
   board::BoardResponse res;
-  const auto status = this->stub_->CreateBoard(&ctx, req, &res);
+  const auto status = this->stub->CreateBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -179,7 +182,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateBoard(
   }
 
   board::BoardResponse res;
-  const auto status = this->stub_->UpdateBoard(&ctx, req, &res);
+  const auto status = this->stub->UpdateBoard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -199,7 +202,7 @@ error BoardService::DeleteBoard(int64_t boardId, int32_t userId) {
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteBoard(&ctx, req, &res);
+  const auto status = this->stub->DeleteBoard(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -221,7 +224,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateColumn(
   req.set_user_id(userId);
 
   board::ColumnResponse res;
-  const auto status = this->stub_->CreateColumn(&ctx, req, &res);
+  const auto status = this->stub->CreateColumn(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -248,7 +251,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateColumn(
   req.set_user_id(userId);
 
   board::ColumnResponse res;
-  const auto status = this->stub_->UpdateColumn(&ctx, req, &res);
+  const auto status = this->stub->UpdateColumn(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -273,7 +276,7 @@ error BoardService::DeleteColumn(int64_t columnId, int64_t boardId,
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteColumn(&ctx, req, &res);
+  const auto status = this->stub->DeleteColumn(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -302,7 +305,7 @@ std::tuple<nlohmann::json, error> BoardService::CreateCard(
   req.set_creator_id(creatorId);
 
   board::CardResponse res;
-  const auto status = this->stub_->CreateCard(&ctx, req, &res);
+  const auto status = this->stub->CreateCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -341,7 +344,7 @@ std::tuple<nlohmann::json, error> BoardService::UpdateCard(
   req.set_user_id(userId);
 
   board::CardResponse res;
-  const auto status = this->stub_->UpdateCard(&ctx, req, &res);
+  const auto status = this->stub->UpdateCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -376,7 +379,7 @@ std::tuple<nlohmann::json, error> BoardService::MoveCard(int64_t cardId,
   req.set_user_id(userId);
 
   board::CardResponse res;
-  const auto status = this->stub_->MoveCard(&ctx, req, &res);
+  const auto status = this->stub->MoveCard(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -400,7 +403,7 @@ error BoardService::DeleteCard(int64_t cardId, int64_t boardId,
   req.set_user_id(userId);
 
   board::StatusResponse res;
-  const auto status = this->stub_->DeleteCard(&ctx, req, &res);
+  const auto status = this->stub->DeleteCard(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -415,7 +418,7 @@ std::tuple<nlohmann::json, error> BoardService::GetEmployees() {
   board::EmptyRequest req;
   board::MemberList res;
 
-  const auto status = this->stub_->GetEmployees(&ctx, req, &res);
+  const auto status = this->stub->GetEmployees(&ctx, req, &res);
   if (!status.ok()) {
     return {nlohmann::json{}, errors::New(status.error_message())};
   }
@@ -425,21 +428,190 @@ std::tuple<nlohmann::json, error> BoardService::GetEmployees() {
 
   nlohmann::json members = nlohmann::json::array();
   for (const auto& m : res.members()) {
-    members.push_back(
-        {{"employee_id", m.employee_id()}, {"full_name", m.full_name()}});
+    members.push_back({{"employee_id", m.employee_id()}, {"full_name", m.full_name()}});
   }
   return {members, nullptr};
+}
+
+// ── Checklist & comment client wrappers
+// ──────────────────────────────────────────
+
+namespace {
+
+nlohmann::json checklistItemToJson(const board::ChecklistItem& item) {
+  return nlohmann::json{{"item_id", item.item_id()},
+                        {"checklist_id", item.checklist_id()},
+                        {"text", item.text()},
+                        {"is_done", item.is_done()},
+                        {"position", item.position()},
+                        {"created_at", item.created_at()}};
+}
+
+nlohmann::json commentToJson(const board::CardComment& comment) {
+  return nlohmann::json{{"comment_id", comment.comment_id()},
+                        {"card_id", comment.card_id()},
+                        {"author_id", comment.author_id()},
+                        {"author_name", comment.author_name()},
+                        {"text", comment.text()},
+                        {"created_at", comment.created_at()},
+                        {"edited_at", comment.edited_at()}};
+}
+
+}  // namespace
+
+std::tuple<nlohmann::json, error> BoardService::GetCardDetails(int64_t cardId,
+                                                               int64_t boardId,
+                                                               int32_t userId) {
+  grpc::ClientContext ctx;
+  board::GetCardDetailsRequest req;
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_user_id(userId);
+
+  board::CardDetailsResponse res;
+  const auto status = this->stub->GetCardDetails(&ctx, req, &res);
+  if (!status.ok()) {
+    return {nlohmann::json{}, errors::New(status.error_message())};
+  }
+  if (!res.error().empty()) {
+    return {nlohmann::json{}, errors::New(res.error())};
+  }
+
+  nlohmann::json items = nlohmann::json::array();
+  for (const auto& item : res.checklist().items()) {
+    items.push_back(checklistItemToJson(item));
+  }
+  nlohmann::json comments = nlohmann::json::array();
+  for (const auto& comment : res.comments()) {
+    comments.push_back(commentToJson(comment));
+  }
+  return {nlohmann::json{{"checklist",
+                          {{"checklist_id", res.checklist().checklist_id()},
+                           {"card_id", res.checklist().card_id()},
+                           {"items", items}}},
+                         {"comments", comments}},
+          nullptr};
+}
+
+std::tuple<nlohmann::json, error> BoardService::AddChecklistItem(
+    int64_t cardId, int64_t boardId, const std::string& text, int32_t userId) {
+  grpc::ClientContext ctx;
+  board::AddChecklistItemRequest req;
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_text(text);
+  req.set_user_id(userId);
+
+  board::ChecklistItemResponse res;
+  const auto status = this->stub->AddChecklistItem(&ctx, req, &res);
+  if (!status.ok()) {
+    return {nlohmann::json{}, errors::New(status.error_message())};
+  }
+  if (!res.error().empty()) {
+    return {nlohmann::json{}, errors::New(res.error())};
+  }
+  return {checklistItemToJson(res.item()), nullptr};
+}
+
+std::tuple<nlohmann::json, error> BoardService::UpdateChecklistItem(
+    int64_t itemId, int64_t cardId, int64_t boardId, const std::string& text,
+    bool isDone, int32_t userId) {
+  grpc::ClientContext ctx;
+  board::UpdateChecklistItemRequest req;
+  req.set_item_id(itemId);
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_text(text);
+  req.set_is_done(isDone);
+  req.set_user_id(userId);
+
+  board::ChecklistItemResponse res;
+  const auto status = this->stub->UpdateChecklistItem(&ctx, req, &res);
+  if (!status.ok()) {
+    return {nlohmann::json{}, errors::New(status.error_message())};
+  }
+  if (!res.error().empty()) {
+    return {nlohmann::json{}, errors::New(res.error())};
+  }
+  return {checklistItemToJson(res.item()), nullptr};
+}
+
+error BoardService::DeleteChecklistItem(int64_t itemId, int64_t cardId,
+                                        int64_t boardId, int32_t userId) {
+  grpc::ClientContext ctx;
+  board::DeleteChecklistItemRequest req;
+  req.set_item_id(itemId);
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_user_id(userId);
+
+  board::StatusResponse res;
+  const auto status = this->stub->DeleteChecklistItem(&ctx, req, &res);
+  if (!status.ok()) {
+    return errors::New(status.error_message());
+  }
+  if (!res.ok()) {
+    return errors::New(res.error());
+  }
+  return nullptr;
+}
+
+std::tuple<nlohmann::json, error> BoardService::AddComment(
+    int64_t cardId, int64_t boardId, const std::string& text, int32_t userId) {
+  grpc::ClientContext ctx;
+  board::AddCommentRequest req;
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_text(text);
+  req.set_user_id(userId);
+
+  board::CommentResponse res;
+  const auto status = this->stub->AddComment(&ctx, req, &res);
+  if (!status.ok()) {
+    return {nlohmann::json{}, errors::New(status.error_message())};
+  }
+  if (!res.error().empty()) {
+    return {nlohmann::json{}, errors::New(res.error())};
+  }
+  return {commentToJson(res.comment()), nullptr};
+}
+
+std::tuple<nlohmann::json, error> BoardService::UpdateComment(
+    int64_t commentId, int64_t cardId, int64_t boardId,
+    const std::string& text, int32_t userId) {
+  grpc::ClientContext ctx;
+  board::UpdateCommentRequest req;
+  req.set_comment_id(commentId);
+  req.set_card_id(cardId);
+  req.set_board_id(boardId);
+  req.set_text(text);
+  req.set_user_id(userId);
+
+  board::CommentResponse res;
+  const auto status = this->stub->UpdateComment(&ctx, req, &res);
+  if (!status.ok()) {
+    return {nlohmann::json{}, errors::New(status.error_message())};
+  }
+  if (!res.error().empty()) {
+    return {nlohmann::json{}, errors::New(res.error())};
+  }
+  return {commentToJson(res.comment()), nullptr};
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BoardServiceImpl (gRPC server)
 // ─────────────────────────────────────────────────────────────────────────────
 
-BoardServiceImpl::BoardServiceImpl(const std::string& dbConnectionString)
-    : dbConnection_(std::make_unique<pqxx::connection>(dbConnectionString)) {}
+BoardServiceImpl::BoardServiceImpl(const std::string& dbConnectionString) {
+  try {
+    this->dbConnection = std::make_unique<pqxx::connection>(dbConnectionString);
+  } catch (const std::exception& e) {
+    std::println("[WARN] BoardService: DB connect failed: {}", e.what());
+  }
+}
 
 error BoardServiceImpl::Init() {
-  if (!this->dbConnection_ || !this->dbConnection_->is_open()) {
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Failed to open database connection");
   }
   return nullptr;
@@ -531,7 +703,7 @@ grpc::Status BoardServiceImpl::GetBoards(grpc::ServerContext* /*ctx*/,
                                          const board::GetBoardsRequest* req,
                                          board::BoardList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto uid = std::to_string(req->user_id());
     const auto rows = txn.exec_params(
         "SELECT board_id, name, member_ids, admin_ids, created_at FROM Boards "
@@ -553,7 +725,7 @@ grpc::Status BoardServiceImpl::GetBoard(grpc::ServerContext* /*ctx*/,
                                         const board::GetBoardRequest* req,
                                         board::BoardContents* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied");
@@ -627,7 +799,7 @@ grpc::Status BoardServiceImpl::CreateBoard(grpc::ServerContext* /*ctx*/,
                                            const board::CreateBoardRequest* req,
                                            board::BoardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     // Build member/admin JSON arrays; creator is always admin
     nlohmann::json memberArr = nlohmann::json::array();
@@ -688,7 +860,7 @@ grpc::Status BoardServiceImpl::UpdateBoard(grpc::ServerContext* /*ctx*/,
                                            const board::UpdateBoardRequest* req,
                                            board::BoardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can update board settings");
@@ -731,7 +903,7 @@ grpc::Status BoardServiceImpl::DeleteBoard(grpc::ServerContext* /*ctx*/,
                                            const board::DeleteBoardRequest* req,
                                            board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can delete the board");
@@ -756,7 +928,7 @@ grpc::Status BoardServiceImpl::CreateColumn(
     grpc::ServerContext* /*ctx*/, const board::CreateColumnRequest* req,
     board::ColumnResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can create columns");
@@ -791,7 +963,7 @@ grpc::Status BoardServiceImpl::UpdateColumn(
     grpc::ServerContext* /*ctx*/, const board::UpdateColumnRequest* req,
     board::ColumnResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can rename columns");
@@ -824,7 +996,7 @@ grpc::Status BoardServiceImpl::DeleteColumn(
     grpc::ServerContext* /*ctx*/, const board::DeleteColumnRequest* req,
     board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isAdmin(req->user_id(), req->board_id(), txn)) {
       res->set_error("Only board admins can delete columns");
@@ -855,7 +1027,7 @@ grpc::Status BoardServiceImpl::CreateCard(grpc::ServerContext* /*ctx*/,
                                           const board::CreateCardRequest* req,
                                           board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->creator_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -913,7 +1085,7 @@ grpc::Status BoardServiceImpl::UpdateCard(grpc::ServerContext* /*ctx*/,
                                           const board::UpdateCardRequest* req,
                                           board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -969,7 +1141,7 @@ grpc::Status BoardServiceImpl::MoveCard(grpc::ServerContext* /*ctx*/,
                                         const board::MoveCardRequest* req,
                                         board::CardResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -1005,7 +1177,7 @@ grpc::Status BoardServiceImpl::DeleteCard(grpc::ServerContext* /*ctx*/,
                                           const board::DeleteCardRequest* req,
                                           board::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     if (!this->isMember(req->user_id(), req->board_id(), txn)) {
       res->set_error("Access denied: not a board member");
@@ -1033,7 +1205,7 @@ grpc::Status BoardServiceImpl::GetEmployees(grpc::ServerContext* /*ctx*/,
                                             const board::EmptyRequest* /*req*/,
                                             board::MemberList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto rows = txn.exec(
         "SELECT employee_id, full_name FROM Employees "
         "WHERE status = 'работает' ORDER BY full_name");
@@ -1050,6 +1222,310 @@ grpc::Status BoardServiceImpl::GetEmployees(grpc::ServerContext* /*ctx*/,
   return grpc::Status::OK;
 }
 
+// ── Checklist & Comment helpers
+// ──────────────────────────────────────────────
+
+void BoardServiceImpl::fillChecklistItem(board::ChecklistItem* info,
+                                         const pqxx::row& row) {
+  info->set_item_id(row["item_id"].as<int64_t>());
+  info->set_checklist_id(row["checklist_id"].as<int64_t>());
+  info->set_text(row["text"].as<std::string>());
+  info->set_is_done(row["is_done"].as<bool>());
+  info->set_position(row["position"].as<int32_t>());
+  info->set_created_at(row["created_at"].as<int64_t>());
+}
+
+void BoardServiceImpl::fillComment(board::CardComment* info,
+                                   const pqxx::row& row) {
+  info->set_comment_id(row["comment_id"].as<int64_t>());
+  info->set_card_id(row["card_id"].as<int64_t>());
+  info->set_author_id(row["author_id"].as<int32_t>());
+  info->set_author_name(row["author_name"].is_null()
+                            ? ""
+                            : row["author_name"].as<std::string>());
+  info->set_text(row["text"].as<std::string>());
+  info->set_created_at(row["created_at"].as<int64_t>());
+  info->set_edited_at(row["edited_at"].is_null()
+                          ? 0
+                          : row["edited_at"].as<int64_t>());
+}
+
+int64_t BoardServiceImpl::ensureChecklist(int64_t cardId, int64_t boardId,
+                                          pqxx::work& txn) {
+  const auto existing = txn.exec_params(
+      "SELECT checklist_id FROM BoardCardChecklists WHERE card_id = $1",
+      cardId);
+  if (!existing.empty()) {
+    return existing[0]["checklist_id"].as<int64_t>();
+  }
+
+  const auto inserted = txn.exec_params(
+      "INSERT INTO BoardCardChecklists (card_id, board_id, created_at) "
+      "VALUES ($1, $2, $3) RETURNING checklist_id",
+      cardId, boardId, nowUnix());
+  return inserted[0]["checklist_id"].as<int64_t>();
+}
+
+// ── Checklist & Comment RPCs
+// ─────────────────────────────────────────────────
+
+grpc::Status BoardServiceImpl::GetCardDetails(
+    grpc::ServerContext* /*ctx*/, const board::GetCardDetailsRequest* req,
+    board::CardDetailsResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    auto* checklist = res->mutable_checklist();
+    checklist->set_card_id(req->card_id());
+
+    const auto listRows = txn.exec_params(
+        "SELECT checklist_id FROM BoardCardChecklists WHERE card_id = $1",
+        req->card_id());
+    if (!listRows.empty()) {
+      const auto checklistId = listRows[0]["checklist_id"].as<int64_t>();
+      checklist->set_checklist_id(checklistId);
+
+      const auto itemRows = txn.exec_params(
+          "SELECT item_id, checklist_id, text, is_done, position, created_at "
+          "FROM BoardCardChecklistItems "
+          "WHERE checklist_id = $1 ORDER BY position, item_id",
+          checklistId);
+      for (const auto& row : itemRows) {
+        this->fillChecklistItem(checklist->add_items(), row);
+      }
+    }
+
+    const auto commentRows = txn.exec_params(
+        "SELECT c.comment_id, c.card_id, c.author_id, e.full_name AS "
+        "author_name, c.text, c.created_at, c.edited_at "
+        "FROM BoardCardComments c "
+        "LEFT JOIN Employees e ON e.employee_id = c.author_id "
+        "WHERE c.card_id = $1 ORDER BY c.created_at",
+        req->card_id());
+    for (const auto& row : commentRows) {
+      this->fillComment(res->add_comments(), row);
+    }
+
+    txn.commit();
+  } catch (const std::exception& ex) {
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BoardServiceImpl::AddChecklistItem(
+    grpc::ServerContext* /*ctx*/, const board::AddChecklistItemRequest* req,
+    board::ChecklistItemResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    if (req->text().empty()) {
+      res->set_error("Item text must not be empty");
+      return grpc::Status::OK;
+    }
+
+    const auto checklistId =
+        this->ensureChecklist(req->card_id(), req->board_id(), txn);
+
+    const auto positionRow = txn.exec_params(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos "
+        "FROM BoardCardChecklistItems WHERE checklist_id = $1",
+        checklistId);
+    const auto position = positionRow[0]["next_pos"].as<int32_t>();
+
+    const auto inserted = txn.exec_params(
+        "INSERT INTO BoardCardChecklistItems "
+        "(checklist_id, text, is_done, position, created_at) "
+        "VALUES ($1, $2, FALSE, $3, $4) "
+        "RETURNING item_id, checklist_id, text, is_done, position, created_at",
+        checklistId, req->text(), position, nowUnix());
+
+    this->fillChecklistItem(res->mutable_item(), inserted[0]);
+    this->logAction(req->board_id(), req->user_id(), "add_checklist_item",
+                    "card", req->card_id(), req->text(), txn);
+    txn.commit();
+  } catch (const std::exception& ex) {
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BoardServiceImpl::UpdateChecklistItem(
+    grpc::ServerContext* /*ctx*/, const board::UpdateChecklistItemRequest* req,
+    board::ChecklistItemResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    const auto updated = txn.exec_params(
+        "UPDATE BoardCardChecklistItems SET text = $1, is_done = $2 "
+        "WHERE item_id = $3 "
+        "RETURNING item_id, checklist_id, text, is_done, position, created_at",
+        req->text(), req->is_done(), req->item_id());
+    if (updated.empty()) {
+      res->set_error("Checklist item not found");
+      return grpc::Status::OK;
+    }
+
+    this->fillChecklistItem(res->mutable_item(), updated[0]);
+    this->logAction(req->board_id(), req->user_id(), "update_checklist_item",
+                    "card", req->card_id(), req->text(), txn);
+    txn.commit();
+  } catch (const std::exception& ex) {
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BoardServiceImpl::DeleteChecklistItem(
+    grpc::ServerContext* /*ctx*/, const board::DeleteChecklistItemRequest* req,
+    board::StatusResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_ok(false);
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    const auto deleted = txn.exec_params(
+        "DELETE FROM BoardCardChecklistItems WHERE item_id = $1 "
+        "RETURNING item_id",
+        req->item_id());
+    if (deleted.empty()) {
+      res->set_ok(false);
+      res->set_error("Checklist item not found");
+      return grpc::Status::OK;
+    }
+
+    this->logAction(req->board_id(), req->user_id(), "delete_checklist_item",
+                    "card", req->card_id(),
+                    "item " + std::to_string(req->item_id()), txn);
+    txn.commit();
+    res->set_ok(true);
+  } catch (const std::exception& ex) {
+    res->set_ok(false);
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BoardServiceImpl::AddComment(grpc::ServerContext* /*ctx*/,
+                                          const board::AddCommentRequest* req,
+                                          board::CommentResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    if (req->text().empty()) {
+      res->set_error("Comment text must not be empty");
+      return grpc::Status::OK;
+    }
+
+    const auto inserted = txn.exec_params(
+        "INSERT INTO BoardCardComments "
+        "(card_id, board_id, author_id, text, created_at) "
+        "VALUES ($1, $2, $3, $4, $5) "
+        "RETURNING comment_id, card_id, author_id, text, created_at, edited_at",
+        req->card_id(), req->board_id(), req->user_id(), req->text(),
+        nowUnix());
+
+    const auto authorRow = txn.exec_params(
+        "SELECT full_name FROM Employees WHERE employee_id = $1",
+        req->user_id());
+
+    auto* comment = res->mutable_comment();
+    comment->set_comment_id(inserted[0]["comment_id"].as<int64_t>());
+    comment->set_card_id(inserted[0]["card_id"].as<int64_t>());
+    comment->set_author_id(inserted[0]["author_id"].as<int32_t>());
+    comment->set_author_name(
+        authorRow.empty() ? "" : authorRow[0]["full_name"].as<std::string>());
+    comment->set_text(inserted[0]["text"].as<std::string>());
+    comment->set_created_at(inserted[0]["created_at"].as<int64_t>());
+    comment->set_edited_at(0);
+
+    this->logAction(req->board_id(), req->user_id(), "add_comment", "card",
+                    req->card_id(), req->text(), txn);
+    txn.commit();
+  } catch (const std::exception& ex) {
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
+grpc::Status BoardServiceImpl::UpdateComment(
+    grpc::ServerContext* /*ctx*/, const board::UpdateCommentRequest* req,
+    board::CommentResponse* res) {
+  try {
+    pqxx::work txn(*this->dbConnection);
+
+    if (!this->isMember(req->user_id(), req->board_id(), txn)) {
+      res->set_error("Access denied");
+      return grpc::Status::OK;
+    }
+
+    const auto ownerRows = txn.exec_params(
+        "SELECT author_id FROM BoardCardComments WHERE comment_id = $1",
+        req->comment_id());
+    if (ownerRows.empty()) {
+      res->set_error("Comment not found");
+      return grpc::Status::OK;
+    }
+    if (ownerRows[0]["author_id"].as<int32_t>() != req->user_id()) {
+      res->set_error("Only the author can edit the comment");
+      return grpc::Status::OK;
+    }
+
+    const auto updated = txn.exec_params(
+        "UPDATE BoardCardComments SET text = $1, edited_at = $2 "
+        "WHERE comment_id = $3 "
+        "RETURNING comment_id, card_id, author_id, text, created_at, edited_at",
+        req->text(), nowUnix(), req->comment_id());
+
+    const auto authorRow = txn.exec_params(
+        "SELECT full_name FROM Employees WHERE employee_id = $1",
+        req->user_id());
+
+    auto* comment = res->mutable_comment();
+    comment->set_comment_id(updated[0]["comment_id"].as<int64_t>());
+    comment->set_card_id(updated[0]["card_id"].as<int64_t>());
+    comment->set_author_id(updated[0]["author_id"].as<int32_t>());
+    comment->set_author_name(
+        authorRow.empty() ? "" : authorRow[0]["full_name"].as<std::string>());
+    comment->set_text(updated[0]["text"].as<std::string>());
+    comment->set_created_at(updated[0]["created_at"].as<int64_t>());
+    comment->set_edited_at(updated[0]["edited_at"].is_null()
+                                ? 0
+                                : updated[0]["edited_at"].as<int64_t>());
+
+    this->logAction(req->board_id(), req->user_id(), "update_comment", "card",
+                    req->card_id(), req->text(), txn);
+    txn.commit();
+  } catch (const std::exception& ex) {
+    res->set_error(ex.what());
+  }
+  return grpc::Status::OK;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // BoardServer
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1060,35 +1536,35 @@ std::tuple<BoardServerPtr, error> BoardServer::Create(
     return {nullptr, errors::New("gRPC address must not be empty")};
   }
 
-  auto srv = std::shared_ptr<BoardServer>(new BoardServer());
-  srv->serviceImpl_ = std::make_unique<BoardServiceImpl>(dbConnectionString);
+  auto boardServer = std::shared_ptr<BoardServer>(new BoardServer());
+  boardServer->serviceImpl = std::make_unique<BoardServiceImpl>(dbConnectionString);
 
-  const auto initErr = srv->serviceImpl_->Init();
+  const auto initErr = boardServer->serviceImpl->Init();
   if (initErr) {
     return {nullptr, errors::Wrap(initErr, "BoardServiceImpl::Init failed")};
   }
 
   grpc::ServerBuilder builder;
   builder.AddListeningPort(address, grpc::InsecureServerCredentials());
-  builder.RegisterService(srv->serviceImpl_.get());
-  srv->server_ = builder.BuildAndStart();
+  builder.RegisterService(boardServer->serviceImpl.get());
+  boardServer->server = builder.BuildAndStart();
 
-  if (!srv->server_) {
+  if (!boardServer->server) {
     return {nullptr, errors::New("Failed to build gRPC board server")};
   }
 
-  return {srv, nullptr};
+  return {boardServer, nullptr};
 }
 
 void BoardServer::Wait() {
-  if (this->server_) {
-    this->server_->Wait();
+  if (this->server) {
+    this->server->Wait();
   }
 }
 
 void BoardServer::Shutdown() {
-  if (this->server_) {
-    this->server_->Shutdown();
+  if (this->server) {
+    this->server->Shutdown();
   }
 }
 
@@ -1098,7 +1574,7 @@ void BoardServer::Shutdown() {
 error RunBoardServer(const std::string& address,
                      const std::string& dbConnectionString,
                      const std::atomic<bool>& shutdownFlag) {
-  auto [server, createErr] = BoardServer::Create(address, dbConnectionString);
+  auto [boardServer, createErr] = BoardServer::Create(address, dbConnectionString);
   if (createErr) {
     return errors::Wrap(createErr, "RunBoardServer: failed to create server");
   }
@@ -1109,7 +1585,7 @@ error RunBoardServer(const std::string& address,
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 
-  server->Shutdown();
+  boardServer->Shutdown();
   return nullptr;
 }
 

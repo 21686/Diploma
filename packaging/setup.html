@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pulse — Установка</title>
+<style>
+  :root {
+    --bg:          #0f1117;
+    --surface:     #1a1d27;
+    --surface-alt: #21253a;
+    --border:      #2a2d3e;
+    --accent:      #0284c7;
+    --accent-hover:#0369a1;
+    --text:        #e2e8f0;
+    --text-muted:  #64748b;
+    --danger:      #f38ba8;
+    --danger-bg:   rgba(243,139,168,.12);
+    --success:     #a6e3a1;
+    --success-bg:  rgba(166,227,161,.12);
+    --warning:     #f9e2af;
+    --warning-bg:  rgba(249,226,175,.1);
+    --radius:      10px;
+    --radius-sm:   6px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Topbar ── */
+  .topbar {
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-icon svg { width: 16px; height: 16px; color: #fff; }
+  .topbar-brand { font-weight: 700; font-size: .95rem; }
+  .topbar-sub   { font-size: .8rem; color: var(--text-muted); }
+
+  /* ── Layout ── */
+  .layout {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 232px 1fr;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 28px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    padding: 0 20px 14px;
+    font-size: .7rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: .07em;
+  }
+  .step-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 20px;
+    font-size: .84rem;
+    color: var(--text-muted);
+    position: relative;
+  }
+  .step-item.active   { color: var(--text); }
+  .step-item.done     { color: var(--success); }
+  .step-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 4px; bottom: 4px;
+    width: 3px;
+    background: var(--accent);
+    border-radius: 0 3px 3px 0;
+  }
+  .step-num {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: .7rem; font-weight: 700;
+    flex-shrink: 0;
+    transition: all .15s;
+  }
+  .step-item.active .step-num { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .step-item.done .step-num   { background: var(--success-bg); border-color: var(--success); color: var(--success); }
+
+  /* ── Content ── */
+  .content {
+    overflow-y: auto;
+    padding: 36px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .page { display: none; flex-direction: column; gap: 20px; }
+  .page.active { display: flex; }
+  .page-title { font-size: 1.25rem; font-weight: 700; }
+  .page-sub   { font-size: .875rem; color: var(--text-muted); line-height: 1.6; }
+
+  /* ── Card ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .card-title { font-size: .78rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+  .card-sub   { font-size: .82rem; color: var(--text-muted); margin-top: -10px; }
+
+  /* ── Prereq checks ── */
+  .check-row { display: flex; align-items: center; gap: 12px; font-size: .875rem; padding: 4px 0; }
+  .check-icon {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    font-size: .75rem; font-weight: 700;
+    transition: all .2s;
+  }
+  .check-icon.ok      { background: var(--success-bg); color: var(--success); }
+  .check-icon.fail    { background: var(--danger-bg);  color: var(--danger); }
+  .check-icon.loading { background: var(--surface-alt); color: var(--text-muted); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .check-label { font-weight: 500; }
+  .check-hint  { font-size: .76rem; color: var(--text-muted); }
+
+  /* ── Sysinfo ── */
+  .sysinfo { background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+  .sysinfo-row { display: flex; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: .82rem; }
+  .sysinfo-row:last-child { border-bottom: none; }
+  .sysinfo-row span:last-child { color: var(--text-muted); font-family: monospace; font-size: .78rem; }
+
+  /* ── Form ── */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: .8rem; color: var(--text-muted); font-weight: 500; }
+  .field input, .field select {
+    padding: 9px 12px;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: .875rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color .15s;
+    width: 100%;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .field input.err { border-color: var(--danger); }
+  .field-hint { font-size: .74rem; color: var(--text-muted); }
+  .field-err  { font-size: .74rem; color: var(--danger); display: none; }
+  .field-row  { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .pw-wrap { position: relative; }
+  .pw-wrap input { padding-right: 38px; }
+  .pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 2px; }
+  .pw-toggle:hover { color: var(--text); }
+  .gen-row { display: flex; gap: 8px; }
+  .gen-row input { flex: 1; font-family: monospace; font-size: .82rem; }
+  .toggle-row { display: flex; align-items: center; gap: 10px; font-size: .875rem; cursor: pointer; }
+  .toggle { display: inline-flex; width: 38px; height: 22px; border-radius: 11px; transition: background .2s; padding: 2px; align-items: center; flex-shrink: 0; }
+  .toggle .knob { width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .toggle.on { background: var(--accent); }
+  .toggle.off { background: var(--text-muted); }
+  .toggle.on .knob  { transform: translateX(16px); }
+  .toggle.off .knob { transform: translateX(0); }
+
+  /* ── Buttons ── */
+  .btn {
+    padding: 9px 18px;
+    border-radius: var(--radius-sm);
+    font-size: .875rem;
+    font-family: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
+  .btn-outline:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+  .btn-ghost   { background: transparent; border: none; color: var(--text-muted); font-size: .82rem; padding: 6px 10px; }
+  .btn-ghost:hover { color: var(--text); }
+  .btn-danger  { background: var(--danger-bg); border: 1px solid var(--danger); color: var(--danger); }
+  .btn-add     { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); width: 100%; justify-content: center; border-radius: var(--radius-sm); padding: 9px; font-size: .82rem; }
+  .btn-add:hover { border-color: var(--accent); color: var(--text); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .btn-row .spacer { flex: 1; }
+
+  /* ── Entity cards (employees, depts, chats) ── */
+  .entity-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    position: relative;
+  }
+  .entity-del {
+    position: absolute; top: 10px; right: 10px;
+    background: none; border: none; cursor: pointer;
+    color: var(--text-muted); font-size: 1.1rem; line-height: 1; padding: 2px 6px;
+    border-radius: var(--radius-sm);
+  }
+  .entity-del:hover { background: var(--danger-bg); color: var(--danger); }
+
+  /* ── Chips ── */
+  .chips-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .chips-label { font-size: .78rem; color: var(--text-muted); font-weight: 500; }
+  .chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 4px 12px;
+    border-radius: 20px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: .78rem;
+    cursor: pointer;
+    font-family: inherit;
+    transition: .15s;
+  }
+  .chip.on { background: rgba(2,132,199,.15); border-color: var(--accent); color: var(--text); }
+  .chip:hover:not(.on) { border-color: var(--text-muted); color: var(--text); }
+
+  /* ── Section divider ── */
+  .section-title { font-size: .78rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .section-toggle { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .section-toggle button { font-size: .76rem; color: var(--accent); background: none; border: none; cursor: pointer; }
+  .optional { font-size: .72rem; color: var(--text-muted); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 20px; padding: 2px 8px; }
+
+  /* ── Install phases ── */
+  .phases { display: flex; flex-direction: column; gap: 6px; }
+  .phase {
+    display: flex; align-items: center; gap: 12px;
+    font-size: .85rem; color: var(--text-muted);
+    padding: 9px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    transition: all .2s;
+  }
+  .phase.ph-active { color: var(--text); border-color: var(--accent); }
+  .phase.ph-done   { color: var(--success); border-color: rgba(166,227,161,.25); }
+  .phase.ph-error  { color: var(--danger);  border-color: rgba(243,139,168,.25); }
+  .phase-icon { width: 18px; height: 18px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: .78rem; }
+  .ph-spin { animation: spin .8s linear infinite; display: inline-block; }
+
+  .log-box {
+    background: #080b11;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    height: 220px;
+    overflow-y: auto;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: .73rem;
+    line-height: 1.65;
+  }
+  .ll      { color: #64748b; }
+  .ll.s { color: var(--success); }
+  .ll.e { color: var(--danger);  }
+  .ll.w { color: var(--warning); }
+
+  .progress-bar-wrap { height: 4px; background: var(--surface-alt); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .progress-bar-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s; }
+  .progress-pct { font-size: .75rem; color: var(--text-muted); text-align: right; margin-top: 2px; }
+
+  /* ── Confirm / retry cards ── */
+  .confirm-card {
+    background: rgba(2,132,199,.08);
+    border: 1px solid rgba(2,132,199,.3);
+    border-radius: var(--radius-sm);
+    padding: 14px 18px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .confirm-card p { flex: 1; font-size: .85rem; line-height: 1.5; }
+  .retry-card { background: var(--danger-bg); border: 1px solid rgba(243,139,168,.3); border-radius: var(--radius-sm); padding: 14px 18px; display: flex; align-items: center; gap: 16px; }
+  .retry-card p { flex: 1; font-size: .85rem; line-height: 1.5; }
+
+  /* ── Done ── */
+  .done-center { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 0; text-align: center; }
+  .done-icon { width: 60px; height: 60px; background: var(--success-bg); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .done-icon svg { width: 28px; height: 28px; color: var(--success); }
+  .done-url { font-family: monospace; font-size: .9rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 18px; color: var(--accent); }
+  .countdown { font-size: .8rem; color: var(--text-muted); }
+
+  /* ── Alert ── */
+  .alert { padding: 11px 16px; border-radius: var(--radius-sm); font-size: .84rem; line-height: 1.5; display: flex; gap: 8px; }
+  .alert.danger  { background: var(--danger-bg);  border: 1px solid rgba(243,139,168,.25); color: var(--danger); }
+  .alert.warn    { background: var(--warning-bg); border: 1px solid rgba(249,226,175,.2);  color: var(--warning); }
+  .alert.success { background: var(--success-bg); border: 1px solid rgba(166,227,161,.25); color: var(--success); }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="2,12 6,12 8,4 10,20 12,10 14,14 16,12 22,12"/>
+    </svg>
+  </div>
+  <span class="topbar-brand">Pulse</span>
+  <span class="topbar-sub">Мастер установки</span>
+</div>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="sidebar-title">Шаги установки</div>
+    <div class="step-item active" id="si-1"><div class="step-num">1</div><span>Добро пожаловать</span></div>
+    <div class="step-item" id="si-2"><div class="step-num">2</div><span>База данных</span></div>
+    <div class="step-item" id="si-3"><div class="step-num">3</div><span>Структура организации</span></div>
+    <div class="step-item" id="si-4"><div class="step-num">4</div><span>Параметры сервера</span></div>
+    <div class="step-item" id="si-5"><div class="step-num">5</div><span>Инициализация</span></div>
+    <div class="step-item" id="si-6"><div class="step-num">6</div><span>Готово</span></div>
+  </nav>
+
+  <main class="content">
+
+    <!-- ── Step 1: Welcome + Prereq ─────────────────────────────────────── -->
+    <div class="page active" id="page-1">
+      <div class="page-title">Добро пожаловать в Pulse</div>
+      <div class="page-sub">Мастер поможет настроить корпоративную систему. Сначала проверим, что всё необходимое установлено.</div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div class="card">
+          <div class="card-title">Шаги настройки</div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:.84rem">
+            <div style="display:flex;gap:10px;align-items:center"><span style="width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">1</span>Настройка базы данных</div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="width:20px;height:20px;border-radius:50%;background:var(--surface-alt);border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">2</span>Структура организации</div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="width:20px;height:20px;border-radius:50%;background:var(--surface-alt);border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">3</span>Параметры сервера</div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="width:20px;height:20px;border-radius:50%;background:var(--surface-alt);border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">4</span>Инициализация</div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="width:20px;height:20px;border-radius:50%;background:var(--surface-alt);border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.68rem;font-weight:700;flex-shrink:0">5</span>Готово</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Системная информация</div>
+          <div class="sysinfo">
+            <div class="sysinfo-row"><span>Платформа</span><span id="si-os">...</span></div>
+            <div class="sysinfo-row"><span>Директория</span><span id="si-dir">...</span></div>
+            <div class="sysinfo-row"><span>HTTP порт</span><span id="si-port">50501</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Проверка зависимостей</div>
+        <div class="check-row">
+          <div class="check-icon loading" id="ci-docker">◌</div>
+          <div><div class="check-label">Docker Engine</div><div class="check-hint">Требуется Docker 20.10+</div></div>
+        </div>
+        <div class="check-row">
+          <div class="check-icon loading" id="ci-compose">◌</div>
+          <div><div class="check-label">Docker Compose</div><div class="check-hint">docker compose v2 или docker-compose v1</div></div>
+        </div>
+        <div class="check-row">
+          <div class="check-icon loading" id="ci-port">◌</div>
+          <div><div class="check-label">Порт 50501 свободен</div><div class="check-hint">HTTP-порт сервера Pulse</div></div>
+        </div>
+      </div>
+
+      <div id="prereq-alert" style="display:none"><div class="alert danger" id="prereq-alert-text"></div></div>
+
+      <div id="deps-install-block" style="display:none;margin-top:12px">
+        <div style="background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:8px;padding:14px 16px">
+          <div style="font-weight:600;margin-bottom:6px">Автоматическая установка Docker</div>
+          <div style="font-size:0.85rem;opacity:0.75;margin-bottom:12px">
+            Инсталлер скачает и установит Docker Engine и Docker Compose через официальный скрипт get.docker.com.<br>
+            Требуется запуск с правами sudo: <code>sudo python3 setup.py</code>
+          </div>
+          <button class="btn btn-primary" id="btn-install-deps" onclick="installDeps()">
+            Установить Docker автоматически
+          </button>
+          <div id="deps-log" style="display:none;margin-top:12px;max-height:180px;overflow-y:auto;font-family:monospace;font-size:0.78rem;background:#080b11;border-radius:6px;padding:10px 12px;line-height:1.5"></div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="runPrereqCheck()">Проверить снова</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" id="btn-p1-next" disabled onclick="gotoStep(2)">
+          Далее <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9,18 15,12 9,6"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Step 2: Database ──────────────────────────────────────────────── -->
+    <div class="page" id="page-2">
+      <div class="page-title">База данных</div>
+      <div class="page-sub">Параметры PostgreSQL. Контейнер будет запущен автоматически — подключение к внешней БД не требуется.</div>
+
+      <div class="card">
+        <div class="card-title">Параметры подключения</div>
+        <div class="field-row">
+          <div class="field">
+            <label>Пользователь БД</label>
+            <input type="text" id="db-user" value="pulse" />
+          </div>
+          <div class="field">
+            <label>Имя базы данных</label>
+            <input type="text" id="db-name" value="corporate_system" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Пароль БД <span style="color:var(--danger)">*</span></label>
+          <div class="gen-row">
+            <div class="pw-wrap" style="flex:1">
+              <input type="password" id="db-pass" placeholder="Пароль для пользователя БД" />
+              <button class="pw-toggle" type="button" onclick="togglePw('db-pass',this)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <button class="btn btn-outline" onclick="genDbPass()" style="padding:8px 12px;flex-shrink:0" title="Сгенерировать">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+          <div class="field-hint">Пароль используется только внутри Docker-сети и недоступен снаружи</div>
+          <div class="field-err" id="err-db-pass">Введите пароль</div>
+        </div>
+        <div class="alert warn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          PostgreSQL будет запущен в Docker-контейнере автоматически. Хост БД для сервера — <code>pulse_postgres</code>.
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="gotoStep(1)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15,18 9,12 15,6"/></svg> Назад</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" onclick="validateStep2()">Далее <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9,18 15,12 9,6"/></svg></button>
+      </div>
+    </div>
+
+    <!-- ── Step 3: Structure ─────────────────────────────────────────────── -->
+    <div class="page" id="page-3">
+      <div class="page-title">Структура организации</div>
+      <div class="page-sub">Добавьте сотрудников, отделы и групповые чаты. Первый сотрудник получит права администратора.</div>
+
+      <div class="card">
+        <!-- Employees -->
+        <div class="section-title">Сотрудники</div>
+        <div id="employees-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        <button class="btn btn-add" onclick="addEmployee()">+ Добавить сотрудника</button>
+      </div>
+
+      <div class="card">
+        <!-- Departments -->
+        <div class="section-title">Отделы</div>
+        <div id="depts-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        <button class="btn btn-add" onclick="addDept()">+ Добавить отдел</button>
+      </div>
+
+      <div class="card">
+        <!-- Chats -->
+        <div class="section-toggle">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="section-title" style="margin:0">Групповые чаты</span>
+            <span class="optional">необязательно</span>
+          </div>
+          <button onclick="toggleChats()">Показать</button>
+        </div>
+        <div id="chats-wrap" style="display:none;flex-direction:column;gap:10px"></div>
+        <button class="btn btn-add" id="btn-add-chat" style="display:none" onclick="addChat()">+ Добавить чат</button>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="gotoStep(2)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15,18 9,12 15,6"/></svg> Назад</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" onclick="validateStep3()">Далее <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9,18 15,12 9,6"/></svg></button>
+      </div>
+    </div>
+
+    <!-- ── Step 4: Server options + Admin ───────────────────────────────── -->
+    <div class="page" id="page-4">
+      <div class="page-title">Параметры сервера</div>
+      <div class="page-sub">Настройки HTTP-сервера, хранилища и учётной записи администратора.</div>
+
+      <div class="card">
+        <div class="card-title">HTTP-сервер и хранилище</div>
+        <div class="field-row">
+          <div class="field">
+            <label>HTTP порт</label>
+            <input type="number" id="opt-port" value="50501" min="1024" max="65535" />
+          </div>
+          <div class="field">
+            <label>Домен или IP <span style="font-size:.72rem;color:var(--text-muted)">(необязательно)</span></label>
+            <input type="text" id="opt-domain" placeholder="192.168.1.100 или company.ru" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Путь к хранилищу файлов</label>
+          <input type="text" id="opt-storage" value="/opt/pulse/storage" />
+          <div class="field-hint">Здесь хранятся загружаемые пользователями файлы</div>
+        </div>
+        <label class="toggle-row" onclick="toggleHttps()">
+          <div class="toggle off" id="https-toggle"><div class="knob"></div></div>
+          Включить HTTPS через Nginx
+        </label>
+        <div id="https-hint" style="display:none" class="alert warn" style="margin-top:0">
+          Nginx будет запущен в Docker, SSL-сертификат создаётся автоматически.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Учётная запись администратора</div>
+        <div class="card-sub">Данные для входа в панель администратора (/admin)</div>
+        <div class="field">
+          <label>Полное имя</label>
+          <input type="text" id="adm-name" placeholder="Администратор" />
+        </div>
+        <div class="field">
+          <label>Email <span style="color:var(--danger)">*</span></label>
+          <input type="email" id="adm-email" placeholder="admin@pulse.local" />
+          <div class="field-err" id="err-adm-email">Введите корректный email</div>
+        </div>
+        <div class="field">
+          <label>Пароль <span style="color:var(--danger)">*</span></label>
+          <div class="pw-wrap">
+            <input type="password" id="adm-pass" placeholder="Минимум 4 символа" />
+            <button class="pw-toggle" type="button" onclick="togglePw('adm-pass',this)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <div class="field-err" id="err-adm-pass">Минимум 4 символа</div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="gotoStep(3)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15,18 9,12 15,6"/></svg> Назад</button>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" onclick="validateStep4()">
+          Начать установку
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20,6 9,17 4,12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Step 5: Install ───────────────────────────────────────────────── -->
+    <div class="page" id="page-5">
+      <div class="page-title">Инициализация</div>
+      <div class="page-sub">Выполняется запуск и настройка компонентов. Это может занять несколько минут.</div>
+
+      <div class="card">
+        <div class="card-title">Прогресс</div>
+        <div class="phases" id="phases">
+          <div class="phase" id="ph-config"><div class="phase-icon">○</div><span>Сохранение конфигурации</span></div>
+          <div class="phase" id="ph-docker"><div class="phase-icon">○</div><span>Запуск PostgreSQL</span></div>
+          <div class="phase" id="ph-db">   <div class="phase-icon">○</div><span>Инициализация базы данных</span></div>
+          <div class="phase" id="ph-server"><div class="phase-icon">○</div><span>Запуск сервера Pulse</span></div>
+          <div class="phase" id="ph-shortcut"><div class="phase-icon">○</div><span>Создание ярлыка</span></div>
+        </div>
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" id="pbar" style="width:0%"></div></div>
+        <div class="progress-pct" id="pbar-pct">0%</div>
+      </div>
+
+      <!-- Confirmation: DB init -->
+      <div class="confirm-card" id="confirm-db" style="display:none">
+        <p>PostgreSQL готов. Инициализировать базу данных? Это создаст таблицы и учётные записи.</p>
+        <button class="btn btn-primary" onclick="confirmDbInit()">Подтвердить</button>
+      </div>
+
+      <!-- Retry: Docker error -->
+      <div class="retry-card" id="retry-docker" style="display:none">
+        <p>Ошибка запуска PostgreSQL. Устраните причину (освободите порт, запустите Docker) и повторите.</p>
+        <button class="btn btn-outline" onclick="retryDocker()">Повторить</button>
+      </div>
+
+      <!-- Retry: DB error -->
+      <div class="retry-card" id="retry-db" style="display:none">
+        <p>Ошибка инициализации базы данных. Проверьте конфигурацию и повторите.</p>
+        <button class="btn btn-outline" onclick="retryDb()">Повторить</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Журнал установки</div>
+        <div class="log-box" id="install-log"></div>
+      </div>
+    </div>
+
+    <!-- ── Step 6: Done ──────────────────────────────────────────────────── -->
+    <div class="page" id="page-6">
+      <div class="done-center">
+        <div class="done-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20,6 9,17 4,12"/>
+          </svg>
+        </div>
+        <div class="page-title">Pulse установлен!</div>
+        <div class="page-sub" style="max-width:420px">
+          Сервер запущен и готов к работе. На рабочем столе появился ярлык <strong>Pulse — Администратор</strong>.
+        </div>
+        <div class="done-url" id="done-url">http://localhost:50501/admin</div>
+        <div class="countdown" id="countdown-text">Автоматический переход через 5 с...</div>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <button class="btn btn-primary" onclick="openAdmin()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            Открыть Pulse
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+
+const S = {
+  step:     1,
+  totalSteps: 6,
+  adminUrl: 'http://localhost:50501/admin',
+  httpsOn:  false,
+  showChats: false,
+  // structure data
+  employees:   [{ fullName: '', email: '', position: '', password: '' }],
+  departments: [{ name: '', description: '', head: '', members: [] }],
+  chats:       [],
+  // install state
+  es: null,
+  installDone: false,
+  countdownTimer: null,
+  progress: 0,
+  _installingDeps: false,
+};
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+
+function randStr(n) {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  for (let i = 0; i < n; i++) s += c[Math.floor(Math.random() * c.length)];
+  return s;
+}
+
+function togglePw(id) {
+  const el = document.getElementById(id);
+  el.type = el.type === 'password' ? 'text' : 'password';
+}
+
+function setCheckIcon(id, state) {
+  const el = document.getElementById(id);
+  el.className = 'check-icon ' + state;
+  el.textContent = state === 'ok' ? '✓' : state === 'fail' ? '✗' : '◌';
+  el.style.animation = state === 'loading' ? 'spin .8s linear infinite' : '';
+}
+
+function setPhase(id, state) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const icon = el.querySelector('.phase-icon');
+  el.className = 'phase ph-' + state;
+  icon.innerHTML = state === 'active'  ? '<span class="ph-spin">⟳</span>'
+                 : state === 'done'    ? '✓'
+                 : state === 'error'   ? '✗'
+                 : '○';
+}
+
+function setProgress(pct) {
+  S.progress = pct;
+  document.getElementById('pbar').style.width = pct + '%';
+  document.getElementById('pbar-pct').textContent = pct + '%';
+}
+
+function appendLog(msg, level) {
+  const box = document.getElementById('install-log');
+  const d = document.createElement('div');
+  d.className = 'll ' + (level || '');
+  d.textContent = msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function showEl(id, show) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = show ? '' : 'none';
+}
+
+function showFieldErr(errId, inputId, show) {
+  const el = document.getElementById(errId);
+  if (el) el.style.display = show ? '' : 'none';
+  const inp = document.getElementById(inputId);
+  if (inp) inp.classList.toggle('err', show);
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+
+function gotoStep(n) {
+  document.getElementById('page-' + S.step).classList.remove('active');
+  const old = document.getElementById('si-' + S.step);
+  old.classList.remove('active');
+  if (n > S.step) old.classList.add('done');
+
+  S.step = n;
+  document.getElementById('page-' + n).classList.add('active');
+  for (let i = 1; i <= S.totalSteps; i++) {
+    const si = document.getElementById('si-' + i);
+    si.classList.remove('active', 'done');
+    if (i < n) si.classList.add('done');
+    else if (i === n) si.classList.add('active');
+  }
+}
+
+// ── Step 1: Prereq ────────────────────────────────────────────────────────────
+
+function appendDepsLog(msg, level) {
+  const box = document.getElementById('deps-log');
+  box.style.display = '';
+  const d = document.createElement('div');
+  d.style.color = level === 's' ? '#4ade80' : level === 'e' ? '#f87171' : level === 'w' ? '#fb923c' : '#94a3b8';
+  d.textContent = msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function installDeps() {
+  const btn = document.getElementById('btn-install-deps');
+  btn.disabled = true;
+  btn.textContent = 'Устанавливаем...';
+  const box = document.getElementById('deps-log');
+  box.innerHTML = '';
+  box.style.display = '';
+  S._installingDeps = true;
+  // Make sure SSE is connected so we receive progress logs
+  if (!S.es || S.es.readyState === EventSource.CLOSED) subscribeEvents();
+  try {
+    await fetch('/api/install-deps', { method: 'POST' });
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Установить Docker автоматически';
+    S._installingDeps = false;
+  }
+}
+
+async function runPrereqCheck() {
+  showEl('prereq-alert', false);
+  document.getElementById('btn-p1-next').disabled = true;
+  ['ci-docker', 'ci-compose', 'ci-port'].forEach(id => setCheckIcon(id, 'loading'));
+
+  // Load system info
+  fetch('/api/status').then(r => r.json()).then(d => {
+    document.getElementById('si-dir').textContent = d.install_dir || '—';
+    document.getElementById('si-port').textContent = d.http_port || '50501';
+  }).catch(() => {});
+
+  try {
+    const r = await fetch('/api/prereq');
+    if (!r.ok) throw new Error('Сервер установщика не отвечает');
+    const d = await r.json();
+    setCheckIcon('ci-docker',  d.docker    ? 'ok' : 'fail');
+    setCheckIcon('ci-compose', d.compose   ? 'ok' : 'fail');
+    setCheckIcon('ci-port',    d.port_free ? 'ok' : 'fail');
+
+    const ok = d.docker && d.compose && d.port_free;
+    document.getElementById('btn-p1-next').disabled = !ok;
+
+    const depsBlock = document.getElementById('deps-install-block');
+    if (!d.docker) {
+      const a = document.getElementById('prereq-alert'); a.style.display = '';
+      document.getElementById('prereq-alert-text').textContent = 'Docker не найден. Установите Docker Desktop и убедитесь, что он запущен.';
+      if (d.can_auto_install) depsBlock.style.display = '';
+    } else if (!d.compose) {
+      const a = document.getElementById('prereq-alert'); a.style.display = '';
+      document.getElementById('prereq-alert-text').textContent = 'Docker Compose не найден. Переустановите Docker Desktop.';
+      if (d.can_auto_install) depsBlock.style.display = '';
+    } else if (!d.port_free) {
+      const a = document.getElementById('prereq-alert'); a.style.display = '';
+      document.getElementById('prereq-alert-text').textContent = 'Порт 50501 занят другим процессом. Освободите его и повторите проверку.';
+      depsBlock.style.display = 'none';
+    } else {
+      depsBlock.style.display = 'none';
+    }
+
+    // Detect OS for display
+    const ua = navigator.userAgent;
+    document.getElementById('si-os').textContent =
+      /Win/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Linux';
+  } catch (e) {
+    ['ci-docker', 'ci-compose', 'ci-port'].forEach(id => setCheckIcon(id, 'fail'));
+    const a = document.getElementById('prereq-alert'); a.style.display = '';
+    document.getElementById('prereq-alert-text').textContent = 'Не удалось связаться с сервером установщика: ' + e.message;
+  }
+}
+
+// ── Step 2: DB ────────────────────────────────────────────────────────────────
+
+function genDbPass() {
+  document.getElementById('db-pass').value = randStr(20);
+  document.getElementById('db-pass').type = 'text';
+}
+
+function validateStep2() {
+  const pass = document.getElementById('db-pass').value.trim();
+  if (!pass) { showFieldErr('err-db-pass', 'db-pass', true); return; }
+  showFieldErr('err-db-pass', 'db-pass', false);
+  gotoStep(3);
+}
+
+// ── Step 3: Structure helpers ─────────────────────────────────────────────────
+
+function renderEmployees() {
+  const list = document.getElementById('employees-list');
+  list.innerHTML = '';
+  S.employees.forEach((emp, i) => {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    card.innerHTML = `
+      ${S.employees.length > 1 ? `<button class="entity-del" onclick="removeEmployee(${i})" title="Удалить">×</button>` : ''}
+      <div class="field-row">
+        <div class="field">
+          <label>ФИО <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="emp-name-${i}" value="${esc(emp.fullName)}" placeholder="${i===0?'Иван Иванов':'Сотрудник'}"
+            oninput="S.employees[${i}].fullName=this.value;syncChips()"/>
+        </div>
+        <div class="field">
+          <label>Email <span style="color:var(--danger)">*</span></label>
+          <input type="email" id="emp-email-${i}" value="${esc(emp.email)}" placeholder="user@company.ru"
+            oninput="S.employees[${i}].email=this.value"/>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Должность</label>
+          <input type="text" value="${esc(emp.position)}" placeholder="${i===0?'Системный администратор':'Сотрудник'}"
+            oninput="S.employees[${i}].position=this.value"/>
+        </div>
+        <div class="field">
+          <label>Пароль <span style="color:var(--danger)">*</span></label>
+          <input type="password" id="emp-pass-${i}" value="${esc(emp.password)}" placeholder="Минимум 4 символа"
+            oninput="S.employees[${i}].password=this.value"/>
+        </div>
+      </div>`;
+    list.appendChild(card);
+  });
+}
+
+function addEmployee()      { S.employees.push({ fullName:'', email:'', position:'', password:'' }); renderEmployees(); renderDepts(); }
+function removeEmployee(i)  { S.employees.splice(i,1); renderEmployees(); renderDepts(); }
+
+function renderDepts() {
+  const list = document.getElementById('depts-list');
+  list.innerHTML = '';
+  S.departments.forEach((dept, di) => {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    const headOptions = S.employees.map(e =>
+      `<option value="${esc(e.fullName)}" ${dept.head===e.fullName?'selected':''}>${esc(e.fullName)||'(без имени)'}</option>`
+    ).join('');
+    const memberChips = S.employees.map(e =>
+      `<button type="button" class="chip ${dept.members.includes(e.fullName)?'on':''}"
+         onclick="toggleMember(${di},'${esc(e.fullName)}')">${esc(e.fullName)||'(без имени)'}</button>`
+    ).join('');
+    card.innerHTML = `
+      ${S.departments.length>1 ? `<button class="entity-del" onclick="removeDept(${di})" title="Удалить">×</button>` : ''}
+      <div class="field-row">
+        <div class="field">
+          <label>Название <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="dept-name-${di}" value="${esc(dept.name)}" placeholder="Администрация"
+            oninput="S.departments[${di}].name=this.value"/>
+        </div>
+        <div class="field">
+          <label>Описание</label>
+          <input type="text" value="${esc(dept.description)}" placeholder="Административный отдел"
+            oninput="S.departments[${di}].description=this.value"/>
+        </div>
+      </div>
+      <div class="field">
+        <label>Руководитель</label>
+        <select onchange="S.departments[${di}].head=this.value">
+          <option value="">— Не назначен —</option>
+          ${headOptions}
+        </select>
+      </div>
+      <div class="chips-wrap">
+        <span class="chips-label">Участники</span>
+        <div class="chips-row" id="dept-chips-${di}">${memberChips}</div>
+      </div>`;
+    list.appendChild(card);
+  });
+}
+
+function addDept()    { S.departments.push({ name:'', description:'', head:'', members:[] }); renderDepts(); }
+function removeDept(i){ S.departments.splice(i,1); renderDepts(); }
+function toggleMember(di, name) {
+  const d = S.departments[di];
+  const idx = d.members.indexOf(name);
+  if (idx === -1) d.members.push(name); else d.members.splice(idx,1);
+  renderDepts();
+}
+
+function renderChats() {
+  const wrap = document.getElementById('chats-wrap');
+  wrap.innerHTML = '';
+  S.chats.forEach((chat, ci) => {
+    const card = document.createElement('div');
+    card.className = 'entity-card';
+    const chips = S.employees.map(e =>
+      `<button type="button" class="chip ${chat.participants.includes(e.fullName)?'on':''}"
+         onclick="toggleParticipant(${ci},'${esc(e.fullName)}')">${esc(e.fullName)||'(без имени)'}</button>`
+    ).join('');
+    card.innerHTML = `
+      <button class="entity-del" onclick="removeChat(${ci})" title="Удалить">×</button>
+      <div class="field">
+        <label>Название чата</label>
+        <input type="text" value="${esc(chat.name)}" placeholder="Общий чат"
+          oninput="S.chats[${ci}].name=this.value"/>
+      </div>
+      <div class="chips-wrap">
+        <span class="chips-label">Участники</span>
+        <div class="chips-row">${chips}</div>
+      </div>`;
+    wrap.appendChild(card);
+  });
+}
+
+function toggleChats() {
+  S.showChats = !S.showChats;
+  const wrap = document.getElementById('chats-wrap');
+  const btn  = document.getElementById('btn-add-chat');
+  wrap.style.display = S.showChats ? 'flex' : 'none';
+  btn.style.display  = S.showChats ? ''     : 'none';
+  document.querySelector('.section-toggle button').textContent = S.showChats ? 'Скрыть' : 'Показать';
+  if (S.showChats && S.chats.length === 0) addChat();
+}
+
+function addChat()         { S.chats.push({ name:'', participants:[] }); renderChats(); }
+function removeChat(i)     { S.chats.splice(i,1); renderChats(); }
+function toggleParticipant(ci, name) {
+  const c = S.chats[ci];
+  const idx = c.participants.indexOf(name);
+  if (idx===-1) c.participants.push(name); else c.participants.splice(idx,1);
+  renderChats();
+}
+
+function syncChips() { renderDepts(); renderChats(); }
+
+function validateStep3() {
+  let ok = true;
+  S.employees.forEach((emp, i) => {
+    if (!emp.fullName.trim()) { document.getElementById('emp-name-'+i)?.classList.add('err'); ok=false; }
+    else                       { document.getElementById('emp-name-'+i)?.classList.remove('err'); }
+    if (!emp.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emp.email)) {
+      document.getElementById('emp-email-'+i)?.classList.add('err'); ok=false;
+    } else {
+      document.getElementById('emp-email-'+i)?.classList.remove('err');
+    }
+    if (!emp.password || emp.password.length < 4) {
+      document.getElementById('emp-pass-'+i)?.classList.add('err'); ok=false;
+    } else {
+      document.getElementById('emp-pass-'+i)?.classList.remove('err');
+    }
+  });
+  S.departments.forEach((dept, di) => {
+    if (!dept.name.trim()) { document.getElementById('dept-name-'+di)?.classList.add('err'); ok=false; }
+    else                    { document.getElementById('dept-name-'+di)?.classList.remove('err'); }
+  });
+  if (ok) gotoStep(4);
+}
+
+// ── Step 4: Server opts ───────────────────────────────────────────────────────
+
+function toggleHttps() {
+  S.httpsOn = !S.httpsOn;
+  const t = document.getElementById('https-toggle');
+  t.className = 'toggle ' + (S.httpsOn ? 'on' : 'off');
+  showEl('https-hint', S.httpsOn);
+}
+
+function validateStep4() {
+  let ok = true;
+  const email = document.getElementById('adm-email').value.trim();
+  const pass  = document.getElementById('adm-pass').value;
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showFieldErr('err-adm-email', 'adm-email', true); ok = false;
+  } else showFieldErr('err-adm-email', 'adm-email', false);
+
+  if (!pass || pass.length < 4) {
+    showFieldErr('err-adm-pass', 'adm-pass', true); ok = false;
+  } else showFieldErr('err-adm-pass', 'adm-pass', false);
+
+  if (ok) startInstall();
+}
+
+// ── Step 5: Install ───────────────────────────────────────────────────────────
+
+async function startInstall() {
+  gotoStep(5);
+  setPhase('ph-config', 'active');
+
+  const payload = {
+    db: {
+      host:     'pulse_postgres',
+      port:     5432,
+      dbname:   document.getElementById('db-name').value.trim() || 'corporate_system',
+      user:     document.getElementById('db-user').value.trim() || 'pulse',
+      password: document.getElementById('db-pass').value.trim(),
+    },
+    options: {
+      port:         parseInt(document.getElementById('opt-port').value) || 50501,
+      storage_root: document.getElementById('opt-storage').value.trim(),
+      https:        S.httpsOn,
+      domain:       document.getElementById('opt-domain').value.trim(),
+    },
+    admin: {
+      name:     document.getElementById('adm-name').value.trim() || 'Администратор',
+      email:    document.getElementById('adm-email').value.trim(),
+      password: document.getElementById('adm-pass').value,
+    },
+    employees:   S.employees.map(e => ({
+      fullName: e.fullName, email: e.email,
+      position: e.position || 'Сотрудник',
+      password: e.password, status: 'работает',
+    })),
+    departments: S.departments.map(d => ({
+      name: d.name, description: d.description,
+      head: d.head, members: d.members,
+    })),
+    chats: S.chats.map(c => ({ name: c.name, participants: c.participants })),
+  };
+
+  try {
+    const r = await fetch('/api/save-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Ошибка сохранения');
+  } catch (e) {
+    setPhase('ph-config', 'error');
+    appendLog('✗ ' + e.message, 'e');
+    return;
+  }
+
+  setPhase('ph-config', 'done');
+  setProgress(15);
+  appendLog('✓ Конфигурация сохранена.', 's');
+
+  // Subscribe to events
+  subscribeEvents();
+
+  // Start Docker
+  setPhase('ph-docker', 'active');
+  appendLog('Запуск контейнера PostgreSQL...', '');
+  fetch('/api/docker/start', { method: 'POST' }).catch(e => appendLog('✗ ' + e.message, 'e'));
+}
+
+function subscribeEvents() {
+  if (S.es) { S.es.close(); S.es = null; }
+  S.es = new EventSource('/api/events');
+
+  S.es.onmessage = function(ev) {
+    try {
+      const d = JSON.parse(ev.data);
+
+      if (d.message !== undefined) {
+        const lvl = d.level === 'success' ? 's' : d.level === 'error' ? 'e' : d.level === 'warning' ? 'w' : '';
+        if (S._installingDeps) {
+          appendDepsLog(d.message, lvl);
+        } else {
+          appendLog(d.message, lvl);
+        }
+      }
+
+      if (d.type === 'DEPS_DONE') {
+        S._installingDeps = false;
+        const btn = document.getElementById('btn-install-deps');
+        btn.disabled = false;
+        btn.textContent = 'Установить Docker автоматически';
+        appendDepsLog('✓ Docker установлен. Проверяем зависимости...', 's');
+        runPrereqCheck();
+      }
+
+      if (d.type === 'DEPS_ERROR') {
+        S._installingDeps = false;
+        const btn = document.getElementById('btn-install-deps');
+        btn.disabled = false;
+        btn.textContent = 'Попробовать снова';
+        appendDepsLog('✗ Установка не удалась. Подробности выше.', 'e');
+      }
+
+      if (d.type === 'DOCKER_DONE') {
+        setPhase('ph-docker', 'done');
+        setProgress(35);
+        appendLog('✓ PostgreSQL готов.', 's');
+        // Show confirmation card instead of auto-continuing
+        showEl('confirm-db', true);
+      }
+
+      if (d.type === 'DOCKER_ERROR') {
+        setPhase('ph-docker', 'error');
+        setProgress(0);
+        showEl('retry-docker', true);
+      }
+
+      if (d.type === 'DB_DONE') {
+        showEl('confirm-db', false);
+        setPhase('ph-db', 'done');
+        setProgress(70);
+        appendLog('✓ База данных инициализирована.', 's');
+        setPhase('ph-server', 'active');
+      }
+
+      if (d.type === 'DB_ERROR') {
+        showEl('confirm-db', false);
+        setPhase('ph-db', 'error');
+        showEl('retry-db', true);
+      }
+
+      if (d.type === 'INSTALL_COMPLETE') {
+        S.adminUrl = d.admin_url || S.adminUrl;
+        setPhase('ph-server',   'done');
+        setPhase('ph-shortcut', 'done');
+        setProgress(100);
+        appendLog('✓ Установка полностью завершена!', 's');
+        if (S.es) { S.es.close(); S.es = null; }
+        showDone(S.adminUrl);
+      }
+    } catch (_) {}
+  };
+
+  S.es.onerror = () => appendLog('Соединение прервано, переподключение...', 'w');
+}
+
+function confirmDbInit() {
+  showEl('confirm-db', false);
+  setPhase('ph-db', 'active');
+  appendLog('Инициализация схемы базы данных...', '');
+  setProgress(50);
+  fetch('/api/db/init', { method: 'POST' }).catch(e => appendLog('✗ ' + e.message, 'e'));
+}
+
+function retryDocker() {
+  showEl('retry-docker', false);
+  setPhase('ph-docker', 'active');
+  appendLog('Повторный запуск PostgreSQL...', '');
+  fetch('/api/docker/retry', { method: 'POST' }).catch(e => appendLog('✗ ' + e.message, 'e'));
+}
+
+function retryDb() {
+  showEl('retry-db', false);
+  setPhase('ph-db', 'active');
+  appendLog('Повторная инициализация базы данных...', '');
+  fetch('/api/db/retry', { method: 'POST' }).catch(e => appendLog('✗ ' + e.message, 'e'));
+}
+
+// ── Step 6: Done ──────────────────────────────────────────────────────────────
+
+function showDone(url) {
+  document.getElementById('done-url').textContent = url;
+  gotoStep(6);
+  let n = 5;
+  S.countdownTimer = setInterval(() => {
+    n--;
+    if (n <= 0) {
+      clearInterval(S.countdownTimer);
+      document.getElementById('countdown-text').textContent = 'Открываем...';
+      window.open(url, '_blank');
+    } else {
+      document.getElementById('countdown-text').textContent = `Автоматический переход через ${n} с...`;
+    }
+  }, 1000);
+}
+
+function openAdmin() {
+  if (S.countdownTimer) clearInterval(S.countdownTimer);
+  document.getElementById('countdown-text').textContent = '';
+  window.open(S.adminUrl, '_blank');
+}
+
+// ── Util: HTML escape ─────────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+
+window.addEventListener('DOMContentLoaded', () => {
+  genDbPass();
+  renderEmployees();
+  renderDepts();
+  runPrereqCheck();
+
+  // Check if already installed — skip to done
+  fetch('/api/status').then(r => r.json()).then(d => {
+    if (d.configured && d.server_running) {
+      const url = `http://localhost:${d.http_port || 50501}/admin`;
+      S.adminUrl = url;
+      showDone(url);
+    }
+  }).catch(() => {});
+});
+</script>
+</body>
+</html>

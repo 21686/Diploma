@@ -10,43 +10,46 @@
                       style="animation: pulseTrace 2s ease forwards;" />
           </svg>
         </div>
-        <h1>Pulse</h1>
-        <p>Корпоративный портал</p>
+        <h1>{{ t('auth.title') }}</h1>
+        <p>{{ t('auth.subtitle') }}</p>
       </div>
 
       <div class="form-group">
-        <label for="emailInput">Email</label>
+        <label for="emailInput">{{ t('auth.email') }}</label>
         <input
           id="emailInput"
           v-model="email"
           type="email"
-          placeholder="you@tehnosfera.ru"
+          :placeholder="t('auth.emailPlaceholder')"
           autocomplete="email"
           @keydown.enter="login"
         />
       </div>
 
       <div class="form-group">
-        <label for="passwordInput">Пароль</label>
+        <label for="passwordInput">{{ t('auth.password') }}</label>
         <input
           id="passwordInput"
           v-model="password"
           type="password"
-          placeholder="••••••••"
+          :placeholder="t('auth.passwordPlaceholder')"
           autocomplete="current-password"
           @keydown.enter="login"
         />
       </div>
 
       <button class="btn-login" :disabled="loading" @click="login">
-        {{ loading ? 'Вход...' : 'Войти' }}
+        {{ loading ? t('auth.loggingIn') : t('auth.login') }}
       </button>
 
       <div v-if="resultText" :class="['result', resultClass]">
         {{ resultText }}
       </div>
 
-      <div class="card-footer-line">Pulse &copy;</div>
+      <div class="card-footer-line">
+        Pulse &copy; &nbsp;·&nbsp;
+        <a class="change-server-link" @click.prevent="changeServer">{{ t('auth.changeServer') }}</a>
+      </div>
     </div>
   </div>
 </template>
@@ -54,8 +57,11 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
+import { getApiBase, clearServerUrl } from '../api.js'
 
+const { t } = useI18n()
 const router  = useRouter()
 const session = useSessionStore()
 
@@ -71,18 +77,18 @@ async function login() {
 
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail || !password.value) {
-    resultText.value = 'Пожалуйста, заполните все поля'
+    resultText.value = t('auth.emptyFields')
     return
   }
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   if (!emailRegex.test(trimmedEmail)) {
-    resultText.value = 'Некорректный формат email'
+    resultText.value = t('auth.invalidEmail')
     return
   }
 
   loading.value = true
   try {
-    const response = await fetch('http://localhost:50501/api/v1/auth/login', {
+    const response = await fetch(`${getApiBase()}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -97,7 +103,7 @@ async function login() {
     console.log('[Auth] Raw body:', rawText)
 
     if (!rawText || rawText.trim() === '') {
-      resultText.value = 'Сервер вернул пустой ответ. Пересоберите проект.'
+      resultText.value = t('auth.emptyResponse')
       return
     }
 
@@ -105,7 +111,7 @@ async function login() {
     try {
       result = JSON.parse(rawText)
     } catch {
-      resultText.value = 'Некорректный ответ сервера: ' + rawText.slice(0, 80)
+      resultText.value = t('auth.invalidResponse', { body: rawText.slice(0, 80) })
       return
     }
 
@@ -117,29 +123,35 @@ async function login() {
       session.setUserEmail(trimmedEmail)
       console.log('[Auth] Session saved. userId=', session.userId)
 
-      resultText.value  = 'Успешный вход! Перенаправление...'
+      resultText.value  = t('auth.loginSuccess')
       resultClass.value = 'success'
 
       setTimeout(() => router.push({ name: 'main' }), 400)
     } else {
-      resultText.value = result.error || 'Ошибка аутентификации'
+      resultText.value = result.error || t('auth.authError')
     }
   } catch (err) {
     console.error('[Auth] Exception:', err)
     if (err.name === 'TypeError' && err.message.includes('fetch')) {
-      resultText.value = 'Не удалось подключиться к серверу (порт 50501)'
+      resultText.value = t('auth.connectFailed')
     } else {
-      resultText.value = 'Ошибка: ' + err.message
+      resultText.value = `${t('common.error')}: ${err.message}`
     }
   } finally {
     loading.value = false
   }
+}
+
+function changeServer() {
+  clearServerUrl()
+  router.push({ name: 'connect' })
 }
 </script>
 
 <style scoped>
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -284,8 +296,25 @@ input::placeholder { color: var(--text-muted); opacity: 0.7; }
   color: var(--text-muted);
 }
 
+.change-server-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.change-server-link:hover { text-decoration: underline; }
+
 @keyframes pulseTrace {
   0%   { stroke-dashoffset: 400; }
   100% { stroke-dashoffset: 0; }
+}
+
+/* ══════════════════════════════════════════════════════════
+   МОБАЙЛ (≤ 768px)
+══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .auth-card { padding: 32px 24px; border-radius: var(--radius-sm); }
+  .logo h1   { font-size: 1.3rem; }
+  .logo-icon { width: 48px; height: 48px; border-radius: 12px; }
 }
 </style>

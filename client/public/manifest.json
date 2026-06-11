@@ -1,0 +1,62 @@
+{
+  "id": "/",
+  "name": "Pulse — Корпоративный портал",
+  "short_name": "Pulse",
+  "description": "Корпоративная платформа: почта, задачи, файлы, календарь, мессенджер",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#7c3aed",
+  "background_color": "#100d1c",
+  "lang": "ru",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Почта",
+      "short_name": "Почта",
+      "url": "/mail",
+      "description": "Открыть почту"
+    },
+    {
+      "name": "Мессенджер",
+      "short_name": "Чат",
+      "url": "/messenger",
+      "description": "Открыть мессенджер"
+    },
+    {
+      "name": "Доски задач",
+      "short_name": "Задачи",
+      "url": "/boards",
+      "description": "Открыть доску задач"
+    },
+    {
+      "name": "Календарь",
+      "short_name": "Календарь",
+      "url": "/calendar",
+      "description": "Открыть календарь"
+    }
+  ],
+  "categories": ["business", "productivity"]
+}

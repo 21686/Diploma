@@ -47,6 +47,31 @@ message MemberInfo {
     string full_name   = 2;
 }
 
+message ChecklistItem {
+    int64  item_id      = 1;
+    int64  checklist_id = 2;
+    string text         = 3;
+    bool   is_done      = 4;
+    int32  position     = 5;
+    int64  created_at   = 6;
+}
+
+message CardChecklist {
+    int64                  checklist_id = 1;
+    int64                  card_id      = 2;
+    repeated ChecklistItem items        = 3;
+}
+
+message CardComment {
+    int64  comment_id  = 1;
+    int64  card_id     = 2;
+    int32  author_id   = 3;
+    string author_name = 4;
+    string text        = 5;
+    int64  created_at  = 6;
+    int64  edited_at   = 7;
+}
+
 // ── Board request/response messages ─────────────────────────────────────────
 
 message GetBoardsRequest {
@@ -137,6 +162,68 @@ message DeleteCardRequest {
     int32 user_id  = 3;
 }
 
+// ── Checklist & comments request/response messages ───────────────────────────
+
+message GetCardDetailsRequest {
+    int64 card_id  = 1;
+    int64 board_id = 2;
+    int32 user_id  = 3;
+}
+
+message CardDetailsResponse {
+    CardChecklist        checklist = 1;
+    repeated CardComment comments  = 2;
+    string               error     = 3;
+}
+
+message AddChecklistItemRequest {
+    int64  card_id  = 1;
+    int64  board_id = 2;
+    string text     = 3;
+    int32  user_id  = 4;
+}
+
+message UpdateChecklistItemRequest {
+    int64  item_id  = 1;
+    int64  card_id  = 2;
+    int64  board_id = 3;
+    string text     = 4;
+    bool   is_done  = 5;
+    int32  user_id  = 6;
+}
+
+message DeleteChecklistItemRequest {
+    int64 item_id  = 1;
+    int64 card_id  = 2;
+    int64 board_id = 3;
+    int32 user_id  = 4;
+}
+
+message ChecklistItemResponse {
+    ChecklistItem item  = 1;
+    string        error = 2;
+}
+
+message AddCommentRequest {
+    int64  card_id  = 1;
+    int64  board_id = 2;
+    string text     = 3;
+    int32  user_id  = 4;
+}
+
+message UpdateCommentRequest {
+    int64  comment_id = 1;
+    int64  card_id    = 2;
+    int64  board_id   = 3;
+    string text       = 4;
+    int32  user_id    = 5;
+}
+
+message CommentResponse {
+    CardComment comment = 1;
+    string      error   = 2;
+}
+
 // ── Response messages ────────────────────────────────────────────────────────
 
 message BoardList {
@@ -217,6 +304,28 @@ service BoardService {
 
     /// Deletes a card (any board member)
     rpc DeleteCard   (DeleteCardRequest) returns (StatusResponse);
+
+    // ── Checklist operations ─────────────────────────────────────────────────
+
+    /// Returns checklist + comments for a card (any board member)
+    rpc GetCardDetails       (GetCardDetailsRequest)      returns (CardDetailsResponse);
+
+    /// Adds a checklist item; auto-creates the checklist if missing
+    rpc AddChecklistItem     (AddChecklistItemRequest)    returns (ChecklistItemResponse);
+
+    /// Updates a checklist item's text and/or done state
+    rpc UpdateChecklistItem  (UpdateChecklistItemRequest) returns (ChecklistItemResponse);
+
+    /// Deletes a checklist item
+    rpc DeleteChecklistItem  (DeleteChecklistItemRequest) returns (StatusResponse);
+
+    // ── Comment operations ───────────────────────────────────────────────────
+
+    /// Adds a comment to a card (any board member)
+    rpc AddComment           (AddCommentRequest)          returns (CommentResponse);
+
+    /// Edits the author's own comment
+    rpc UpdateComment        (UpdateCommentRequest)       returns (CommentResponse);
 
     // ── Utility ──────────────────────────────────────────────────────────────
 
