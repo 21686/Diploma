@@ -249,7 +249,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore, PALETTES } from '../stores/session.js'
 import AppSidebar from '../components/AppSidebar.vue'
-import { getApiBase } from '../api.js'
+import { getApiBase, apiFetch } from '../api.js'
 import { setAppLocale } from '../i18n/index.js'
 
 const API_BASE = getApiBase()
@@ -301,7 +301,7 @@ async function uploadAvatar(event) {
     const formData = new FormData()
     formData.append('user_id', String(session.userId))
     formData.append('avatar', file)
-    const res = await fetch(`${API_BASE}/profile/avatar`, { method: 'POST', body: formData })
+    const res = await apiFetch(`${API_BASE}/profile/avatar`, { method: 'POST', body: formData })
     const data = await res.json()
     if (!res.ok || data.error) {
       pwError.value = data.error || t('profile.avatarUploadError')
@@ -330,7 +330,7 @@ const avatarLetters = computed(() => {
 async function loadProfile() {
   if (!session.userId) { isLoading.value = false; return }
   try {
-    const res = await fetch(`${API_BASE}/profile?user_id=${session.userId}`)
+    const res = await apiFetch(`${API_BASE}/profile?user_id=${session.userId}`)
     if (!res.ok) { throw new Error('Ошибка загрузки профиля') }
     profile.value = await res.json()
     session.setAvatarPath(profile.value.avatar_path || '')
@@ -360,7 +360,7 @@ async function changePassword() {
 
   pwLoading.value = true
   try {
-    const res = await fetch(`${API_BASE}/profile/change-password`, {
+    const res = await apiFetch(`${API_BASE}/profile/change-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

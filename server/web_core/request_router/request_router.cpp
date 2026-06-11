@@ -63,6 +63,52 @@ std::string stripDirComponents(std::string name) {
   return name;
 }
 
+// Percent-encodes a string for the RFC 5987 `filename*` parameter.
+// Only unreserved attr-chars are left as-is, everything else (including
+// UTF-8 multibyte sequences) is encoded as %XX.
+std::string percentEncodeRfc5987(const std::string& raw) {
+  static const char* hex = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(raw.size() * 3);
+  for (const unsigned char c : raw) {
+    const bool unreserved =
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~';
+    if (unreserved) {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(hex[c >> 4]);
+      out.push_back(hex[c & 0x0F]);
+    }
+  }
+  return out;
+}
+
+// Builds an RFC 6266 Content-Disposition header value that survives
+// non-ASCII (e.g. Cyrillic) filenames in every browser: an ASCII-safe
+// `filename` fallback plus the RFC 5987 `filename*=UTF-8''…` form.
+std::string attachmentContentDisposition(const std::string& fileName) {
+  std::string asciiFallback;
+  asciiFallback.reserve(fileName.size());
+  bool hasNonAscii = false;
+  for (const unsigned char c : fileName) {
+    if (c >= 0x20 && c < 0x7F && c != '"' && c != '\\') {
+      asciiFallback.push_back(static_cast<char>(c));
+    } else {
+      hasNonAscii = true;
+    }
+  }
+  if (asciiFallback.empty()) {
+    asciiFallback = "file";
+  }
+  if (!hasNonAscii) {
+    return "attachment; filename=\"" + asciiFallback + "\"";
+  }
+  return "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" +
+         percentEncodeRfc5987(fileName);
+}
+
 // Returns true when the filename came from a multipart header that did not
 // carry any meaningful original name. Used as a hint to fall back to the
 // `original_name` form field provided by the client.
@@ -1484,8 +1530,7 @@ error RequestRouter::HandleFileDownload(const crow::request& req,
   const auto fileName = fileInfo["file_name"].get<std::string>();
   res.code = 200;
   res.set_header("Content-Type", "application/octet-stream");
-  res.set_header("Content-Disposition",
-                 "attachment; filename=\"" + fileName + "\"");
+  res.set_header("Content-Disposition", attachmentContentDisposition(fileName));
   res.body = std::move(content);
   return nullptr;
 }
@@ -1537,8 +1582,7 @@ error RequestRouter::HandleRawFileDownload(const crow::request& req,
   const auto fileName = fsPath.filename().string();
   res.code = 200;
   res.set_header("Content-Type", "application/octet-stream");
-  res.set_header("Content-Disposition",
-                 "attachment; filename=\"" + fileName + "\"");
+  res.set_header("Content-Disposition", attachmentContentDisposition(fileName));
   res.body = std::move(content);
   return nullptr;
 }

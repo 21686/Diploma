@@ -233,7 +233,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
-import { getApiBase } from '../api.js'
+import { getApiBase, apiFetch } from '../api.js'
 
 const API = getApiBase()
 const { t, locale } = useI18n()
@@ -397,7 +397,7 @@ function toggleBell() {
 async function loadCalendarEvents() {
     if (!session.userId) return
     try {
-        const r = await fetch(`${API}/calendar/upcoming?user_id=${session.userId}&days=3`)
+        const r = await apiFetch(`${API}/calendar/upcoming?user_id=${session.userId}&days=3`)
         const data = await r.json()
         upcomingEvents.value = data.events || []
     } catch (e) {
@@ -408,7 +408,7 @@ async function loadCalendarEvents() {
 async function loadUpcomingCards() {
     if (!session.userId) return
     try {
-        const r = await fetch(`${API}/boards?user_id=${session.userId}`)
+        const r = await apiFetch(`${API}/boards?user_id=${session.userId}`)
         const data = await r.json()
         const boards = data.boards || []
         const now   = Math.floor(Date.now() / 1000)
@@ -417,7 +417,7 @@ async function loadUpcomingCards() {
         const cards = []
         for (const board of boards) {
             try {
-                const br = await fetch(`${API}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+                const br = await apiFetch(`${API}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
                 const bd = await br.json()
                 for (const card of (bd.cards || [])) {
                     if (card.deadline && card.deadline >= now && card.deadline <= until) {
@@ -440,7 +440,7 @@ async function markRead(notif) {
     if (notif.type === 'event') {
         if (notif.raw.is_read) return
         try {
-            await fetch(`${API}/calendar/events/read`, {
+            await apiFetch(`${API}/calendar/events/read`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ event_id: notif.raw.event_id, user_id: session.userId }),
