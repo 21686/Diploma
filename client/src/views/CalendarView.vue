@@ -6,7 +6,7 @@
             <!-- ── Header ─────────────────────────────────────────── -->
             <div class="cal-header">
                 <div class="cal-today-label">
-                    Сегодня: <strong>{{ todayFormatted }}</strong>
+                    {{ t('calendar.today') }}: <strong>{{ todayFormatted }}</strong>
                 </div>
                 <div class="cal-nav">
                     <button class="nav-btn" @click="prevMonth">
@@ -26,14 +26,14 @@
 
                 <!-- Легенда -->
                 <div class="cal-legend">
-                    <span class="legend-dot personal"></span><span class="legend-label">Событие</span>
-                    <span class="legend-dot dept"></span><span class="legend-label">Отдел</span>
+                    <span class="legend-dot personal"></span><span class="legend-label">{{ t('calendar.legendEvent') }}</span>
+                    <span class="legend-dot dept"></span><span class="legend-label">{{ t('calendar.legendDept') }}</span>
                     <span class="legend-pulse">
                         <svg width="12" height="8" viewBox="0 0 24 16" fill="none" stroke="currentColor"
                              stroke-width="2.5" stroke-linecap="round">
                             <polyline points="0,8 4,8 6,0 8,16 10,6 12,10 14,8 18,8"/>
                         </svg>
-                    </span><span class="legend-label">Дедлайн задачи</span>
+                    </span><span class="legend-label">{{ t('calendar.legendDeadline') }}</span>
                 </div>
             </div>
 
@@ -65,7 +65,7 @@
                                 :class="ev.department_id > 0 ? 'dept' : 'personal'"
                             ></span>
                             <!-- Значок пульса для задач с дедлайнами -->
-                            <span v-if="cell.cards.length > 0" class="pulse-indicator" :title="`${cell.cards.length} задач с дедлайном`">
+                            <span v-if="cell.cards.length > 0" class="pulse-indicator" :title="t('calendar.cardsCount', { count: cell.cards.length })">
                                 <svg width="14" height="9" viewBox="0 0 24 16" fill="none"
                                      stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                     <polyline points="0,8 4,8 6,0 8,16 10,6 12,10 14,8 24,8"/>
@@ -81,11 +81,11 @@
             <div v-if="selectedDateStr" class="day-panel">
                 <div class="day-panel-header">
                     <span>{{ selectedDayLabel }}</span>
-                    <button class="btn-primary" @click="openCreateModal">+ Событие</button>
+                    <button class="btn-primary" @click="openCreateModal">{{ t('calendar.addEvent') }}</button>
                 </div>
 
                 <div v-if="selectedDayEvents.length === 0 && selectedDayCards.length === 0" class="no-events">
-                    Нет событий и задач
+                    {{ t('calendar.noEvents') }}
                 </div>
 
                 <!-- Календарные события -->
@@ -98,12 +98,12 @@
                     <div class="ev-time">{{ ev.event_time }}</div>
                     <div class="ev-body">
                         <div class="ev-title">{{ ev.title }}</div>
-                        <div v-if="ev.department_id > 0" class="ev-badge dept-badge">Для отдела</div>
+                        <div v-if="ev.department_id > 0" class="ev-badge dept-badge">{{ t('calendar.deptBadge') }}</div>
                     </div>
                     <button
                         v-if="ev.user_id === session.userId"
                         class="ev-delete"
-                        title="Удалить"
+                        :title="t('common.delete')"
                         @click="deleteEvent(ev)"
                     >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -130,7 +130,7 @@
                     <div class="ev-body">
                         <div class="ev-title">{{ card.title }}</div>
                         <div class="ev-badge card-badge">
-                            {{ card.board_name }} · Дедлайн
+                            {{ card.board_name }} · {{ t('calendar.deadline') }}
                             <span class="priority-tag" :class="'prio-' + card.priority">
                                 {{ priorityLabel(card.priority) }}
                             </span>
@@ -144,7 +144,7 @@
         <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
             <div class="modal">
                 <div class="modal-header">
-                    <h3>Новое событие</h3>
+                    <h3>{{ t('calendar.addEventTitle') }}</h3>
                     <button class="btn-icon" @click="showCreate = false">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                              stroke="currentColor" stroke-width="2">
@@ -154,24 +154,24 @@
                     </button>
                 </div>
                 <div class="modal-body">
-                    <label class="field-label">Название</label>
-                    <input v-model="newEvent.title" class="field-input" placeholder="Название события"/>
+                    <label class="field-label">{{ t('calendar.eventTitle') }}</label>
+                    <input v-model="newEvent.title" class="field-input" :placeholder="t('calendar.eventTitle')"/>
 
-                    <label class="field-label">Время</label>
+                    <label class="field-label">{{ t('calendar.eventTime') }}</label>
                     <input v-model="newEvent.time" type="time" class="field-input"/>
 
                     <template v-if="isDeptHead">
-                        <label class="field-label">Видимость</label>
+                        <label class="field-label">{{ t('calendar.visibility') }}</label>
                         <select v-model="newEvent.departmentId" class="field-input">
-                            <option :value="0">Только для меня</option>
-                            <option :value="myDeptId">Для всего отдела</option>
+                            <option :value="0">{{ t('calendar.personalOnly') }}</option>
+                            <option :value="myDeptId">{{ t('calendar.forAllDept') }}</option>
                         </select>
                     </template>
                 </div>
                 <div class="modal-footer">
-                    <button class="btn-outline" @click="showCreate = false">Отмена</button>
+                    <button class="btn-outline" @click="showCreate = false">{{ t('common.cancel') }}</button>
                     <button class="btn-primary" @click="createEvent" :disabled="creating">
-                        {{ creating ? 'Создание...' : 'Создать' }}
+                        {{ creating ? t('calendar.creating') : t('common.create') }}
                     </button>
                 </div>
             </div>
@@ -181,12 +181,13 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { API_BASE } from '../api.js'
+import { getApiBase } from '../api.js'
 
+const { t, tm, locale } = useI18n()
 const session = useSessionStore()
-const API = API_BASE
 
 // ── State ─────────────────────────────────────────────────────────────────────
 const today = new Date()
@@ -207,19 +208,34 @@ const myDeptId    = ref(0)
 const newEvent = ref({ title: '', time: '09:00', departmentId: 0 })
 
 // ── Константы ─────────────────────────────────────────────────────────────────
-const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+// tm() возвращает «сырое» сообщение (массив/объект). t() стрингифицирует
+// массив — поэтому именно tm для weekdays. Зависимость от locale обеспечивает
+// реактивность при переключении языка.
+const weekdays = computed(() => {
+    void locale.value
+    return tm('calendar.weekdays')
+})
 
-const PRIORITY_LABEL = { low: 'Низкий', medium: 'Средний', high: 'Высокий' }
-function priorityLabel(p) { return PRIORITY_LABEL[p] || p }
+function priorityLabel(p) {
+    return {
+        low:    t('boards.priorityLow'),
+        medium: t('boards.priorityMedium'),
+        high:   t('boards.priorityHigh'),
+    }[p] || p
+}
+
+function localeTag() {
+    return locale.value === 'en' ? 'en-US' : 'ru-RU'
+}
 
 // ── Computed ──────────────────────────────────────────────────────────────────
 const todayFormatted = computed(() =>
-    today.toLocaleDateString('ru-RU', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    today.toLocaleDateString(localeTag(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 )
 
 const monthTitle = computed(() => {
     const d = new Date(viewYear.value, viewMonth.value, 1)
-    return d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
+    return d.toLocaleDateString(localeTag(), { month: 'long', year: 'numeric' })
 })
 
 const calendarCells = computed(() => {
@@ -283,7 +299,7 @@ const selectedDayCards = computed(() => {
 const selectedDayLabel = computed(() => {
     if (!selectedDateStr.value) return ''
     const [y, m, d] = selectedDateStr.value.split('-').map(Number)
-    return new Date(y, m - 1, d).toLocaleDateString('ru-RU', {
+    return new Date(y, m - 1, d).toLocaleDateString(localeTag(), {
         weekday: 'long', day: 'numeric', month: 'long',
     })
 })
@@ -314,7 +330,7 @@ function monthRange() {
 async function loadEvents() {
     const { dateFrom, dateTo } = monthRange()
     try {
-        const r = await fetch(`${API}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
+        const r = await fetch(`${getApiBase()}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
         const data = await r.json()
         events.value = data.events || []
     } catch (e) {
@@ -325,7 +341,7 @@ async function loadEvents() {
 async function loadBoardCards() {
     if (!session.userId) return
     try {
-        const r = await fetch(`${API}/boards?user_id=${session.userId}`)
+        const r = await fetch(`${getApiBase()}/boards?user_id=${session.userId}`)
         const data = await r.json()
         const boards = data.boards || []
 
@@ -334,7 +350,7 @@ async function loadBoardCards() {
 
         for (const board of boards) {
             try {
-                const br = await fetch(`${API}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+                const br = await fetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
                 const bd = await br.json()
                 for (const card of (bd.cards || [])) {
                     if (card.deadline && card.deadline >= dateFrom && card.deadline <= dateTo) {
@@ -356,7 +372,7 @@ async function loadAll() {
 
 async function loadDeptHeadStatus() {
     try {
-        const r = await fetch(`${API}/calendar/department-head?user_id=${session.userId}`)
+        const r = await fetch(`${getApiBase()}/calendar/department-head?user_id=${session.userId}`)
         const data = await r.json()
         isDeptHead.value = data.is_head || false
         myDeptId.value   = data.department_id || 0
@@ -383,7 +399,7 @@ async function createEvent() {
     const eventDate = Math.floor(new Date(y, m - 1, d).getTime() / 1000)
 
     try {
-        const r = await fetch(`${API}/calendar/events/create`, {
+        const r = await fetch(`${getApiBase()}/calendar/events/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -406,7 +422,7 @@ async function createEvent() {
 
 async function deleteEvent(ev) {
     try {
-        await fetch(`${API}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
+        await fetch(`${getApiBase()}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
             method: 'DELETE',
         })
         events.value = events.value.filter(e => e.event_id !== ev.event_id)

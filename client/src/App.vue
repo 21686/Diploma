@@ -5,47 +5,47 @@
 <style>
 /* ── Глобальные CSS-переменные тем ── */
 :root {
-  --bg: #f0f4f8;
+  --bg: #f7f6fb;
   --surface: #ffffff;
-  --surface-alt: #e8f1f8;
-  --border: #c3d9ed;
-  --text: #0f1f2e;
-  --text-muted: #5a7a96;
-  --accent: #0284c7;
-  --accent-hover: #0369a1;
-  --accent-glow: rgba(2, 132, 199, 0.18);
+  --surface-alt: #f0edf8;
+  --border: #d8d4e8;
+  --text: #1a1826;
+  --text-muted: #6e6980;
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-glow: rgba(124, 58, 237, 0.12);
   --accent-fg: #ffffff;
-  --sidebar-bg: #0f172a;
-  --sidebar-act: #0284c7;
-  --chat-bg: #f5f9fd;
-  --bubble-out: #0284c7;
+  --sidebar-bg: #100d1c;
+  --sidebar-act: #7c3aed;
+  --chat-bg: #f4f2fa;
+  --bubble-out: #7c3aed;
   --bubble-in: #ffffff;
   --bubble-out-fg: #ffffff;
-  --bubble-in-fg: #0f1f2e;
+  --bubble-in-fg: #1a1826;
   --danger: #dc2626;
-  --shadow: 0 4px 12px rgba(2, 132, 199, 0.1);
+  --shadow: 0 4px 12px rgba(124, 58, 237, 0.08);
   --radius: 12px;
   --radius-sm: 8px;
   --transition: 0.2s;
 }
 
 [data-theme="dark"] {
-  --bg: #070d1a;
-  --surface: #0f172a;
-  --surface-alt: #1e293b;
-  --border: #1e3a5f;
-  --text: #dce8f5;
-  --text-muted: #6b8fb5;
-  --accent: #38bdf8;
-  --accent-hover: #0ea5e9;
-  --accent-glow: rgba(56, 189, 248, 0.18);
-  --accent-fg: #0f172a;
-  --chat-bg: #080e1c;
-  --bubble-out: #0369a1;
-  --bubble-in: #1e293b;
-  --bubble-out-fg: #e2f0fb;
-  --bubble-in-fg: #dce8f5;
-  --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --bg: #0c0a14;
+  --surface: #13101f;
+  --surface-alt: #1d1929;
+  --border: #2c2838;
+  --text: #e8e4f2;
+  --text-muted: #7a7590;
+  --accent: #a78bfa;
+  --accent-hover: #8b5cf6;
+  --accent-glow: rgba(167, 139, 250, 0.16);
+  --accent-fg: #1a1826;
+  --chat-bg: #0a0814;
+  --bubble-out: #7c3aed;
+  --bubble-in: #1d1929;
+  --bubble-out-fg: #f0ecff;
+  --bubble-in-fg: #e8e4f2;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
 /* ── Минималистичный режим ── */

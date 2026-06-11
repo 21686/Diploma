@@ -19,6 +19,8 @@ find_package(kvalog    CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(jsoncpp   CONFIG REQUIRED)
 find_package(libpqxx   REQUIRED CONFIG)
+find_package(CURL      REQUIRED)
+find_package(OpenSSL   REQUIRED)
 
 # =======================================================
 # Protobuf / gRPC code generation
@@ -115,6 +117,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/web_server/web_server.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/request_router/request_router.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/auth_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/auth_service/password_hasher.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/services/profile_service/profile_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/messenger_service/messenger_service.cpp
 
@@ -123,6 +126,7 @@ add_executable(server
     ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service/file_manager_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/board_service/board_service.cpp
     ${CMAKE_SOURCE_DIR}/server/web_core/calendar_service/calendar_service.cpp
+    ${CMAKE_SOURCE_DIR}/server/web_core/telemost_service/telemost_service.cpp
     # Protobuf / gRPC generated sources
     ${GENERATED_SOURCES}
 )
@@ -169,6 +173,7 @@ target_include_directories(server PRIVATE
     ${CMAKE_SOURCE_DIR}/server/web_core/file_manager_service
     ${CMAKE_SOURCE_DIR}/server/web_core/board_service
     ${CMAKE_SOURCE_DIR}/server/web_core/calendar_service
+    ${CMAKE_SOURCE_DIR}/server/web_core/telemost_service
 
     # Crow (header-only)
     ${CMAKE_SOURCE_DIR}/extern/crow/include
@@ -187,6 +192,8 @@ target_link_libraries(server PRIVATE
     libpqxx::pqxx
     yaml-cpp::yaml-cpp
     Threads::Threads
+    CURL::libcurl
+    OpenSSL::Crypto
 )
 
 set_target_properties(server PROPERTIES

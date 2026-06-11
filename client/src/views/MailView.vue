@@ -1,12 +1,13 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
-import { API_BASE } from '@/api.js'
+import { getApiBase } from '@/api.js'
 
+const { t, locale } = useI18n()
 const session = useSessionStore()
-const apiBase = API_BASE
 
 const isMobile = ref(window.innerWidth <= 768)
 window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
@@ -14,8 +15,11 @@ window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 
 const mobileFolderOpen = ref(false)
 
 const folderPanelCollapsed = ref(
-  window.innerWidth <= 768 ? true : localStorage.getItem('mailFolderPanelCollapsed') === 'true'
+  localStorage.getItem('mailFolderPanelCollapsed') === 'true'
 )
+
+// На мобайле имена папок всегда показываются (панель — оверлей, не свёрнутый сайдбар)
+const showFolderNames = computed(() => isMobile.value || !folderPanelCollapsed.value)
 function toggleFolderPanel() {
   if (isMobile.value) {
     mobileFolderOpen.value = !mobileFolderOpen.value
@@ -51,9 +55,9 @@ const toast        = ref({ show: false, message: '', type: 'success' })
 
 // ── Computed ─────────────────────────────────────────────────────────
 const activeFolderName = computed(() => {
-  if (!activeFolderId.value) return 'Все письма'
+  if (!activeFolderId.value) return t('mail.allMail')
   const f = folders.value.find(f => f.folder_id === activeFolderId.value)
-  return f ? f.name : 'Письма'
+  return f ? f.name : t('mail.title')
 })
 
 const unreadCount = computed(() =>
@@ -68,9 +72,9 @@ onMounted(async () => {
 
 async function loadFolders() {
   try {
-    const response = await fetch(`${apiBase}/mail/folders?user_id=${session.userId}`)
+    const response = await fetch(`${getApiBase()}/mail/folders?user_id=${session.userId}`)
     if (!response.ok) {
-      showToast('Ошибка загрузки папок', 'error')
+      showToast(t('common.error'), 'error')
       return
     }
     const data = await response.json()
@@ -80,14 +84,14 @@ async function loadFolders() {
       await loadMails(null)
     }
   } catch (e) {
-    showToast('Ошибка загрузки папок', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
 async function loadUserPosition() {
   if (!session.userId) return
   try {
-    const response = await fetch(`${apiBase}/profile?user_id=${session.userId}`)
+    const response = await fetch(`${getApiBase()}/profile?user_id=${session.userId}`)
     const data = await response.json()
     userPosition.value = data.position || ''
   } catch (_) {}
@@ -99,9 +103,9 @@ async function loadMails(folderId) {
     const params = new URLSearchParams({ user_id: session.userId, limit: 100 })
     if (folderId) params.set('folder_id', folderId)
 
-    const response = await fetch(`${apiBase}/mail/list?${params}`)
+    const response = await fetch(`${getApiBase()}/mail/list?${params}`)
     if (!response.ok) {
-      showToast('Ошибка загрузки писем', 'error')
+      showToast(t('common.error'), 'error')
       return
     }
     const data = await response.json()
@@ -109,7 +113,7 @@ async function loadMails(folderId) {
     viewMode.value = 'list'
     selectedMail.value = null
   } catch (e) {
-    showToast('Ошибка загрузки писем', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
@@ -124,7 +128,7 @@ async function openMail(mail) {
 
 async function markRead(mail) {
   try {
-    await fetch(`${apiBase}/mail/read`, {
+    await fetch(`${getApiBase()}/mail/read`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mail_id: mail.mail_id }),
@@ -135,13 +139,52 @@ async function markRead(mail) {
 
 async function deleteMail(mailId) {
   try {
-    await fetch(`${apiBase}/mail/delete?mail_id=${mailId}`, { method: 'DELETE' })
+    await fetch(`${getApiBase()}/mail/delete?mail_id=${mailId}`, { method: 'DELETE' })
     mails.value = mails.value.filter(m => m.mail_id !== mailId)
     viewMode.value = 'list'
     selectedMail.value = null
-    showToast('Письмо удалено')
+    showToast(t('common.success'))
   } catch (_) {
-    showToast('Ошибка удаления', 'error')
+    showToast(t('common.error'), 'error')
+  }
+}
+
+// ── Move mail between folders ─────────────────────────────────────────
+const showMoveMenu = ref(false)
+
+function toggleMoveMenu() {
+  showMoveMenu.value = !showMoveMenu.value
+}
+
+async function moveMailTo(folderId) {
+  if (!selectedMail.value) return
+  showMoveMenu.value = false
+  const mailId = selectedMail.value.mail_id
+  try {
+    const response = await fetch(`${getApiBase()}/mail/move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mail_id: mailId, folder_id: folderId }),
+    })
+    if (!response.ok) {
+      showToast(t('common.error'), 'error')
+      return
+    }
+    const data = await response.json().catch(() => ({}))
+    if (data && data.error) {
+      showToast(data.error, 'error')
+      return
+    }
+    if (activeFolderId.value && activeFolderId.value !== folderId) {
+      mails.value = mails.value.filter(m => m.mail_id !== mailId)
+    } else {
+      selectedMail.value.folder_id = folderId
+    }
+    viewMode.value = 'list'
+    selectedMail.value = null
+    showToast(t('common.success'))
+  } catch (_) {
+    showToast(t('common.error'), 'error')
   }
 }
 
@@ -166,21 +209,48 @@ function openCompose() {
 }
 
 function buildSignature() {
-  const lines = ['С уважением,', session.userName]
+  const lines = [t('mail.signaturePlaceholder') + ',', session.userName]
   if (userPosition.value) lines.push(userPosition.value)
   return lines.join('\n')
 }
 
 async function sendMail() {
   if (!compose.value.to.trim()) {
-    showToast('Укажите получателя', 'error')
+    showToast(t('mail.toPlaceholder'), 'error')
     return
   }
 
   const sig = compose.value.signature ? '\n\n' + compose.value.signature : ''
   const bodyWithSig = compose.value.body + sig
 
-  const fileNames = compose.value.attachedFiles.map(f => f.name)
+  // Загружаем вложения на сервер. В письмо сохраняем относительные
+  // пути — они используются на стороне получателя для скачивания.
+  const uploadedPaths = []
+  for (const file of compose.value.attachedFiles) {
+    try {
+      const form = new FormData()
+      form.append('user_id', String(session.userId))
+      // original_name перед file — Crow надёжнее парсит текстовые
+      // части ДО бинарных в multipart-форме.
+      form.append('original_name', file.name || '')
+      form.append('file', file, file.name || '')
+      const uploadRes = await fetch(`${getApiBase()}/attachments/upload`, {
+        method: 'POST',
+        body: form,
+      })
+      if (!uploadRes.ok) {
+        showToast(`${t('messenger.attachmentSend')}: ${file.name}`, 'error')
+        return
+      }
+      const uploadData = await uploadRes.json()
+      if (uploadData.path) {
+        uploadedPaths.push(uploadData.path)
+      }
+    } catch (_) {
+      showToast(`${t('messenger.attachmentError')}: ${file.name}`, 'error')
+      return
+    }
+  }
 
   const payload = {
     sender_id:      session.userId,
@@ -189,11 +259,11 @@ async function sendMail() {
     receiver_email: compose.value.to.trim(),
     subject:        compose.value.subject,
     body:           bodyWithSig,
-    attached_files: fileNames, // массив — нормализуется в request_router
+    attached_files: uploadedPaths, // массив путей — нормализуется в request_router
   }
 
   try {
-    const response = await fetch(`${apiBase}/mail/send`, {
+    const response = await fetch(`${getApiBase()}/mail/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -201,16 +271,16 @@ async function sendMail() {
 
     if (!response.ok) {
       const err = await response.json()
-      showToast(err.error || 'Ошибка отправки', 'error')
+      showToast(err.error || t('mail.sendFailed'), 'error')
       return
     }
 
-    showToast('Письмо отправлено')
+    showToast(t('mail.sent_ok'))
     viewMode.value = 'list'
     replyTo.value = null
     await loadFolders()
   } catch (_) {
-    showToast('Ошибка сети', 'error')
+    showToast(t('auth.connectionError'), 'error')
   }
 }
 
@@ -246,27 +316,27 @@ const renameValue    = ref('')
 async function createFolder() {
   if (!newFolderName.value.trim()) return
   try {
-    const response = await fetch(`${apiBase}/mail/folders/create`, {
+    const response = await fetch(`${getApiBase()}/mail/folders/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: session.userId, name: newFolderName.value }),
     })
     if (!response.ok) {
-      showToast('Ошибка создания папки', 'error')
+      showToast(t('common.error'), 'error')
       return
     }
     newFolderName.value = ''
     showFolderInput.value = false
     await loadFolders()
   } catch (_) {
-    showToast('Ошибка создания папки', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
 async function renameFolder(folder) {
   if (!renameValue.value.trim()) return
   try {
-    await fetch(`${apiBase}/mail/folders/rename`, {
+    await fetch(`${getApiBase()}/mail/folders/rename`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder_id: folder.folder_id, new_name: renameValue.value }),
@@ -275,23 +345,24 @@ async function renameFolder(folder) {
     renameValue.value = ''
     await loadFolders()
   } catch (_) {
-    showToast('Ошибка переименования', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
 async function deleteFolder(folderId) {
   try {
-    await fetch(`${apiBase}/mail/folders/delete?folder_id=${folderId}`, { method: 'DELETE' })
+    await fetch(`${getApiBase()}/mail/folders/delete?folder_id=${folderId}`, { method: 'DELETE' })
     await loadFolders()
   } catch (_) {
-    showToast('Ошибка удаления папки', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
 function formatDate(ts) {
   if (!ts) return ''
-  return new Date(ts * 1000).toLocaleString('ru-RU', {
+  const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+  return new Date(ts * 1000).toLocaleString(tag, {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   })
@@ -325,14 +396,14 @@ function showToast(message, type = 'success') {
         }"
       >
         <div class="panel-header">
-          <button v-if="!folderPanelCollapsed" class="compose-btn" @click="openCompose">Написать</button>
-          <button v-else class="compose-btn compose-btn-icon" title="Написать" @click="openCompose">
+          <button v-if="showFolderNames" class="compose-btn" @click="openCompose">{{ t('mail.compose') }}</button>
+          <button v-else class="compose-btn compose-btn-icon" :title="t('mail.compose')" @click="openCompose">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
-          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
+          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? t('nav.expand') : t('nav.collapse')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <polyline v-if="folderPanelCollapsed" points="9,18 15,12 9,6"/>
               <polyline v-else points="15,18 9,12 15,6"/>
@@ -345,14 +416,14 @@ function showToast(message, type = 'success') {
           <button
             class="folder-item"
             :class="{ active: activeFolderId === null }"
-            :title="folderPanelCollapsed ? 'Все письма' : ''"
+            :title="folderPanelCollapsed ? t('mail.allMail') : ''"
             @click="loadMails(null)"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0">
               <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
               <polyline points="22,6 12,13 2,6"/>
             </svg>
-            <span v-if="!folderPanelCollapsed" class="folder-name">Все письма</span>
+            <span v-if="showFolderNames" class="folder-name">{{ t('mail.allMail') }}</span>
             <span v-if="!folderPanelCollapsed && unreadCount" class="badge">{{ unreadCount }}</span>
           </button>
 
@@ -376,18 +447,18 @@ function showToast(message, type = 'success') {
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
 
-            <span v-if="!folderPanelCollapsed" class="folder-name">{{ folder.name }}</span>
+            <span v-if="showFolderNames" class="folder-name">{{ folder.name }}</span>
 
             <!-- Кнопки управления пользовательскими папками -->
             <span v-if="!folderPanelCollapsed && !folder.is_system" class="folder-actions" @click.stop>
               <button
                 class="icon-btn"
-                title="Переименовать"
+                :title="t('common.edit')"
                 @click="renamingFolder = folder; renameValue = folder.name"
               >✎</button>
               <button
                 class="icon-btn danger"
-                title="Удалить"
+                :title="t('common.delete')"
                 @click="deleteFolder(folder.folder_id)"
               >✕</button>
             </span>
@@ -396,19 +467,19 @@ function showToast(message, type = 'success') {
 
         <!-- Форма переименования папки -->
         <div v-if="renamingFolder && !folderPanelCollapsed" class="rename-form">
-          <input v-model="renameValue" class="input-sm" placeholder="Новое имя" />
+          <input v-model="renameValue" class="input-sm" :placeholder="t('mail.folderName')" />
           <button class="btn-sm" @click="renameFolder(renamingFolder)">OK</button>
           <button class="btn-sm secondary" @click="renamingFolder = null">✕</button>
         </div>
 
         <!-- Создание новой папки -->
-        <div v-if="!folderPanelCollapsed" class="new-folder">
-          <button v-if="!showFolderInput" class="btn-sm folder-add-btn" title="Создать папку" @click="showFolderInput = true">+</button>
+        <div v-if="showFolderNames" class="new-folder">
+          <button v-if="!showFolderInput" class="btn-sm folder-add-btn" :title="t('mail.newFolder')" @click="showFolderInput = true">+</button>
           <template v-else>
             <input
               v-model="newFolderName"
               class="input-sm"
-              placeholder="Название папки"
+              :placeholder="t('mail.folderName')"
               @keyup.enter="createFolder"
               @keyup.esc="showFolderInput = false; newFolderName = ''"
             />
@@ -424,13 +495,13 @@ function showToast(message, type = 'success') {
         <!-- Список писем -->
         <div v-if="viewMode === 'list'" class="mail-list-view">
           <div class="mail-list-header">
-            <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+            <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" :title="t('mail.folders')">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
               </svg>
             </button>
             <h2>{{ activeFolderName }}</h2>
-            <button v-if="isMobile" class="mobile-compose-fab" @click="openCompose" title="Написать">
+            <button v-if="isMobile" class="mobile-compose-fab" @click="openCompose" :title="t('mail.compose')">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -439,7 +510,7 @@ function showToast(message, type = 'success') {
           </div>
 
           <div v-if="mails.length === 0" class="empty-state">
-            <div>Нет писем в этой папке</div>
+            <div>{{ t('mail.empty') }}</div>
           </div>
 
           <div
@@ -450,9 +521,9 @@ function showToast(message, type = 'success') {
             @click="openMail(mail)"
           >
             <div class="mail-row-from">{{ mail.sender_name || mail.sender_email }}</div>
-            <div class="mail-row-subject">{{ mail.subject || '(без темы)' }}</div>
+            <div class="mail-row-subject">{{ mail.subject || `(${t('mail.subject').toLowerCase()})` }}</div>
             <div class="mail-row-meta">
-              <span v-if="mail.attached_files && mail.attached_files.length" class="attach-marker">вл.</span>
+              <span v-if="mail.attached_files && mail.attached_files.length" class="attach-marker">{{ t('mail.attachLabel') }}</span>
               {{ formatDate(mail.sent_at) }}
             </div>
           </div>
@@ -461,19 +532,33 @@ function showToast(message, type = 'success') {
         <!-- Просмотр письма -->
         <div v-else-if="viewMode === 'view'" class="mail-view">
           <div class="mail-view-toolbar">
-            <button class="btn-back" @click="viewMode = 'list'">← Назад</button>
-            <button class="btn-reply" @click="openReply(selectedMail)">↩ Ответить</button>
-            <button class="btn-danger" @click="deleteMail(selectedMail.mail_id)">Удалить</button>
+            <button class="btn-back" @click="viewMode = 'list'">← {{ t('common.back') }}</button>
+            <button class="btn-reply" @click="openReply(selectedMail)">↩ {{ t('mail.replyTo') }}</button>
+            <div class="move-wrapper">
+              <button class="btn-move" @click.stop="toggleMoveMenu">→ {{ t('common.select') }}</button>
+              <div v-if="showMoveMenu" class="move-menu" @click.stop>
+                <div class="move-menu-title">{{ t('mail.folders') }}</div>
+                <button
+                  v-for="f in folders.filter(f => f.folder_id !== selectedMail.folder_id)"
+                  :key="f.folder_id"
+                  class="move-menu-item"
+                  @click="moveMailTo(f.folder_id)"
+                >
+                  {{ f.name }}
+                </button>
+              </div>
+            </div>
+            <button class="btn-danger" @click="deleteMail(selectedMail.mail_id)">{{ t('common.delete') }}</button>
           </div>
 
           <div class="mail-view-header">
-            <h2>{{ selectedMail.subject || '(без темы)' }}</h2>
+            <h2>{{ selectedMail.subject || `(${t('mail.subject').toLowerCase()})` }}</h2>
             <div class="mail-meta-row">
               <span>
-                От: <b>{{ selectedMail.sender_name }}</b>
+                {{ t('mail.from') }}: <b>{{ selectedMail.sender_name }}</b>
                 &lt;{{ selectedMail.sender_email }}&gt;
               </span>
-              <span>Кому: {{ selectedMail.receiver_email }}</span>
+              <span>{{ t('mail.to') }}: {{ selectedMail.receiver_email }}</span>
               <span>{{ formatDate(selectedMail.sent_at) }}</span>
             </div>
           </div>
@@ -485,12 +570,12 @@ function showToast(message, type = 'success') {
             v-if="selectedMail.attached_files && selectedMail.attached_files.length"
             class="mail-attachments"
           >
-            <div class="attachments-label">Вложения:</div>
+            <div class="attachments-label">{{ t('mail.attachments') }}:</div>
             <a
               v-for="(file, idx) in selectedMail.attached_files"
               :key="idx"
               class="attachment-chip attachment-download"
-              :href="`${apiBase}/files/rawdownload?path=${encodeURIComponent(file)}&user_id=${session.userId}`"
+              :href="`${getApiBase()}/files/rawdownload?path=${encodeURIComponent(file)}&user_id=${session.userId}`"
               :download="file.split('/').pop()"
               target="_blank"
             >
@@ -503,16 +588,16 @@ function showToast(message, type = 'success') {
         <!-- Написание / Ответ -->
         <div v-else-if="viewMode === 'compose' || viewMode === 'reply'" class="compose-view">
           <div class="compose-toolbar">
-            <button class="btn-back" @click="viewMode = 'list'">← Отмена</button>
+            <button class="btn-back" @click="viewMode = 'list'">← {{ t('common.cancel') }}</button>
             <span class="compose-title">
-              {{ viewMode === 'reply' ? 'Ответить на письмо' : 'Новое письмо' }}
+              {{ viewMode === 'reply' ? t('mail.replyTo') : t('mail.compose') }}
             </span>
           </div>
 
           <!-- Цитата оригинального письма (только при ответе) -->
           <div v-if="viewMode === 'reply' && replyTo" class="quoted-message">
             <div class="quoted-header">
-              <span class="quoted-tag">Оригинальное письмо</span>
+              <span class="quoted-tag">{{ t('mail.replyTo') }}</span>
               <span>{{ replyTo.sender_name }} &lt;{{ replyTo.sender_email }}&gt;</span>
               <span>{{ formatDate(replyTo.sent_at) }}</span>
             </div>
@@ -522,29 +607,29 @@ function showToast(message, type = 'success') {
           <!-- Поля формы -->
           <div class="compose-fields">
             <div class="field-row">
-              <label>Кому</label>
+              <label>{{ t('mail.to') }}</label>
               <input
                 v-model="compose.to"
                 class="field-input"
-                placeholder="email@example.com"
+                :placeholder="t('mail.toPlaceholder')"
                 type="email"
               />
             </div>
             <div class="field-row">
-              <label>Тема</label>
+              <label>{{ t('mail.subject') }}</label>
               <input
                 v-model="compose.subject"
                 class="field-input"
-                placeholder="Тема письма"
+                :placeholder="t('mail.subjectPlaceholder')"
               />
             </div>
             <div class="field-row stretch">
-              <label>Текст</label>
+              <label>{{ t('mail.body') }}</label>
               <textarea
                 v-model="compose.body"
                 class="field-textarea"
                 rows="10"
-                placeholder="Введите текст письма…"
+                :placeholder="t('mail.bodyPlaceholder')"
               />
             </div>
 
@@ -552,19 +637,19 @@ function showToast(message, type = 'success') {
             <div class="signature-section">
               <div class="signature-divider" />
               <div class="field-row stretch">
-                <label>Подпись</label>
+                <label>{{ t('mail.signature') }}</label>
                 <textarea
                   v-model="compose.signature"
                   class="field-textarea signature-area"
                   rows="3"
-                  placeholder="С уважением"
+                  :placeholder="t('mail.signaturePlaceholder')"
                 />
               </div>
             </div>
 
             <!-- Зона прикрепления файлов -->
             <div class="field-row">
-              <label>Файлы</label>
+              <label>{{ t('mail.attachments') }}</label>
               <div
                 class="drop-zone"
                 :class="{ 'drag-over': isDragOver }"
@@ -574,7 +659,7 @@ function showToast(message, type = 'success') {
                 @click="triggerFileInput"
               >
                 <span v-if="compose.attachedFiles.length === 0" class="drop-hint">
-                  Перетащите файлы сюда или нажмите для выбора
+                  {{ t('files.dropZone') }}
                 </span>
                 <div v-else class="file-chips">
                   <span
@@ -597,7 +682,7 @@ function showToast(message, type = 'success') {
             </div>
 
             <div class="compose-actions">
-              <button class="btn-send" @click="sendMail">Отправить</button>
+              <button class="btn-send" @click="sendMail">{{ t('mail.send') }}</button>
             </div>
           </div>
         </div>
@@ -708,6 +793,10 @@ function showToast(message, type = 'success') {
   justify-content: center;
 }
 
+.folders-panel.collapsed .compose-btn-icon {
+  display: none;
+}
+
 .folder-list {
   display: flex;
   flex-direction: column;
@@ -782,12 +871,14 @@ function showToast(message, type = 'success') {
 .rename-form,
 .new-folder {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   padding: 6px 10px 10px;
 }
 
 .input-sm {
   flex: 1;
+  min-width: 0;
   padding: 6px 9px;
   border-radius: 6px;
   border: 1px solid var(--border, #2a2a3d);
@@ -938,6 +1029,58 @@ function showToast(message, type = 'success') {
 }
 .btn-danger:hover { background: rgba(243, 139, 168, 0.35); }
 
+.move-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.btn-move {
+  padding: 7px 16px;
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text, #cdd6f4);
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: background 0.15s;
+}
+.btn-move:hover { background: rgba(255, 255, 255, 0.06); }
+
+.move-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 220px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--panel, #1e1e2e);
+  border: 1px solid var(--border, #2a2a3d);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  padding: 6px;
+  z-index: 30;
+}
+.move-menu-title {
+  font-size: 0.72rem;
+  color: var(--text-muted, #7c7c9a);
+  padding: 4px 8px 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.move-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text, #cdd6f4);
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+.move-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
+
 .mail-view-header { margin-bottom: 20px; }
 .mail-view-header h2 {
   margin: 0 0 10px;
@@ -990,7 +1133,7 @@ function showToast(message, type = 'success') {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--accent, #0284c7);
+  color: var(--accent, #7c3aed);
   text-decoration: none;
   cursor: pointer;
   transition: opacity 0.15s;
@@ -1230,26 +1373,43 @@ function showToast(message, type = 'success') {
    МОБАЙЛ (≤ 768px)
    ═══════════════════════════════════════════════════════════ */
 @media (max-width: 768px) {
+  .page-layout { position: relative; }
 
   /* Папки — скрыты по умолчанию, выезжают как оверлей */
   .folders-panel {
     position: fixed;
     left: 0; top: 0; bottom: 0;
     z-index: 300;
-    width: 260px;
-    min-width: 260px;
+    width: 280px;
+    min-width: 280px;
+    /* Светлее чем основной фон, чтобы оверлей был читаем */
+    background: var(--surface-alt, #252535);
     transform: translateX(-100%);
     transition: transform 0.25s ease;
-    box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+    box-shadow: 4px 0 24px rgba(0,0,0,0.35);
+    /* Панель скроллируема целиком — new-folder всегда виден */
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .folders-panel.mobile-open {
     transform: translateX(0);
   }
 
-  /* Шапка папок — ниже бургер-кнопки */
+  /* folder-list не занимает всё — оставляет место new-folder */
+  .folder-list {
+    flex: 0 1 auto;
+    overflow-y: visible;
+  }
+
+  /* new-folder всегда виден, не сжимается */
+  .new-folder {
+    flex-shrink: 0;
+  }
+
+  /* Шапка папок — ниже системной строки */
   .panel-header {
-    padding-top: 64px;
+    padding-top: 16px;
   }
 
   /* Кнопку collapse в панели на мобиле скрываем — не нужна */
@@ -1261,8 +1421,10 @@ function showToast(message, type = 'success') {
     inset: 0;
     background: rgba(0,0,0,0.5);
     z-index: 299;
-    backdrop-filter: blur(2px);
   }
+
+  /* Основная область всегда 100% ширины */
+  .mail-main { width: 100%; }
 
   /* Хедер списка писем: flex-row с кнопками по краям */
   .mail-list-header {
@@ -1308,39 +1470,28 @@ function showToast(message, type = 'success') {
     flex-shrink: 0;
   }
 
-  /* Строки писем — упрощённая сетка */
+  /* Строка письма */
   .mail-row {
-    grid-template-columns: 1fr auto;
-    padding: 12px 16px;
-    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 10px 16px;
   }
-  .mail-row-subject { display: none; }
-  .mail-row-from    { font-size: 0.875rem; }
+  .mail-row-from    { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
+  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
+  .mail-row-meta    { flex-shrink: 0; font-size: 0.7rem; }
 
-  /* Просмотр письма */
-  .mail-view {
-    padding: 16px;
-    max-width: 100%;
-  }
+  /* Просмотр письма и форма */
+  .mail-view,
+  .compose-view { padding: 16px; max-width: 100%; box-sizing: border-box; }
 
-  /* Форма написания — full-width, не налезает на ничего */
-  .compose-view {
-    padding: 16px;
-    max-width: 100%;
-    box-sizing: border-box;
-  }
-
-  /* Тулбар «← Отмена» — отступ под бургер-кнопку */
-  .compose-toolbar {
-    padding-left: 60px;
-  }
+  /* Тулбар «← Отмена» */
+  .compose-toolbar { padding-left: 16px; }
 
   .field-row {
-    grid-template-columns: 52px 1fr;
-    gap: 8px;
+    grid-template-columns: 1fr;
   }
-
-  .field-textarea { font-size: 0.875rem; }
+  .field-row label { padding-top: 0; font-size: 0.8rem; }
 
   /* Скрываем зону drag-n-drop на мобиле — только кнопка выбора */
   .drop-zone { min-height: 48px; padding: 12px; }
@@ -1350,49 +1501,4 @@ function showToast(message, type = 'success') {
 .toast-slide-leave-active { transition: all 0.3s ease; }
 .toast-slide-enter-from,
 .toast-slide-leave-to    { opacity: 0; transform: translateY(10px); }
-
-/* ══════════════════════════════════════════════════════════
-   МОБАЙЛ (≤ 768px)
-══════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-  .page-layout { position: relative; }
-
-  /* Панель папок — floating overlay над контентом */
-  .folders-panel {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 50;
-    box-shadow: 4px 0 16px rgba(0,0,0,0.3);
-  }
-  /* Когда свёрнута — иконочная полоска 56px, не перекрывает текст */
-  .folders-panel.collapsed {
-    box-shadow: none;
-  }
-
-  /* Основная область всегда 100% ширины */
-  .mail-main { width: 100%; }
-
-  /* Строка письма: 2 строки вместо 3 колонок */
-  .mail-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    padding: 10px 16px 10px 76px; /* отступ слева, чтобы не перекрывала иконочная панель */
-  }
-  .mail-row-from   { font-size: 0.8rem; font-weight: 600; flex: 0 0 100%; }
-  .mail-row-subject { flex: 1; min-width: 0; font-size: 0.8rem; }
-  .mail-row-meta   { flex-shrink: 0; font-size: 0.7rem; }
-
-  /* Письмо + форма написания — меньше паддинги */
-  .mail-view,
-  .compose-view { padding: 16px; }
-
-  /* Поля формы: убираем колонку с лейблами */
-  .field-row {
-    grid-template-columns: 1fr;
-  }
-  .field-row label { padding-top: 0; font-size: 0.8rem; }
-}
 </style>

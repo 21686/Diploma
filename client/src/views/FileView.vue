@@ -1,11 +1,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
-import { API_BASE } from '@/api.js'
+import { getApiBase } from '@/api.js'
 
+const { t, locale } = useI18n()
 const session = useSessionStore()
-const apiBase = API_BASE
 
 const isMobile = ref(window.innerWidth <= 768)
 window.addEventListener('resize', () => { isMobile.value = window.innerWidth <= 768 })
@@ -50,12 +51,12 @@ function showToast(msg, type = 'success') {
 
 async function loadFolders() {
   try {
-    const res = await fetch(`${apiBase}/files/folders?user_id=${session.userId}`)
+    const res = await fetch(`${getApiBase()}/files/folders?user_id=${session.userId}`)
     if (!res.ok) return
     const data = await res.json()
     folders.value = data.folders || []
   } catch {
-    showToast('Ошибка загрузки папок', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
@@ -65,9 +66,9 @@ async function openFolder(folder) {
   loading.value = true
   try {
     const res = await fetch(
-      `${apiBase}/files/contents?folder_id=${folder.folder_id}&user_id=${session.userId}`
+      `${getApiBase()}/files/contents?folder_id=${folder.folder_id}&user_id=${session.userId}`
     )
-    if (!res.ok) { showToast('Нет доступа к папке', 'error'); return }
+    if (!res.ok) { showToast(t('common.error'), 'error'); return }
     const data = await res.json()
 
     currentFolder.value = folder
@@ -82,7 +83,7 @@ async function openFolder(folder) {
       breadcrumb.value.push(folder)
     }
   } catch {
-    showToast('Ошибка загрузки содержимого', 'error')
+    showToast(t('common.error'), 'error')
   } finally {
     loading.value = false
   }
@@ -121,29 +122,32 @@ function onDrop(event) {
 
 async function uploadFile(file) {
   if (!currentFolder.value) {
-    showToast('Выберите папку для загрузки', 'error')
+    showToast(t('files.chooseFolder'), 'error')
     return
   }
   uploading.value = true
   try {
     const form = new FormData()
-    form.append('file', file)
     form.append('folder_id', currentFolder.value.folder_id)
     form.append('user_id', session.userId)
+    // original_name перед file — Crow надёжнее парсит текстовые
+    // части ДО бинарных в multipart-форме.
+    form.append('original_name', file.name || '')
+    form.append('file', file, file.name || '')
 
-    const res = await fetch(`${apiBase}/files/upload`, {
+    const res = await fetch(`${getApiBase()}/files/upload`, {
       method: 'POST',
       body: form,
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      showToast(data.error || 'Ошибка загрузки файла', 'error')
+      showToast(data.error || t('files.uploadError'), 'error')
       return
     }
-    showToast(`Файл «${file.name}» загружен`, 'success')
+    showToast(t('files.uploadSuccess', { name: file.name }), 'success')
     await openFolder(currentFolder.value)
   } catch {
-    showToast('Ошибка загрузки файла', 'error')
+    showToast(t('files.uploadError'), 'error')
   } finally {
     uploading.value = false
   }
@@ -154,9 +158,9 @@ async function uploadFile(file) {
 async function downloadFile(file) {
   try {
     const res = await fetch(
-      `${apiBase}/files/download?file_id=${file.file_id}&user_id=${session.userId}`
+      `${getApiBase()}/files/download?file_id=${file.file_id}&user_id=${session.userId}`
     )
-    if (!res.ok) { showToast('Ошибка скачивания', 'error'); return }
+    if (!res.ok) { showToast(t('files.downloadError'), 'error'); return }
     const blob = await res.blob()
     const url  = URL.createObjectURL(blob)
     const a    = document.createElement('a')
@@ -165,39 +169,43 @@ async function downloadFile(file) {
     a.click()
     URL.revokeObjectURL(url)
   } catch {
-    showToast('Ошибка скачивания', 'error')
+    showToast(t('files.downloadError'), 'error')
   }
 }
 
 // ── Delete file ───────────────────────────────────────────────────────────────
 
 async function deleteFile(file) {
-  if (!confirm(`Удалить файл «${file.name}»?`)) return
+  if (!confirm(t('files.deleteConfirm'))) return
   try {
     const res = await fetch(
-      `${apiBase}/files/delete?file_id=${file.file_id}&user_id=${session.userId}`,
+      `${getApiBase()}/files/delete?file_id=${file.file_id}&user_id=${session.userId}`,
       { method: 'DELETE' }
     )
-    if (!res.ok) { showToast('Ошибка удаления', 'error'); return }
-    showToast(`Файл «${file.name}» удалён`, 'success')
+    if (!res.ok) { showToast(t('common.error'), 'error'); return }
+    showToast(t('common.success'), 'success')
     await openFolder(currentFolder.value)
   } catch {
-    showToast('Ошибка удаления', 'error')
+    showToast(t('common.error'), 'error')
   }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatSize(bytes) {
-  if (!bytes) return '0 Б'
-  if (bytes < 1024) return bytes + ' Б'
-  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' КБ'
-  return (bytes / 1048576).toFixed(1) + ' МБ'
+  const units = locale.value === 'en'
+    ? ['B', 'KB', 'MB']
+    : ['Б', 'КБ', 'МБ']
+  if (!bytes) return '0 ' + units[0]
+  if (bytes < 1024) return bytes + ' ' + units[0]
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' ' + units[1]
+  return (bytes / 1048576).toFixed(1) + ' ' + units[2]
 }
 
 function formatDate(unixSec) {
   if (!unixSec) return ''
-  return new Date(unixSec * 1000).toLocaleDateString('ru-RU', {
+  const tag = locale.value === 'en' ? 'en-US' : 'ru-RU'
+  return new Date(unixSec * 1000).toLocaleDateString(tag, {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   })
@@ -221,8 +229,8 @@ onMounted(() => {
       <div v-if="isMobile && mobileFolderOpen" class="mobile-backdrop" @click="mobileFolderOpen = false"></div>
       <aside class="folders-panel" :class="{ collapsed: !isMobile && folderPanelCollapsed, 'mobile-open': isMobile && mobileFolderOpen }">
         <div class="panel-header">
-          <span v-if="!folderPanelCollapsed" class="panel-title">Папки</span>
-          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? 'Развернуть' : 'Свернуть'">
+          <span v-if="!folderPanelCollapsed" class="panel-title">{{ t('files.folders') }}</span>
+          <button class="panel-toggle" @click="toggleFolderPanel" :title="folderPanelCollapsed ? t('nav.expand') : t('nav.collapse')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <polyline v-if="folderPanelCollapsed" points="9,18 15,12 9,6"/>
               <polyline v-else points="15,18 9,12 15,6"/>
@@ -234,14 +242,14 @@ onMounted(() => {
           <button
             class="folder-item"
             :class="{ active: !currentFolder }"
-            :title="folderPanelCollapsed ? 'Все папки' : ''"
+            :title="folderPanelCollapsed ? t('common.all') : ''"
             @click="goHome"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
               <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
               <polyline points="9 22 9 12 15 12 15 22"/>
             </svg>
-            <span v-if="!folderPanelCollapsed" class="folder-name">Все папки</span>
+            <span v-if="!folderPanelCollapsed" class="folder-name">{{ t('common.all') }}</span>
           </button>
 
           <button
@@ -265,12 +273,12 @@ onMounted(() => {
 
         <!-- Breadcrumb -->
         <div class="breadcrumb-bar">
-          <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" title="Папки">
+          <button v-if="isMobile" class="mobile-folder-toggle" @click="toggleFolderPanel" :title="t('files.folders')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
             </svg>
           </button>
-          <button class="bread-item" @click="goHome">Файловый сервер</button>
+          <button class="bread-item" @click="goHome">{{ t('files.title') }}</button>
           <template v-for="(crumb, idx) in breadcrumb" :key="crumb.folder_id">
             <span class="bread-sep">/</span>
             <button
@@ -284,10 +292,10 @@ onMounted(() => {
         <!-- Главная: список всех доступных папок -->
         <div v-if="!currentFolder" class="fm-home">
           <div class="section-header">
-            <h2>Доступные папки</h2>
+            <h2>{{ t('files.folders') }}</h2>
           </div>
           <div v-if="folders.length === 0" class="empty-state">
-            Нет доступных папок
+            {{ t('files.emptyFolder') }}
           </div>
           <div class="folders-grid">
             <div
@@ -300,7 +308,7 @@ onMounted(() => {
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
               </svg>
               <div class="folder-card-name">{{ folder.name }}</div>
-              <div class="folder-card-meta">{{ folder.is_shared ? 'Общая папка' : 'Ограниченный доступ' }}</div>
+              <div class="folder-card-meta">{{ folder.is_shared ? t('files.shared') : t('files.private') }}</div>
             </div>
           </div>
         </div>
@@ -324,7 +332,7 @@ onMounted(() => {
                 <line x1="12" y1="12" x2="12" y2="21"/>
                 <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
               </svg>
-              <span>{{ uploading ? 'Загрузка...' : 'Загрузить файл' }}</span>
+              <span>{{ uploading ? t('files.uploading') : t('files.upload') }}</span>
             </div>
             <input
               ref="fileInputRef"
@@ -335,11 +343,11 @@ onMounted(() => {
             />
           </div>
 
-          <div v-if="loading" class="loading-note">Загрузка...</div>
+          <div v-if="loading" class="loading-note">{{ t('common.loading') }}</div>
 
           <!-- Subfolders -->
           <template v-if="subfolders.length > 0">
-            <div class="subsection-title">Подпапки</div>
+            <div class="subsection-title">{{ t('files.folders') }}</div>
             <div class="folders-grid">
               <div
                 v-for="sf in subfolders"
@@ -356,10 +364,10 @@ onMounted(() => {
           </template>
 
           <!-- Files -->
-          <div class="subsection-title" style="margin-top:20px">Файлы</div>
+          <div class="subsection-title" style="margin-top:20px">{{ t('files.title') }}</div>
 
           <div v-if="files.length === 0 && !loading" class="empty-state">
-            Нет файлов в этой папке
+            {{ t('files.emptyFolder') }}
           </div>
 
           <div class="files-list">
@@ -378,14 +386,14 @@ onMounted(() => {
               <div class="file-row-size">{{ formatSize(file.size_bytes) }}</div>
               <div class="file-row-date">{{ formatDate(file.uploaded_at) }}</div>
               <div class="file-row-actions">
-                <button class="icon-btn" title="Скачать" @click="downloadFile(file)">
+                <button class="icon-btn" :title="t('files.download')" @click="downloadFile(file)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/>
                     <line x1="12" y1="15" x2="12" y2="3"/>
                   </svg>
                 </button>
-                <button class="icon-btn danger" title="Удалить" @click="deleteFile(file)">
+                <button class="icon-btn danger" :title="t('files.delete')" @click="deleteFile(file)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"/>
                     <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
@@ -524,7 +532,7 @@ onMounted(() => {
 }
 
 .folder-item.active {
-  background: var(--accent-glow, rgba(2,132,199,0.15));
+  background: var(--accent-glow, rgba(124,58,237,0.15));
   color: var(--accent);
 }
 
@@ -645,7 +653,7 @@ onMounted(() => {
   font-size: 0.875rem;
   transition: border-color 0.15s;
 }
-.file-row:hover { border-color: var(--accent, #0284c7); }
+.file-row:hover { border-color: var(--accent, #7c3aed); }
 
 .file-row-name {
   display: flex;
@@ -700,7 +708,7 @@ onMounted(() => {
   box-shadow: 0 4px 20px rgba(0,0,0,0.35);
 }
 .toast.error { border-color: var(--danger, #f38ba8); }
-.toast.success { border-color: var(--accent, #0284c7); }
+.toast.success { border-color: var(--accent, #7c3aed); }
 
 .toast-slide-enter-active,
 .toast-slide-leave-active { transition: all 0.3s ease; }

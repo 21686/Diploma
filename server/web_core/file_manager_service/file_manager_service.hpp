@@ -28,7 +28,7 @@ class FileManagerServiceImpl;
 
 // Type aliases
 using FileManagerServicePtr = std::shared_ptr<FileManagerService>;
-using FileManagerServerPtr  = std::shared_ptr<FileManagerServer>;
+using FileManagerServerPtr = std::shared_ptr<FileManagerServer>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FileManagerService — gRPC client (used by RequestRouter)
@@ -54,31 +54,29 @@ class FileManagerService {
 
   /// @brief Returns subfolders and files inside a folder
   std::tuple<nlohmann::json, error> GetFolderContents(int64_t folderId,
-                                                       int32_t userId);
+                                                      int32_t userId);
 
   /// @brief Registers an uploaded file in the database
   std::tuple<int64_t, error> RegisterUpload(int64_t folderId, int32_t userId,
-                                             const std::string& fileName,
-                                             const std::string& fsPath,
-                                             int64_t sizeBytes);
+                                            const std::string& fileName,
+                                            const std::string& fsPath,
+                                            int64_t sizeBytes);
 
   /// @brief Returns file metadata for download (validates access)
-  std::tuple<nlohmann::json, error> GetFileInfo(int64_t fileId,
-                                                 int32_t userId);
+  std::tuple<nlohmann::json, error> GetFileInfo(int64_t fileId, int32_t userId);
 
   /// @brief Deletes a file from the database and disk
   error DeleteFile(int64_t fileId, int32_t userId);
 
   /// @brief Appends an action entry to FileServerAuditLog
-  error LogAction(int32_t employeeId, const std::string& action,
-                  int64_t fileId, int64_t folderId,
-                  const std::string& fileName);
+  error LogAction(int32_t employeeId, const std::string& action, int64_t fileId,
+                  int64_t folderId, const std::string& fileName);
 
   /// [Admin Operations]
 
   /// @brief Admin login; returns {admin_id, full_name, token}
-  std::tuple<nlohmann::json, error> AdminLogin(
-      const std::string& email, const std::string& passwordHash);
+  std::tuple<nlohmann::json, error> AdminLogin(const std::string& email,
+                                               const std::string& passwordHash);
 
   /// @brief Validates an admin session token
   std::tuple<nlohmann::json, error> ValidateAdminToken(
@@ -118,7 +116,7 @@ class FileManagerService {
 
  private:
   /// @brief gRPC stub
-  std::unique_ptr<fileManager::FileManagerService::Stub> stub_;
+  std::unique_ptr<fileManager::FileManagerService::Stub> stub;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,10 +141,9 @@ class FileManagerServiceImpl final
 
   /// [User RPCs]
 
-  grpc::Status GetAccessibleFolders(
-      grpc::ServerContext* ctx,
-      const fileManager::GetFoldersRequest* req,
-      fileManager::FolderList* res) override;
+  grpc::Status GetAccessibleFolders(grpc::ServerContext* ctx,
+                                    const fileManager::GetFoldersRequest* req,
+                                    fileManager::FolderList* res) override;
 
   grpc::Status GetFolderContents(
       grpc::ServerContext* ctx,
@@ -154,61 +151,50 @@ class FileManagerServiceImpl final
       fileManager::FolderContents* res) override;
 
   grpc::Status RegisterUpload(
-      grpc::ServerContext* ctx,
-      const fileManager::RegisterUploadRequest* req,
+      grpc::ServerContext* ctx, const fileManager::RegisterUploadRequest* req,
       fileManager::RegisterUploadResponse* res) override;
 
-  grpc::Status GetFileInfo(
-      grpc::ServerContext* ctx,
-      const fileManager::GetFileInfoRequest* req,
-      fileManager::FileDownloadInfo* res) override;
+  grpc::Status GetFileInfo(grpc::ServerContext* ctx,
+                           const fileManager::GetFileInfoRequest* req,
+                           fileManager::FileDownloadInfo* res) override;
 
-  grpc::Status DeleteFile(
-      grpc::ServerContext* ctx,
-      const fileManager::DeleteFileRequest* req,
-      fileManager::StatusResponse* res) override;
+  grpc::Status DeleteFile(grpc::ServerContext* ctx,
+                          const fileManager::DeleteFileRequest* req,
+                          fileManager::StatusResponse* res) override;
 
-  grpc::Status LogAction(
-      grpc::ServerContext* ctx,
-      const fileManager::LogActionRequest* req,
-      fileManager::StatusResponse* res) override;
+  grpc::Status LogAction(grpc::ServerContext* ctx,
+                         const fileManager::LogActionRequest* req,
+                         fileManager::StatusResponse* res) override;
 
   /// [Admin RPCs]
 
-  grpc::Status AdminLogin(
-      grpc::ServerContext* ctx,
-      const fileManager::AdminLoginRequest* req,
-      fileManager::AdminLoginResponse* res) override;
+  grpc::Status AdminLogin(grpc::ServerContext* ctx,
+                          const fileManager::AdminLoginRequest* req,
+                          fileManager::AdminLoginResponse* res) override;
 
   grpc::Status ValidateAdminToken(
-      grpc::ServerContext* ctx,
-      const fileManager::ValidateTokenRequest* req,
+      grpc::ServerContext* ctx, const fileManager::ValidateTokenRequest* req,
       fileManager::AdminLoginResponse* res) override;
 
-  grpc::Status GetAllFolders(
-      grpc::ServerContext* ctx,
-      const fileManager::EmptyRequest* req,
-      fileManager::FolderList* res) override;
+  grpc::Status GetAllFolders(grpc::ServerContext* ctx,
+                             const fileManager::EmptyRequest* req,
+                             fileManager::FolderList* res) override;
 
-  grpc::Status CreateFolder(
-      grpc::ServerContext* ctx,
-      const fileManager::CreateFolderRequest* req,
-      fileManager::FolderResponse* res) override;
+  grpc::Status CreateFolder(grpc::ServerContext* ctx,
+                            const fileManager::CreateFolderRequest* req,
+                            fileManager::FolderResponse* res) override;
 
-  grpc::Status EditFolder(
-      grpc::ServerContext* ctx,
-      const fileManager::EditFolderRequest* req,
-      fileManager::FolderResponse* res) override;
+  grpc::Status EditFolder(grpc::ServerContext* ctx,
+                          const fileManager::EditFolderRequest* req,
+                          fileManager::FolderResponse* res) override;
 
-  grpc::Status DeleteFolder(
-      grpc::ServerContext* ctx,
-      const fileManager::DeleteFolderRequest* req,
-      fileManager::StatusResponse* res) override;
+  grpc::Status DeleteFolder(grpc::ServerContext* ctx,
+                            const fileManager::DeleteFolderRequest* req,
+                            fileManager::StatusResponse* res) override;
 
-  grpc::Status GetEmployees(
-      grpc::ServerContext* ctx,
-      const fileManager::EmptyRequest* req,
-      fileManager::EmployeeList* res) override;
+  grpc::Status GetEmployees(grpc::ServerContext* ctx,
+                            const fileManager::EmptyRequest* req,
+                            fileManager::EmployeeList* res) override;
 
  private:
 #pragma region FileManagerServiceImpl::PrivateMethods
@@ -233,7 +219,8 @@ class FileManagerServiceImpl final
   /// @brief PostgreSQL connection
   std::unique_ptr<pqxx::connection> dbConnection_;
 
-  /// @brief Mutex to serialize DB access (single connection, multi-threaded gRPC)
+  /// @brief Mutex to serialize DB access (single connection, multi-threaded
+  /// gRPC)
   mutable std::mutex dbMutex_;
 
   /// @brief Absolute path to the storage root directory
@@ -278,7 +265,8 @@ class FileManagerServer {
   std::unique_ptr<grpc::Server> server_;
 };
 
-// ── Free function ─────────────────────────────────────────────────────────────
+// ── Free function
+// ─────────────────────────────────────────────────────────────
 
 /// @brief Starts the file manager server and blocks until shutdownFlag is set
 error RunFileManagerServer(const std::string& address,

@@ -47,3 +47,5 @@ generated/
 client/.vite/
 installer/server
 installer/server.exe
+dist/
+/dist

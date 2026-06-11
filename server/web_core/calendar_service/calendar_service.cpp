@@ -16,7 +16,7 @@ static int64_t nowUnix() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 CalendarService::CalendarService(std::shared_ptr<grpc::Channel> channel)
-    : stub_(calendar::CalendarService::NewStub(channel)) {}
+    : stub(calendar::CalendarService::NewStub(channel)) {}
 
 std::tuple<CalendarServicePtr, error> CalendarService::Create(
     const std::string& grpcAddress) {
@@ -40,12 +40,13 @@ std::tuple<nlohmann::json, error> CalendarService::CreateEvent(
   req.set_department_id(departmentId);
 
   calendar::EventResponse res;
-  const auto status = this->stub_->CreateEvent(&ctx, req, &res);
+  const auto status = this->stub->CreateEvent(&ctx, req, &res);
   if (!status.ok()) {
-    return {nlohmann::json{}, errors::New(status.error_message())};
+    return std::make_tuple(nlohmann::json{},
+                           errors::New(status.error_message()));
   }
   if (!res.error().empty()) {
-    return {nlohmann::json{}, errors::New(res.error())};
+    return std::make_tuple(nlohmann::json{}, errors::New(res.error()));
   }
 
   const auto& e = res.event();
@@ -70,12 +71,13 @@ std::tuple<nlohmann::json, error> CalendarService::GetEvents(int32_t userId,
   req.set_date_to(dateTo);
 
   calendar::EventList res;
-  const auto status = this->stub_->GetEvents(&ctx, req, &res);
+  const auto status = this->stub->GetEvents(&ctx, req, &res);
   if (!status.ok()) {
-    return {nlohmann::json{}, errors::New(status.error_message())};
+    return std::make_tuple(nlohmann::json{},
+                           errors::New(status.error_message()));
   }
   if (!res.error().empty()) {
-    return {nlohmann::json{}, errors::New(res.error())};
+    return std::make_tuple(nlohmann::json{}, errors::New(res.error()));
   }
 
   nlohmann::json events = nlohmann::json::array();
@@ -100,12 +102,13 @@ std::tuple<nlohmann::json, error> CalendarService::GetUpcomingEvents(
   req.set_days(days);
 
   calendar::EventList res;
-  const auto status = this->stub_->GetUpcomingEvents(&ctx, req, &res);
+  const auto status = this->stub->GetUpcomingEvents(&ctx, req, &res);
   if (!status.ok()) {
-    return {nlohmann::json{}, errors::New(status.error_message())};
+    return std::make_tuple(nlohmann::json{},
+                           errors::New(status.error_message()));
   }
   if (!res.error().empty()) {
-    return {nlohmann::json{}, errors::New(res.error())};
+    return std::make_tuple(nlohmann::json{}, errors::New(res.error()));
   }
 
   nlohmann::json events = nlohmann::json::array();
@@ -130,14 +133,15 @@ std::tuple<nlohmann::json, error> CalendarService::MarkEventRead(
   req.set_user_id(userId);
 
   calendar::StatusResponse res;
-  const auto status = this->stub_->MarkEventRead(&ctx, req, &res);
+  const auto status = this->stub->MarkEventRead(&ctx, req, &res);
   if (!status.ok()) {
-    return {nlohmann::json{}, errors::New(status.error_message())};
+    return std::make_tuple(nlohmann::json{},
+                           errors::New(status.error_message()));
   }
   if (!res.ok()) {
-    return {nlohmann::json{}, errors::New(res.error())};
+    return std::make_tuple(nlohmann::json{}, errors::New(res.error()));
   }
-  return {nlohmann::json{{"ok", true}}, nullptr};
+  return std::make_tuple(nlohmann::json{{"ok", true}}, nullptr);
 }
 
 error CalendarService::DeleteEvent(int64_t eventId, int32_t userId) {
@@ -147,7 +151,7 @@ error CalendarService::DeleteEvent(int64_t eventId, int32_t userId) {
   req.set_user_id(userId);
 
   calendar::StatusResponse res;
-  const auto status = this->stub_->DeleteEvent(&ctx, req, &res);
+  const auto status = this->stub->DeleteEvent(&ctx, req, &res);
   if (!status.ok()) {
     return errors::New(status.error_message());
   }
@@ -164,27 +168,34 @@ std::tuple<nlohmann::json, error> CalendarService::IsUserDepartmentHead(
   req.set_user_id(userId);
 
   calendar::DepartmentHeadResponse res;
-  const auto status = this->stub_->IsUserDepartmentHead(&ctx, req, &res);
+  const auto status = this->stub->IsUserDepartmentHead(&ctx, req, &res);
   if (!status.ok()) {
-    return {nlohmann::json{}, errors::New(status.error_message())};
+    return std::make_tuple(nlohmann::json{},
+                           errors::New(status.error_message()));
   }
   if (!res.error().empty()) {
-    return {nlohmann::json{}, errors::New(res.error())};
+    return std::make_tuple(nlohmann::json{}, errors::New(res.error()));
   }
-  return {nlohmann::json{{"is_head", res.is_head()},
-                         {"department_id", res.department_id()}},
-          nullptr};
+  return std::make_tuple(nlohmann::json{{"is_head", res.is_head()},
+                                        {"department_id", res.department_id()}},
+                         nullptr);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CalendarServiceImpl (gRPC server)
 // ─────────────────────────────────────────────────────────────────────────────
 
-CalendarServiceImpl::CalendarServiceImpl(const std::string& dbConnectionString)
-    : dbConnection_(std::make_unique<pqxx::connection>(dbConnectionString)) {}
+CalendarServiceImpl::CalendarServiceImpl(
+    const std::string& dbConnectionString) {
+  try {
+    dbConnection = std::make_unique<pqxx::connection>(dbConnectionString);
+  } catch (const std::exception& e) {
+    std::println("[WARN] CalendarService: DB connect failed: {}", e.what());
+  }
+}
 
 error CalendarServiceImpl::Init() {
-  if (!this->dbConnection_ || !this->dbConnection_->is_open()) {
+  if (!this->dbConnection || !this->dbConnection->is_open()) {
     return errors::New("Failed to open database connection");
   }
   return nullptr;
@@ -203,11 +214,10 @@ void CalendarServiceImpl::fillEvent(calendar::EventInfo* info,
 }
 
 grpc::Status CalendarServiceImpl::CreateEvent(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::CreateEventRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::CreateEventRequest* req,
     calendar::EventResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto rows = txn.exec_params(
         "INSERT INTO EventCalendar "
         "(user_id, title, event_date, event_time, department_id, is_read, "
@@ -231,11 +241,10 @@ grpc::Status CalendarServiceImpl::CreateEvent(
 }
 
 grpc::Status CalendarServiceImpl::GetEvents(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::GetEventsRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::GetEventsRequest* req,
     calendar::EventList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     // Get user's departments
     const auto deptRows = txn.exec_params(
@@ -274,8 +283,7 @@ grpc::Status CalendarServiceImpl::GetEvents(
           "WHERE event_date >= $1 AND event_date <= $2 "
           "AND (user_id = $3 OR department_id = ANY($4::int[])) "
           "ORDER BY event_date ASC, event_time ASC",
-          req->date_from(), req->date_to(), req->user_id(),
-          "{" + [&]() {
+          req->date_from(), req->date_to(), req->user_id(), "{" + [&]() {
             std::string s;
             for (size_t i = 0; i < deptIds.size(); ++i) {
               if (i > 0) s += ",";
@@ -296,11 +304,10 @@ grpc::Status CalendarServiceImpl::GetEvents(
 }
 
 grpc::Status CalendarServiceImpl::GetUpcomingEvents(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::GetUpcomingRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::GetUpcomingRequest* req,
     calendar::EventList* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     const int64_t now = nowUnix();
     const int64_t until = now + static_cast<int64_t>(req->days()) * 86400;
@@ -354,11 +361,10 @@ grpc::Status CalendarServiceImpl::GetUpcomingEvents(
 }
 
 grpc::Status CalendarServiceImpl::MarkEventRead(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::MarkReadRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::MarkReadRequest* req,
     calendar::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     txn.exec_params(
         "UPDATE EventCalendar SET is_read = TRUE "
         "WHERE event_id = $1 AND (user_id = $2 OR department_id IN "
@@ -375,11 +381,10 @@ grpc::Status CalendarServiceImpl::MarkEventRead(
 }
 
 grpc::Status CalendarServiceImpl::DeleteEvent(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::DeleteEventRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::DeleteEventRequest* req,
     calendar::StatusResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
 
     // Only the creator can delete their own event
     const auto rows = txn.exec_params(
@@ -402,11 +407,10 @@ grpc::Status CalendarServiceImpl::DeleteEvent(
 }
 
 grpc::Status CalendarServiceImpl::IsUserDepartmentHead(
-    grpc::ServerContext* /*ctx*/,
-    const calendar::DepartmentHeadRequest* req,
+    grpc::ServerContext* /*ctx*/, const calendar::DepartmentHeadRequest* req,
     calendar::DepartmentHeadResponse* res) {
   try {
-    pqxx::work txn(*this->dbConnection_);
+    pqxx::work txn(*this->dbConnection);
     const auto rows = txn.exec_params(
         "SELECT department_id FROM Departments WHERE head_id = $1 LIMIT 1",
         req->user_id());
@@ -434,47 +438,49 @@ grpc::Status CalendarServiceImpl::IsUserDepartmentHead(
 std::tuple<CalendarServerPtr, error> CalendarServer::Create(
     const std::string& address, const std::string& dbConnectionString) {
   if (address.empty()) {
-    return {nullptr, errors::New("gRPC address must not be empty")};
+    return std::make_tuple(nullptr,
+                           errors::New("gRPC address must not be empty"));
   }
 
   auto srv = std::shared_ptr<CalendarServer>(new CalendarServer());
-  srv->serviceImpl_ =
-      std::make_unique<CalendarServiceImpl>(dbConnectionString);
+  srv->serviceImpl = std::make_unique<CalendarServiceImpl>(dbConnectionString);
 
-  const auto initErr = srv->serviceImpl_->Init();
+  const auto initErr = srv->serviceImpl->Init();
   if (initErr) {
-    return {nullptr,
-            errors::Wrap(initErr, "CalendarServiceImpl::Init failed")};
+    return std::make_tuple(
+        nullptr, errors::Wrap(initErr, "CalendarServiceImpl::Init failed"));
   }
 
   grpc::ServerBuilder builder;
   builder.AddListeningPort(address, grpc::InsecureServerCredentials());
-  builder.RegisterService(srv->serviceImpl_.get());
-  srv->server_ = builder.BuildAndStart();
+  builder.RegisterService(srv->serviceImpl.get());
+  srv->server = builder.BuildAndStart();
 
-  if (!srv->server_) {
-    return {nullptr, errors::New("Failed to build gRPC calendar server")};
+  if (!srv->server) {
+    return std::make_tuple(nullptr,
+                           errors::New("Failed to build gRPC calendar server"));
   }
 
-  return {srv, nullptr};
+  return std::make_tuple(srv, nullptr);
 }
 
 void CalendarServer::Wait() {
-  if (this->server_) {
-    this->server_->Wait();
+  if (this->server) {
+    this->server->Wait();
   }
 }
 
 void CalendarServer::Shutdown() {
-  if (this->server_) {
-    this->server_->Shutdown();
+  if (this->server) {
+    this->server->Shutdown();
   }
 }
 
 error RunCalendarServer(const std::string& address,
                         const std::string& dbConnectionString,
                         const std::atomic<bool>& shutdownFlag) {
-  auto [server, createErr] = CalendarServer::Create(address, dbConnectionString);
+  auto [server, createErr] =
+      CalendarServer::Create(address, dbConnectionString);
   if (createErr) {
     return errors::Wrap(createErr,
                         "RunCalendarServer: failed to create server");

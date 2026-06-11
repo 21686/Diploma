@@ -17,6 +17,11 @@ message ChatMessage {
   string attached_file_path = 6;  // Путь/имя одного прикреплённого файла (VARCHAR 1024)
   int32  chat_id            = 7;  // FK на Chats(chat_id)
   int64  sent_at            = 8;  // Unix timestamp (секунды). Заполняется сервером.
+  int64  reply_to_message_id = 9;  // ID сообщения, на которое отвечают (0 = нет ответа)
+  string reply_to_text       = 10; // Текст цитируемого сообщения (заполняется при чтении)
+  string reply_to_sender     = 11; // Имя отправителя цитируемого сообщения
+  int64  edited_at           = 12; // Unix timestamp последнего редактирования (0 = не редактировалось)
+  string attached_file_name  = 13; // Оригинальное имя прикреплённого файла для отображения (VARCHAR 1024)
 }
 
 // Ответ сервера на отправку сообщения

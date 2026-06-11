@@ -37,8 +37,11 @@ void WebServer::setupRoutes() {
 
   CROW_ROUTE((*this->app_), "/api/v1/auth/login")
       .methods("POST"_method)([this](const crow::request& req) {
-        static auto logger = kvalog::CreateLogger("web", "AuthHandler");
-        logger.Info("HandleAuthRequest invoked");
+        static auto logger = kvalog::CreateLogger(
+            kvalog::LogProfile::ColoredDefault,
+            kvalog::Logger::Context{.appName = "web",
+                                    .moduleName = "AuthHandler"});
+        logger->Info("HandleAuthRequest invoked");
         crow::response res;
         this->router_->HandleAuthRequest(req, res);
         return res;
@@ -50,6 +53,20 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleProfileRequest(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/profile/change-password")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileChangePassword(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/profile/avatar")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleProfileUploadAvatar(req, res);
         return res;
       });
 
@@ -66,6 +83,27 @@ void WebServer::setupRoutes() {
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleMessengerHistory(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/edit")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerEdit(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/chats")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerListChats(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/messenger/chats/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleMessengerCreateChat(req, res);
         return res;
       });
 
@@ -187,6 +225,13 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/attachments/upload")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAttachmentUpload(req, res);
+        return res;
+      });
+
   // ── File Manager — Admin ──────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/admin/login")
@@ -245,10 +290,94 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateEmployee(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/update")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminUpdateEmployee(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/employees/delete")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminDeleteEmployee(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetDepartments(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments/create")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminCreateDepartment(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/departments/members")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminSetDepartmentMembers(req, res);
+        return res;
+      });
+
   CROW_ROUTE((*this->app_), "/api/v1/admin/logs")
       .methods("GET"_method)([this](const crow::request& req) {
         crow::response res;
         this->router_->HandleAdminGetLogs(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs/size")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetLogSize(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/logs/clear")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminClearLogs(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/server/action")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminServerAction(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/sessions")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminGetSessions(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/admin/sessions/revoke")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleAdminRevokeSession(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/ping")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandlePing(req, res);
         return res;
       });
 
@@ -359,6 +488,50 @@ void WebServer::setupRoutes() {
         return res;
       });
 
+  // ── Boards: card details (checklist + comments) ──────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/details")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardGetDetails(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardAddChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdateChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/checklist/items")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardDeleteChecklistItem(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/comments")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardAddComment(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/boards/cards/comments")
+      .methods("PUT"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleCardUpdateComment(req, res);
+        return res;
+      });
+
   // ── Calendar ─────────────────────────────────────────────────────────────
 
   CROW_ROUTE((*this->app_), "/api/v1/calendar/events/create")
@@ -403,25 +576,79 @@ void WebServer::setupRoutes() {
         return res;
       });
 
-  // ── Static assets (JS/CSS/fonts/images from public/assets/) ─────────────────
-  CROW_ROUTE((*this->app_), "/assets/<path>")
-      .methods("GET"_method)([this](const crow::request& /*req*/,
-                                    const std::string& path) {
+  // ── TeleMost (WebRTC signaling)
+  // ──────────────────────────────────────────────
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("POST"_method)([this](const crow::request& req) {
         crow::response res;
-        this->router_->HandleStaticAsset("assets/" + path, res);
+        this->router_->HandleTeleMostCreateRoom(req, res);
         return res;
       });
 
-  // ── SPA catch-all — serve public/index.html for unknown GET routes ──────────
-  CROW_CATCHALL_ROUTE((*this->app_))
-      ([this](const crow::request& req) {
-        if (req.method == crow::HTTPMethod::Get) {
-          crow::response res;
-          this->router_->HandleSpaFallback(req, res);
-          return res;
-        }
-        return crow::response(404);
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostGetRoom(req, res);
+        return res;
       });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms")
+      .methods("DELETE"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostCloseRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/rooms/join")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostJoinRoom(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/signal")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostSendSignal(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/signals")
+      .methods("GET"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostGetSignals(req, res);
+        return res;
+      });
+
+  CROW_ROUTE((*this->app_), "/api/v1/telemost/notify")
+      .methods("POST"_method)([this](const crow::request& req) {
+        crow::response res;
+        this->router_->HandleTeleMostNotify(req, res);
+        return res;
+      });
+
+  // ── Static assets (JS/CSS/fonts/images from public/assets/)
+  // ─────────────────
+  CROW_ROUTE((*this->app_), "/assets/<path>")
+      .methods("GET"_method)(
+          [this](const crow::request& /*req*/, const std::string& path) {
+            crow::response res;
+            this->router_->HandleStaticAsset("assets/" + path, res);
+            return res;
+          });
+
+  // ── SPA catch-all — serve public/index.html for unknown GET routes
+  // ──────────
+  CROW_CATCHALL_ROUTE((*this->app_))
+  ([this](const crow::request& req) {
+    if (req.method == crow::HTTPMethod::Get) {
+      crow::response res;
+      this->router_->HandleSpaFallback(req, res);
+      return res;
+    }
+    return crow::response(404);
+  });
 }
 
 // ── Start / Stop
@@ -444,8 +671,12 @@ error WebServer::Start() {
     }
   });
 
-  static auto logger = kvalog::CreateLogger("web", "WebServer");
-  logger.Info("Web server started on port " + std::to_string(this->port_));
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "WebServer";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+  logger->Info("Web server started on port {}", this->port_);
   return nullptr;
 }
 
@@ -461,8 +692,12 @@ error WebServer::Stop() {
     this->serverThread_.join();
   }
 
-  static auto logger = kvalog::CreateLogger("web", "WebServer");
-  logger.Info("Web server stopped");
+  kvalog::Logger::Context context;
+  context.appName = "web";
+  context.moduleName = "WebServer";
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault, context);
+  logger->Info("Web server stopped");
   return nullptr;
 }
 

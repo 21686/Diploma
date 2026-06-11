@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package telemost;
+
+// ── Common ───────────────────────────────────────────────────────────────────
+
+message StatusResponse {
+    bool   ok    = 1;
+    string error = 2;
+}
+
+// ── Domain models ────────────────────────────────────────────────────────────
+
+/// A single pending WebRTC signal (SDP offer/answer or ICE candidate)
+message Signal {
+    string room_id      = 1;
+    int32  from_user_id = 2;
+    string type         = 3;  // "offer" | "answer" | "ice-candidate" | "join" | "leave"
+    string payload      = 4;  // JSON string (RTCSessionDescription or RTCIceCandidate)
+    int64  sent_at      = 5;
+}
+
+// ── Requests / responses ─────────────────────────────────────────────────────
+
+message CreateRoomRequest {
+    int32 user_id = 1;
+}
+
+message JoinRoomRequest {
+    string room_id = 1;
+    int32  user_id = 2;
+}
+
+/// to_user_id = 0  →  broadcast to all other participants in the room
+message SendSignalRequest {
+    string room_id      = 1;
+    int32  from_user_id = 2;
+    int32  to_user_id   = 3;
+    string type         = 4;
+    string payload      = 5;
+}
+
+message GetSignalsRequest {
+    int32 user_id = 1;
+}
+
+message GetRoomRequest {
+    string room_id = 1;
+}
+
+message CloseRoomRequest {
+    string room_id = 1;
+    int32  user_id = 2;
+}
+
+message RoomResponse {
+    string         room_id          = 1;
+    repeated int32 participant_ids  = 2;
+    string         error            = 3;
+}
+
+message SignalList {
+    repeated Signal signals = 1;
+    string          error   = 2;
+}
+
+// ── Service ──────────────────────────────────────────────────────────────────
+
+service TeleMostService {
+
+    /// Creates a new room; returns the room_id
+    rpc CreateRoom  (CreateRoomRequest)  returns (RoomResponse);
+
+    /// Joins an existing room; returns current participant list
+    rpc JoinRoom    (JoinRoomRequest)    returns (RoomResponse);
+
+    /// Queues a WebRTC signal for delivery to to_user_id (0 = all other peers)
+    rpc SendSignal  (SendSignalRequest)  returns (StatusResponse);
+
+    /// Returns and clears all pending signals for user_id
+    rpc GetSignals  (GetSignalsRequest)  returns (SignalList);
+
+    /// Returns room metadata
+    rpc GetRoom     (GetRoomRequest)     returns (RoomResponse);
+
+    /// Removes the caller from the room; broadcasts a "leave" signal to peers
+    rpc CloseRoom   (CloseRoomRequest)   returns (StatusResponse);
+}

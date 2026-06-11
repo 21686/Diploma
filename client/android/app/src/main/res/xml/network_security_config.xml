@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Разрешает HTTP-трафик к любому хосту.
+  Нужно для подключения к серверу Pulse без HTTPS.
+  При наличии HTTPS — этот файл не влияет на работу.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

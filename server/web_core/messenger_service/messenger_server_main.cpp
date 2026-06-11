@@ -16,7 +16,8 @@ namespace {
 std::atomic<bool> g_shutdownFlag{false};
 
 void signal_handler(int /*signum*/) {
-  std::println("\n[INFO] Shutdown signal received. Stopping messenger server...");
+  std::println(
+      "\n[INFO] Shutdown signal received. Stopping messenger server...");
   g_shutdownFlag.store(true, std::memory_order_relaxed);
 }
 
@@ -27,12 +28,15 @@ void signal_handler(int /*signum*/) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 int main() {
-  static auto logger = kvalog::CreateLogger("MessengerServer", "Main");
+  static auto logger =
+      kvalog::CreateLogger(kvalog::LogProfile::ColoredDefault,
+                           kvalog::Logger::Context{.appName = "MessengerServer",
+                                                   .moduleName = "Main"});
 
-  logger.Info("Starting standalone messenger gRPC server...");
+  logger->Info("Starting standalone messenger gRPC server...");
 
   // Setup signal handlers for graceful shutdown
-  struct sigaction sa {};
+  struct sigaction sa{};
   sa.sa_handler = signal_handler;
   sigemptyset(&sa.sa_mask);
   sa.sa_flags = SA_RESTART;
@@ -55,11 +59,11 @@ int main() {
       address, workerThreadCount, g_shutdownFlag);
 
   if (err) {
-    logger.Error("Messenger server failed: " + err->What());
+    logger->Error("Messenger server failed: {}", err->What());
     std::cerr << "[ERROR] " << err->What() << "\n";
     return 1;
   }
 
-  logger.Info("Messenger server stopped successfully.");
+  logger->Info("Messenger server stopped successfully.");
   return 0;
 }

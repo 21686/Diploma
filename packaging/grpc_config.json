@@ -3,5 +3,6 @@
   "mail_grpc_address": "localhost:50503",
   "file_manager_grpc_address": "localhost:50504",
   "board_grpc_address": "localhost:50505",
-  "calendar_grpc_address": "localhost:50506"
+  "calendar_grpc_address": "localhost:50506",
+  "telemost_grpc_address": "localhost:50507"
 }
