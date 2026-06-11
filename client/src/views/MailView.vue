@@ -4,7 +4,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
-import { getApiBase } from '@/api.js'
+import { getApiBase, apiFetch } from '@/api.js'
 
 const { t, locale } = useI18n()
 const session = useSessionStore()
@@ -72,7 +72,7 @@ onMounted(async () => {
 
 async function loadFolders() {
   try {
-    const response = await fetch(`${getApiBase()}/mail/folders?user_id=${session.userId}`)
+    const response = await apiFetch(`${getApiBase()}/mail/folders?user_id=${session.userId}`)
     if (!response.ok) {
       showToast(t('common.error'), 'error')
       return
@@ -91,7 +91,7 @@ async function loadFolders() {
 async function loadUserPosition() {
   if (!session.userId) return
   try {
-    const response = await fetch(`${getApiBase()}/profile?user_id=${session.userId}`)
+    const response = await apiFetch(`${getApiBase()}/profile?user_id=${session.userId}`)
     const data = await response.json()
     userPosition.value = data.position || ''
   } catch (_) {}
@@ -103,7 +103,7 @@ async function loadMails(folderId) {
     const params = new URLSearchParams({ user_id: session.userId, limit: 100 })
     if (folderId) params.set('folder_id', folderId)
 
-    const response = await fetch(`${getApiBase()}/mail/list?${params}`)
+    const response = await apiFetch(`${getApiBase()}/mail/list?${params}`)
     if (!response.ok) {
       showToast(t('common.error'), 'error')
       return
@@ -128,7 +128,7 @@ async function openMail(mail) {
 
 async function markRead(mail) {
   try {
-    await fetch(`${getApiBase()}/mail/read`, {
+    await apiFetch(`${getApiBase()}/mail/read`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mail_id: mail.mail_id }),
@@ -139,7 +139,7 @@ async function markRead(mail) {
 
 async function deleteMail(mailId) {
   try {
-    await fetch(`${getApiBase()}/mail/delete?mail_id=${mailId}`, { method: 'DELETE' })
+    await apiFetch(`${getApiBase()}/mail/delete?mail_id=${mailId}`, { method: 'DELETE' })
     mails.value = mails.value.filter(m => m.mail_id !== mailId)
     viewMode.value = 'list'
     selectedMail.value = null
@@ -161,7 +161,7 @@ async function moveMailTo(folderId) {
   showMoveMenu.value = false
   const mailId = selectedMail.value.mail_id
   try {
-    const response = await fetch(`${getApiBase()}/mail/move`, {
+    const response = await apiFetch(`${getApiBase()}/mail/move`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mail_id: mailId, folder_id: folderId }),
@@ -234,7 +234,7 @@ async function sendMail() {
       // части ДО бинарных в multipart-форме.
       form.append('original_name', file.name || '')
       form.append('file', file, file.name || '')
-      const uploadRes = await fetch(`${getApiBase()}/attachments/upload`, {
+      const uploadRes = await apiFetch(`${getApiBase()}/attachments/upload`, {
         method: 'POST',
         body: form,
       })
@@ -263,7 +263,7 @@ async function sendMail() {
   }
 
   try {
-    const response = await fetch(`${getApiBase()}/mail/send`, {
+    const response = await apiFetch(`${getApiBase()}/mail/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -316,7 +316,7 @@ const renameValue    = ref('')
 async function createFolder() {
   if (!newFolderName.value.trim()) return
   try {
-    const response = await fetch(`${getApiBase()}/mail/folders/create`, {
+    const response = await apiFetch(`${getApiBase()}/mail/folders/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: session.userId, name: newFolderName.value }),
@@ -336,7 +336,7 @@ async function createFolder() {
 async function renameFolder(folder) {
   if (!renameValue.value.trim()) return
   try {
-    await fetch(`${getApiBase()}/mail/folders/rename`, {
+    await apiFetch(`${getApiBase()}/mail/folders/rename`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder_id: folder.folder_id, new_name: renameValue.value }),
@@ -351,7 +351,7 @@ async function renameFolder(folder) {
 
 async function deleteFolder(folderId) {
   try {
-    await fetch(`${getApiBase()}/mail/folders/delete?folder_id=${folderId}`, { method: 'DELETE' })
+    await apiFetch(`${getApiBase()}/mail/folders/delete?folder_id=${folderId}`, { method: 'DELETE' })
     await loadFolders()
   } catch (_) {
     showToast(t('common.error'), 'error')

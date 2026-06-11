@@ -320,7 +320,7 @@ import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
 
-import { getApiBase } from '@/api.js'
+import { getApiBase, apiFetch } from '@/api.js'
 
 const apiBase = getApiBase()
 const { t, locale } = useI18n()
@@ -393,7 +393,7 @@ onMounted(async () => {
 
 async function loadBoards() {
     try {
-        const res = await fetch(`${getApiBase()}/boards?user_id=${session.userId}`)
+        const res = await apiFetch(`${getApiBase()}/boards?user_id=${session.userId}`)
         const data = await res.json()
         boards.value = data.boards || []
     } catch {
@@ -403,7 +403,7 @@ async function loadBoards() {
 
 async function loadAllEmployees() {
     try {
-        const res = await fetch(`${getApiBase()}/boards/employees`)
+        const res = await apiFetch(`${getApiBase()}/boards/employees`)
         const data = await res.json()
         allEmployees.value = data.employees || []
     } catch {}
@@ -411,7 +411,7 @@ async function loadAllEmployees() {
 
 async function openBoard(board) {
     try {
-        const res = await fetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+        const res = await apiFetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
         const data = await res.json()
         if (data.error) {
             showToast(data.error, 'error')
@@ -442,7 +442,7 @@ async function createBoard() {
     const adminIds = [session.userId]
 
     try {
-        const res = await fetch(`${getApiBase()}/boards/create`, {
+        const res = await apiFetch(`${getApiBase()}/boards/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -478,7 +478,7 @@ async function saveMembers() {
     if (!activeBoard.value) return
     const memberIds = [...new Set([session.userId, ...editMemberIds.value])]
     try {
-        const res = await fetch(`${getApiBase()}/boards/update`, {
+        const res = await apiFetch(`${getApiBase()}/boards/update`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -506,7 +506,7 @@ async function saveMembers() {
 async function createColumn() {
     if (!newColumnName.value.trim()) return
     try {
-        const res = await fetch(`${getApiBase()}/boards/columns/create`, {
+        const res = await apiFetch(`${getApiBase()}/boards/columns/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -536,7 +536,7 @@ function startRenameColumn(column) {
 async function renameColumn() {
     if (!renameColumnName.value.trim() || !renamingColumn.value) return
     try {
-        const res = await fetch(`${getApiBase()}/boards/columns/update`, {
+        const res = await apiFetch(`${getApiBase()}/boards/columns/update`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -562,7 +562,7 @@ async function renameColumn() {
 async function deleteColumn(column) {
     if (!confirm(t('boards.deleteColumnConfirm'))) return
     try {
-        await fetch(
+        await apiFetch(
             `${getApiBase()}/boards/columns/delete?column_id=${column.column_id}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
             { method: 'DELETE' }
         )
@@ -618,7 +618,7 @@ function openCardEdit(card) {
 
 async function loadCardDetails(cardId) {
     try {
-        const res = await fetch(
+        const res = await apiFetch(
             `${getApiBase()}/boards/cards/details?card_id=${cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`
         )
         const data = await res.json()
@@ -635,7 +635,7 @@ async function addChecklistItem() {
     const text = cardModal.value.newChecklistText.trim()
     if (!text) return
     try {
-        const res = await fetch(`${apiBase}/boards/cards/checklist/items`, {
+        const res = await apiFetch(`${apiBase}/boards/cards/checklist/items`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -673,7 +673,7 @@ async function saveChecklistItemEdit(item) {
 
 async function persistChecklistItem(itemId, text, isDone) {
     try {
-        const res = await fetch(`${apiBase}/boards/cards/checklist/items`, {
+        const res = await apiFetch(`${apiBase}/boards/cards/checklist/items`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -697,7 +697,7 @@ async function persistChecklistItem(itemId, text, isDone) {
 async function deleteChecklistItem(item) {
     if (!confirm(t('boards.checklistDeleteConfirm'))) return
     try {
-        await fetch(
+        await apiFetch(
             `${getApiBase()}/boards/cards/checklist/items?item_id=${item.item_id}&card_id=${cardModal.value.cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
             { method: 'DELETE' }
         )
@@ -713,7 +713,7 @@ async function addComment() {
     const text = cardModal.value.newCommentText.trim()
     if (!text) return
     try {
-        const res = await fetch(`${apiBase}/boards/cards/comments`, {
+        const res = await apiFetch(`${apiBase}/boards/cards/comments`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -741,7 +741,7 @@ async function saveCommentEdit(comment) {
     const newText = cardModal.value.editingCommentText.trim()
     if (!newText) return
     try {
-        const res = await fetch(`${apiBase}/boards/cards/comments`, {
+        const res = await apiFetch(`${apiBase}/boards/cards/comments`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -778,7 +778,7 @@ async function saveCard() {
 
     if (cardModal.value.isEdit) {
         try {
-            const res = await fetch(`${getApiBase()}/boards/cards/update`, {
+            const res = await apiFetch(`${getApiBase()}/boards/cards/update`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -802,7 +802,7 @@ async function saveCard() {
         }
     } else {
         try {
-            const res = await fetch(`${getApiBase()}/boards/cards/create`, {
+            const res = await apiFetch(`${getApiBase()}/boards/cards/create`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -829,7 +829,7 @@ async function saveCard() {
 async function deleteCard() {
     if (!confirm(t('boards.deleteCardConfirm'))) return
     try {
-        await fetch(
+        await apiFetch(
             `${getApiBase()}/boards/cards/delete?card_id=${cardModal.value.cardId}&board_id=${activeBoard.value.board_id}&user_id=${session.userId}`,
             { method: 'DELETE' }
         )
@@ -855,7 +855,7 @@ async function onDropCard(event, targetColumnId) {
     const newPosition = cardsInTarget.length
 
     try {
-        const res = await fetch(`${getApiBase()}/boards/cards/move`, {
+        const res = await apiFetch(`${getApiBase()}/boards/cards/move`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

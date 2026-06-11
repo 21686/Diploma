@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '@/stores/session'
 import AppSidebar from '@/components/AppSidebar.vue'
-import { getApiBase } from '@/api.js'
+import { getApiBase, apiFetch } from '@/api.js'
 
 const { t, locale } = useI18n()
 const session = useSessionStore()
@@ -51,7 +51,7 @@ function showToast(msg, type = 'success') {
 
 async function loadFolders() {
   try {
-    const res = await fetch(`${getApiBase()}/files/folders?user_id=${session.userId}`)
+    const res = await apiFetch(`${getApiBase()}/files/folders?user_id=${session.userId}`)
     if (!res.ok) return
     const data = await res.json()
     folders.value = data.folders || []
@@ -65,7 +65,7 @@ async function loadFolders() {
 async function openFolder(folder) {
   loading.value = true
   try {
-    const res = await fetch(
+    const res = await apiFetch(
       `${getApiBase()}/files/contents?folder_id=${folder.folder_id}&user_id=${session.userId}`
     )
     if (!res.ok) { showToast(t('common.error'), 'error'); return }
@@ -135,7 +135,7 @@ async function uploadFile(file) {
     form.append('original_name', file.name || '')
     form.append('file', file, file.name || '')
 
-    const res = await fetch(`${getApiBase()}/files/upload`, {
+    const res = await apiFetch(`${getApiBase()}/files/upload`, {
       method: 'POST',
       body: form,
     })
@@ -157,7 +157,7 @@ async function uploadFile(file) {
 
 async function downloadFile(file) {
   try {
-    const res = await fetch(
+    const res = await apiFetch(
       `${getApiBase()}/files/download?file_id=${file.file_id}&user_id=${session.userId}`
     )
     if (!res.ok) { showToast(t('files.downloadError'), 'error'); return }
@@ -178,7 +178,7 @@ async function downloadFile(file) {
 async function deleteFile(file) {
   if (!confirm(t('files.deleteConfirm'))) return
   try {
-    const res = await fetch(
+    const res = await apiFetch(
       `${getApiBase()}/files/delete?file_id=${file.file_id}&user_id=${session.userId}`,
       { method: 'DELETE' }
     )

@@ -237,7 +237,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { getApiBase } from '../api.js'
+import { getApiBase, apiFetch } from '../api.js'
 
 const API_BASE = getApiBase()
 const { t, locale } = useI18n()
@@ -273,7 +273,7 @@ async function loadChats() {
   if (!userId || userId <= 0) { return }
   loadingChats.value = true
   try {
-    const res = await fetch(`${API_BASE}/messenger/chats?user_id=${userId}`)
+    const res = await apiFetch(`${API_BASE}/messenger/chats?user_id=${userId}`)
     if (!res.ok) { return }
     const data = await res.json()
     chats.value = (data.chats || []).map(c => ({
@@ -296,7 +296,7 @@ const employees = ref([])
 
 async function loadEmployees() {
   try {
-    const res = await fetch(`${API_BASE}/boards/employees`)
+    const res = await apiFetch(`${API_BASE}/boards/employees`)
     if (!res.ok) { return }
     const data = await res.json()
     employees.value = data.employees || []
@@ -329,7 +329,7 @@ async function submitNewChat() {
   modal.error = ''
   modal.loading = true
   try {
-    const res = await fetch(`${API_BASE}/messenger/chats/create`, {
+    const res = await apiFetch(`${API_BASE}/messenger/chats/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -414,7 +414,7 @@ async function submitEditMessage() {
   editModal.value.loading = true
   editModal.value.error = ''
   try {
-    const response = await fetch(`${API_BASE}/messenger/edit`, {
+    const response = await apiFetch(`${API_BASE}/messenger/edit`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -486,7 +486,7 @@ async function pollMessages() {
       `&after_message_id=${lastMessageId.value}` +
       `&limit=50`
 
-    const response = await fetch(url)
+    const response = await apiFetch(url)
     if (!response.ok) { return }
 
     const data = await response.json()
@@ -595,7 +595,7 @@ async function sendMessage() {
       // мультипарт-парсер иногда пропускает текст-части).
       form.append('original_name', originalName)
       form.append('file', selectedFile.value, originalName)
-      const uploadRes = await fetch(`${API_BASE}/attachments/upload`, {
+      const uploadRes = await apiFetch(`${API_BASE}/attachments/upload`, {
         method: 'POST',
         body: form,
       })
@@ -655,7 +655,7 @@ async function sendMessage() {
   scrollToBottom()
 
   try {
-    const response = await fetch(`${API_BASE}/messenger/send`, {
+    const response = await apiFetch(`${API_BASE}/messenger/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

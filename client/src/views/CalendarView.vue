@@ -184,7 +184,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSidebar from '../components/AppSidebar.vue'
 import { useSessionStore } from '../stores/session.js'
-import { getApiBase } from '../api.js'
+import { getApiBase, apiFetch } from '../api.js'
 
 const { t, tm, locale } = useI18n()
 const session = useSessionStore()
@@ -330,7 +330,7 @@ function monthRange() {
 async function loadEvents() {
     const { dateFrom, dateTo } = monthRange()
     try {
-        const r = await fetch(`${getApiBase()}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
+        const r = await apiFetch(`${getApiBase()}/calendar/events?user_id=${session.userId}&date_from=${dateFrom}&date_to=${dateTo}`)
         const data = await r.json()
         events.value = data.events || []
     } catch (e) {
@@ -341,7 +341,7 @@ async function loadEvents() {
 async function loadBoardCards() {
     if (!session.userId) return
     try {
-        const r = await fetch(`${getApiBase()}/boards?user_id=${session.userId}`)
+        const r = await apiFetch(`${getApiBase()}/boards?user_id=${session.userId}`)
         const data = await r.json()
         const boards = data.boards || []
 
@@ -350,7 +350,7 @@ async function loadBoardCards() {
 
         for (const board of boards) {
             try {
-                const br = await fetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
+                const br = await apiFetch(`${getApiBase()}/boards/get?board_id=${board.board_id}&user_id=${session.userId}`)
                 const bd = await br.json()
                 for (const card of (bd.cards || [])) {
                     if (card.deadline && card.deadline >= dateFrom && card.deadline <= dateTo) {
@@ -372,7 +372,7 @@ async function loadAll() {
 
 async function loadDeptHeadStatus() {
     try {
-        const r = await fetch(`${getApiBase()}/calendar/department-head?user_id=${session.userId}`)
+        const r = await apiFetch(`${getApiBase()}/calendar/department-head?user_id=${session.userId}`)
         const data = await r.json()
         isDeptHead.value = data.is_head || false
         myDeptId.value   = data.department_id || 0
@@ -399,7 +399,7 @@ async function createEvent() {
     const eventDate = Math.floor(new Date(y, m - 1, d).getTime() / 1000)
 
     try {
-        const r = await fetch(`${getApiBase()}/calendar/events/create`, {
+        const r = await apiFetch(`${getApiBase()}/calendar/events/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -422,7 +422,7 @@ async function createEvent() {
 
 async function deleteEvent(ev) {
     try {
-        await fetch(`${getApiBase()}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
+        await apiFetch(`${getApiBase()}/calendar/events/delete?event_id=${ev.event_id}&user_id=${session.userId}`, {
             method: 'DELETE',
         })
         events.value = events.value.filter(e => e.event_id !== ev.event_id)
