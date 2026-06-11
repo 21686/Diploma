@@ -12,9 +12,61 @@ navLinks.addEventListener('click', (event) => {
   }
 })
 
+// ── Слайдер скриншотов ────────────────────────────────────────────────────
+const AUTOPLAY_INTERVAL = 6000
+
+const track = document.getElementById('sliderTrack')
+const slides = track.querySelectorAll('.slide')
+const prevButton = document.getElementById('sliderPrev')
+const nextButton = document.getElementById('sliderNext')
+const dotsContainer = document.getElementById('sliderDots')
+
+let currentSlide = 0
+let autoplayTimer = null
+
+slides.forEach((_, index) => {
+  const dot = document.createElement('button')
+  dot.className = 'slider-dot' + (index === 0 ? ' active' : '')
+  dot.setAttribute('aria-label', 'Слайд ' + (index + 1))
+  dot.addEventListener('click', () => goToSlide(index))
+  dotsContainer.appendChild(dot)
+})
+
+const dots = dotsContainer.querySelectorAll('.slider-dot')
+
+function goToSlide(index) {
+  currentSlide = (index + slides.length) % slides.length
+  track.style.transform = `translateX(-${currentSlide * 100}%)`
+  dots.forEach((dot, i) => dot.classList.toggle('active', i === currentSlide))
+  restartAutoplay()
+}
+
+function restartAutoplay() {
+  if (autoplayTimer) clearInterval(autoplayTimer)
+  autoplayTimer = setInterval(() => goToSlide(currentSlide + 1), AUTOPLAY_INTERVAL)
+}
+
+prevButton.addEventListener('click', () => goToSlide(currentSlide - 1))
+nextButton.addEventListener('click', () => goToSlide(currentSlide + 1))
+
+// Свайп на мобильных
+let touchStartX = 0
+track.addEventListener('touchstart', (event) => {
+  touchStartX = event.touches[0].clientX
+}, { passive: true })
+
+track.addEventListener('touchend', (event) => {
+  const delta = event.changedTouches[0].clientX - touchStartX
+  if (Math.abs(delta) > 50) {
+    goToSlide(delta < 0 ? currentSlide + 1 : currentSlide - 1)
+  }
+}, { passive: true })
+
+restartAutoplay()
+
 // ── Анимация появления секций при прокрутке ───────────────────────────────
 const revealTargets = document.querySelectorAll(
-  '.card, .benefit, .tech-item, .stat, .telemost-text, .telemost-visual, .demo-card'
+  '.card, .benefit, .stat, .pain, .slider, .demo-card'
 )
 
 revealTargets.forEach((el) => el.classList.add('reveal'))

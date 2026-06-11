@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Pulse — self-hosted корпоративная коммуникационная платформа: мессенджер, почта, телемост с групповыми видеозвонками, файлы, доски задач и календарь на ваших серверах.">
-  <title>Pulse — корпоративная коммуникационная платформа</title>
+  <meta name="description" content="Pulse — все рабочие коммуникации компании в одном окне: чаты, видеозвонки, почта, файлы и задачи. На ваших серверах, под вашим контролем.">
+  <title>Pulse — рабочее пространство вашей компании</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -17,11 +17,11 @@
         Pulse
       </a>
       <nav class="nav-links">
-        <a href="#modules">Возможности</a>
-        <a href="#telemost">Телемост</a>
-        <a href="#tech">Технологии</a>
-        <a href="#benefits">Преимущества</a>
-        <a href="#demo" class="nav-cta">Демо</a>
+        <a href="#problem">Зачем</a>
+        <a href="#tour">Как выглядит</a>
+        <a href="#modules">Что внутри</a>
+        <a href="#money">Выгода</a>
+        <a href="#demo" class="nav-cta">Попробовать</a>
       </nav>
       <button class="nav-burger" id="navBurger" aria-label="Открыть меню">
         <span></span><span></span><span></span>
@@ -32,175 +32,209 @@
   <!-- ── Hero ──────────────────────────────────────────────────────────────── -->
   <section class="hero">
     <div class="container hero-inner">
-      <div class="hero-badge">Self-hosted · 187-ФЗ · Real-time</div>
-      <h1>Корпоративный портал,<br>который живёт <span class="accent">на ваших серверах</span></h1>
+      <div class="hero-badge">Запуск за 30 минут · Данные остаются у вас</div>
+      <h1>Вся рабочая жизнь компании —<br><span class="accent">в одном окне</span></h1>
       <p class="hero-sub">
-        Мессенджер реального времени, почта, телемост с групповыми видеозвонками,
-        файловый сервер, доски задач и календарь — в одном продукте.
-        Никаких облаков, никаких лишних зависимостей.
+        Чаты, видеовстречи, почта, файлы, задачи и календарь. Больше не нужно
+        платить за пять разных сервисов и переключаться между десятью вкладками.
+        Pulse ставится на ваш сервер — и просто работает.
       </p>
       <div class="hero-actions">
-        <a href="#demo" class="btn btn-primary">Попробовать демо</a>
-        <a href="#modules" class="btn btn-ghost">Возможности</a>
+        <a href="#demo" class="btn btn-primary btn-lg">Посмотреть демо бесплатно</a>
+        <a href="#tour" class="btn btn-ghost">Экскурсия по продукту</a>
       </div>
 
       <div class="hero-stats">
         <div class="stat">
-          <div class="stat-value">15–30 мин</div>
-          <div class="stat-label">развёртывание через Docker</div>
+          <div class="stat-value">30 минут</div>
+          <div class="stat-label">от установки до первого сообщения</div>
         </div>
         <div class="stat">
-          <div class="stat-value">&lt; 10 мс</div>
-          <div class="stat-label">задержка мессенджера</div>
+          <div class="stat-value">6 сервисов</div>
+          <div class="stat-label">заменяет одной подпиской на ноль рублей</div>
         </div>
         <div class="stat">
-          <div class="stat-value">до 8</div>
-          <div class="stat-label">участников видеозвонка</div>
+          <div class="stat-value">до 3,5 млн ₽</div>
+          <div class="stat-label">остаются в бюджете за 3 года</div>
         </div>
         <div class="stat">
-          <div class="stat-value">3,5 млн ₽</div>
-          <div class="stat-label">экономия за 3 года</div>
+          <div class="stat-value">100%</div>
+          <div class="stat-label">данных хранится на ваших серверах</div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ── Модули ────────────────────────────────────────────────────────────── -->
+  <!-- ── Проблема → решение ────────────────────────────────────────────────── -->
+  <section class="section" id="problem">
+    <div class="container">
+      <h2>Знакомая картина?</h2>
+      <p class="section-sub">Переписка в одном мессенджере, созвоны в другом, файлы в третьем, задачи в четвёртом. Подписки дорожают, сотрудники теряют время, а данные компании живут на чужих серверах.</p>
+
+      <div class="pains">
+        <div class="pain">
+          <div class="pain-before">«Скинь ещё раз, не могу найти»</div>
+          <div class="pain-after">Все файлы, письма и переписка — в одном месте, с поиском. Ничего не теряется.</div>
+        </div>
+        <div class="pain">
+          <div class="pain-before">«У нас закончилась подписка на видеосвязь»</div>
+          <div class="pain-after">Видеовстречи до 8 человек — без лимитов по времени и без оплаты за каждого участника.</div>
+        </div>
+        <div class="pain">
+          <div class="pain-before">«А это точно безопасно — хранить договоры в облаке?»</div>
+          <div class="pain-after">Pulse работает на вашем сервере. Ни один документ не покидает компанию.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Слайдер-экскурсия ─────────────────────────────────────────────────── -->
+  <section class="section section-alt" id="tour">
+    <div class="container">
+      <h2>Посмотрите <span class="accent">своими глазами</span></h2>
+      <p class="section-sub">Это не макеты — это реальные экраны работающего продукта.</p>
+
+      <div class="slider" id="slider">
+        <div class="slider-frame">
+          <div class="slider-track" id="sliderTrack">
+            <figure class="slide">
+              <img src="img/dashboard.png" alt="Главная страница Pulse" loading="lazy">
+              <figcaption>
+                <strong>Один вход — всё под рукой.</strong>
+                Сотрудник открывает Pulse и сразу видит всё: почту, чаты, звонки, файлы и задачи.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/messenger.png" alt="Мессенджер Pulse" loading="lazy">
+              <figcaption>
+                <strong>Чаты, которые не тормозят.</strong>
+                Сообщения долетают мгновенно, файлы отправляются прямо из переписки.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/telemost.png" alt="Телемост — видеозвонки" loading="lazy">
+              <figcaption>
+                <strong>Видеовстречи в два клика.</strong>
+                Выбрали коллегу — и уже разговариваете. До 8 человек, без сторонних программ.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/mail.png" alt="Корпоративная почта Pulse" loading="lazy">
+              <figcaption>
+                <strong>Почта внутри компании.</strong>
+                Письма с вложениями и автоподписью — и ни одно не уходит на чужие серверы.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/files.png" alt="Файловое хранилище Pulse" loading="lazy">
+              <figcaption>
+                <strong>Файлы с правами доступа.</strong>
+                Бухгалтерия не видит документы разработки, и наоборот. Каждая папка — только для своих.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/boards.png" alt="Доски задач Pulse" loading="lazy">
+              <figcaption>
+                <strong>Задачи, которые видно.</strong>
+                Кто что делает и что горит — понятно с одного взгляда на доску.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/calendar.png" alt="Календарь Pulse" loading="lazy">
+              <figcaption>
+                <strong>Календарь всей команды.</strong>
+                Личные планы, события отдела и дедлайны задач — в одной сетке.
+              </figcaption>
+            </figure>
+            <figure class="slide">
+              <img src="img/notifications.png" alt="Уведомления Pulse" loading="lazy">
+              <figcaption>
+                <strong>Ничего не пропустите.</strong>
+                Новое письмо, сообщение или задача — Pulse сам напомнит и приведёт куда нужно.
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <button class="slider-arrow prev" id="sliderPrev" aria-label="Предыдущий слайд">‹</button>
+        <button class="slider-arrow next" id="sliderNext" aria-label="Следующий слайд">›</button>
+
+        <div class="slider-dots" id="sliderDots"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Что внутри ────────────────────────────────────────────────────────── -->
   <section class="section" id="modules">
     <div class="container">
-      <h2>Восемь модулей. <span class="accent">Один продукт.</span></h2>
-      <p class="section-sub">Всё, что нужно для внутренних коммуникаций компании, — внутри периметра вашей сети.</p>
+      <h2>Шесть инструментов. <span class="accent">Ноль подписок.</span></h2>
+      <p class="section-sub">Каждый модуль заменяет отдельный платный сервис — и все они уже включены.</p>
 
       <div class="cards">
         <div class="card">
           <div class="card-icon">💬</div>
           <h3>Мессенджер</h3>
-          <p>Личные и групповые чаты через gRPC bidirectional streaming. Мгновенная доставка без polling, отправка файлов, история с постраничной загрузкой.</p>
+          <p>Личные и групповые чаты для всей компании. Быстро, привычно и без рекламы — как в лучших публичных мессенджерах, только ваше.</p>
         </div>
         <div class="card card-featured">
           <div class="card-icon">🎥</div>
           <h3>Телемост</h3>
-          <p>Видеозвонки 1-на-1 и групповые конференции до 8 участников по WebRTC. Подключение по коду комнаты, приглашение коллег прямо во время звонка.</p>
+          <p>Видеозвонки один на один и встречи до 8 человек. Пригласить коллегу можно прямо во время разговора — одним кликом.</p>
         </div>
         <div class="card">
           <div class="card-icon">✉️</div>
           <h3>Почта</h3>
-          <p>Полноценный корпоративный почтовый клиент внутри периметра. Папки, вложения, автоподпись, поиск — без сторонних SMTP/IMAP серверов.</p>
+          <p>Внутренняя почта с папками, вложениями и поиском. Служебная переписка больше не лежит в бесплатных ящиках сотрудников.</p>
         </div>
         <div class="card">
           <div class="card-icon">📁</div>
           <h3>Файлы</h3>
-          <p>Иерархическое хранилище с гранулярным доступом — вплоть до конкретного сотрудника. Drag &amp; drop, журнал аудита всех операций.</p>
+          <p>Общее хранилище с точными правами: видно, кто и что скачал, а доступ настраивается вплоть до конкретного человека.</p>
         </div>
         <div class="card">
           <div class="card-icon">📋</div>
           <h3>Доски задач</h3>
-          <p>Канбан-доски с приоритетами, исполнителями и дедлайнами. Перетаскивание карточек, обновления видны всем участникам в реальном времени.</p>
+          <p>Наглядные доски в стиле «к работе — в работе — готово». Руководитель видит картину целиком, команда — свои приоритеты.</p>
         </div>
         <div class="card">
           <div class="card-icon">📅</div>
           <h3>Календарь</h3>
-          <p>Личные события, события отдела и дедлайны задач в одном виде. Руководители планируют на уровне всего подразделения.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🔔</div>
-          <h3>Уведомления</h3>
-          <p>Все значимые события системы в одном месте: сообщения, письма, задачи, приглашения. Один клик — переход к нужному объекту.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🛠️</div>
-          <h3>Админ-панель</h3>
-          <p>Сотрудники, отделы, сеансы, резервные копии PostgreSQL и управление сервером в реальном времени — из браузера.</p>
+          <p>События отдела и личные планы рядом с дедлайнами задач. Совещание больше не «забыли поставить».</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ── Телемост ──────────────────────────────────────────────────────────── -->
-  <section class="section section-alt" id="telemost">
-    <div class="container telemost-grid">
-      <div class="telemost-text">
-        <h2>Групповые видеозвонки<br><span class="accent">без медиасервера</span></h2>
-        <p>
-          Телемост соединяет участников напрямую по WebRTC: каждый держит
-          peer-to-peer соединение с каждым (mesh-топология). Видео и звук
-          не проходят через сервер — внутри корпоративной сети это означает
-          минимальную задержку и максимальную приватность.
-        </p>
-        <ul class="feature-list">
-          <li>До 8 участников в одной комнате</li>
-          <li>Приглашение коллег одним кликом — даже во время звонка</li>
-          <li>Подключение по короткому коду комнаты</li>
-          <li>Шумоподавление: полосный фильтр и компрессор Web Audio API</li>
-          <li>STUN/TURN для работы через NAT</li>
-          <li>Статистика соединения: задержка, кодек, разрешение</li>
-        </ul>
-      </div>
-      <div class="telemost-visual">
-        <div class="call-mock">
-          <div class="call-mock-grid">
-            <div class="call-tile"><span class="call-avatar" style="background:#6d28d9">АП</span></div>
-            <div class="call-tile"><span class="call-avatar" style="background:#059669">МС</span></div>
-            <div class="call-tile"><span class="call-avatar" style="background:#b45309">ДК</span></div>
-            <div class="call-tile call-tile-you"><span class="call-avatar" style="background:#0369a1">Вы</span></div>
-          </div>
-          <div class="call-mock-bar">
-            <span class="call-dot"></span>
-            <span class="call-dot red"></span>
-            <span class="call-dot"></span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Технологии ────────────────────────────────────────────────────────── -->
-  <section class="section" id="tech">
+  <!-- ── Выгода ────────────────────────────────────────────────────────────── -->
+  <section class="section section-alt" id="money">
     <div class="container">
-      <h2>Технологии <span class="accent">без компромиссов</span></h2>
-      <p class="section-sub">Нативный C++-сервер потребляет в 4–8 раз меньше ресурсов, чем JVM-аналоги.</p>
+      <h2>Считаем <span class="accent">деньги</span></h2>
+      <p class="section-sub">Облачные сервисы берут плату за каждого сотрудника каждый месяц. Pulse вы покупаете один раз — и он ваш.</p>
 
-      <div class="tech-grid">
-        <div class="tech-item"><strong>C++23</strong><span>ядро сервера</span></div>
-        <div class="tech-item"><strong>gRPC</strong><span>микросервисы и streaming</span></div>
-        <div class="tech-item"><strong>Protocol Buffers</strong><span>контракты API</span></div>
-        <div class="tech-item"><strong>Vue 3</strong><span>веб-клиент</span></div>
-        <div class="tech-item"><strong>PostgreSQL</strong><span>хранение данных</span></div>
-        <div class="tech-item"><strong>WebRTC</strong><span>видеозвонки</span></div>
-        <div class="tech-item"><strong>Docker</strong><span>развёртывание</span></div>
-        <div class="tech-item"><strong>Tauri / Capacitor</strong><span>desktop и Android</span></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Преимущества ──────────────────────────────────────────────────────── -->
-  <section class="section section-alt" id="benefits">
-    <div class="container">
-      <h2>Почему <span class="accent">Pulse</span></h2>
       <div class="benefits">
         <div class="benefit">
-          <h3>Данные остаются у вас</h3>
-          <p>Self-hosted развёртывание на серверах компании. Соответствие 187-ФЗ, никаких иностранных облачных сервисов.</p>
+          <h3>До 3,5 млн ₽ экономии за 3 года</h3>
+          <p>Для компании из 50–100 человек — по сравнению с набором облачных подписок на чаты, видеосвязь, диск и таск-трекер.</p>
         </div>
         <div class="benefit">
-          <h3>Реальное время — по-настоящему</h3>
-          <p>gRPC bidirectional streaming вместо опроса сервера: задержка отклика менее 10 мс даже под нагрузкой.</p>
+          <h3>Без специального инженера</h3>
+          <p>Установка занимает 15–30 минут и идёт по шагам. Обслуживание не требует найма отдельного специалиста.</p>
         </div>
         <div class="benefit">
-          <h3>Лёгкий клиент</h3>
-          <p>40–80 МБ ОЗУ в браузере — в 5–8 раз меньше, чем Electron-клиенты конкурентов. Без установки приложений.</p>
+          <h3>Работает на скромном железе</h3>
+          <p>Pulse в разы экономнее тяжёлых корпоративных систем — подойдёт даже недорогой сервер, который у вас уже есть.</p>
         </div>
         <div class="benefit">
-          <h3>Без DevOps-специалиста</h3>
-          <p>Установка за 15–30 минут через Docker. Администрирование не требует найма отдельного инженера.</p>
+          <h3>Данные под вашим контролем</h3>
+          <p>Всё хранится в вашей серверной. Соответствует требованиям закона о критической инфраструктуре (187-ФЗ).</p>
         </div>
         <div class="benefit">
-          <h3>Ролевая модель доступа</h3>
-          <p>RBAC на всех уровнях: папки до конкретного сотрудника, события отдела, принудительное завершение сеансов.</p>
+          <h3>Никто посторонний не войдёт</h3>
+          <p>Администратор видит все активные сеансы и может мгновенно отключить любого — например, уволенного сотрудника.</p>
         </div>
         <div class="benefit">
-          <h3>Экономия бюджета</h3>
-          <p>До 3,5 млн рублей за 3 года по сравнению с облачными аналогами — единая лицензия вместо подписок.</p>
+          <h3>Ничего не потеряется</h3>
+          <p>Резервные копии создаются автоматически по расписанию. Восстановление — нажатием одной кнопки.</p>
         </div>
       </div>
     </div>
@@ -209,8 +243,8 @@
   <!-- ── Демо ──────────────────────────────────────────────────────────────── -->
   <section class="section demo" id="demo">
     <div class="container demo-inner">
-      <h2>Попробуйте прямо сейчас</h2>
-      <p class="section-sub">Демо-сервер запущен и доступен через браузер — установка не требуется.</p>
+      <h2>Убедитесь сами — это бесплатно</h2>
+      <p class="section-sub">Демо-версия уже запущена. Никакой установки и регистрации: откройте ссылку и войдите.</p>
       <div class="demo-card">
         <div class="demo-row">
           <span class="demo-label">Адрес</span>
@@ -224,12 +258,9 @@
           <span class="demo-label">Пароль</span>
           <span class="demo-value">1111</span>
         </div>
-        <div class="demo-row">
-          <span class="demo-label">Админ-панель</span>
-          <a href="https://144.31.98.176/admin" target="_blank" rel="noopener" class="demo-value">https://144.31.98.176/admin</a>
-        </div>
       </div>
       <a href="https://144.31.98.176" target="_blank" rel="noopener" class="btn btn-primary btn-lg">Открыть демо</a>
+      <p class="demo-note">Понравится — развернём такой же Pulse на вашем сервере за полчаса.</p>
     </div>
   </section>
 
@@ -240,7 +271,7 @@
         <span class="logo-mark"></span>
         Pulse
       </a>
-      <p>Корпоративная коммуникационная платформа · Дипломный проект, 2026</p>
+      <p>Рабочее пространство вашей компании · 2026</p>
     </div>
   </footer>
 
