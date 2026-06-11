@@ -304,7 +304,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.js'
-import { getApiBase } from '../api.js'
+import { getApiBase, apiFetch } from '../api.js'
 import AppSidebar from '../components/AppSidebar.vue'
 
 const { t } = useI18n()
@@ -334,7 +334,7 @@ const filteredEmployees = computed(() =>
 
 async function loadEmployees() {
   try {
-    const r = await fetch(`${getApiBase()}/boards/employees`)
+    const r = await apiFetch(`${getApiBase()}/boards/employees`)
     if (!r.ok) return
     const data = await r.json()
     employees.value = data.employees || data || []
@@ -638,7 +638,7 @@ async function initiateCall(employee) {
 
   try {
     // 1. Create room
-    const r = await fetch(`${getApiBase()}/telemost/rooms`, {
+    const r = await apiFetch(`${getApiBase()}/telemost/rooms`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ user_id: myUserId.value }),
@@ -712,7 +712,7 @@ async function joinRoom(id) {
 
   try {
     // 1. Join room on server
-    const r = await fetch(`${getApiBase()}/telemost/rooms/join`, {
+    const r = await apiFetch(`${getApiBase()}/telemost/rooms/join`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ room_id: id, user_id: myUserId.value }),
@@ -748,7 +748,7 @@ function startPolling() {
 async function pollSignals() {
   if (!myUserId.value) return
   try {
-    const r = await fetch(`${getApiBase()}/telemost/signals?user_id=${myUserId.value}`)
+    const r = await apiFetch(`${getApiBase()}/telemost/signals?user_id=${myUserId.value}`)
     if (!r.ok) return
     const data = await r.json()
     for (const sig of (data.signals || [])) {
@@ -822,7 +822,7 @@ async function handleSignal(sig) {
 
 async function sendSignal(payload) {
   try {
-    await fetch(`${getApiBase()}/telemost/signal`, {
+    await apiFetch(`${getApiBase()}/telemost/signal`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify(payload),
@@ -834,7 +834,7 @@ async function sendSignal(payload) {
 
 async function sendCallNotification(employee, rId) {
   try {
-    await fetch(`${getApiBase()}/telemost/notify`, {
+    await apiFetch(`${getApiBase()}/telemost/notify`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -870,7 +870,7 @@ async function hangUp() {
 
   if (roomId.value && myUserId.value) {
     try {
-      await fetch(`${getApiBase()}/telemost/rooms?room_id=${roomId.value}&user_id=${myUserId.value}`, {
+      await apiFetch(`${getApiBase()}/telemost/rooms?room_id=${roomId.value}&user_id=${myUserId.value}`, {
         method: 'DELETE',
       })
     } catch (_) {}

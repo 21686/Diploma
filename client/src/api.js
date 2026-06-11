@@ -56,6 +56,16 @@ if (!import.meta.env.VITE_API_BASE && typeof window !== 'undefined' && !readLoca
 
 export function getApiBase() { return _apiBase }
 
+// fetch-обёртка для запросов к API: добавляет Authorization: Bearer <token>.
+// Сервер требует токен на всех защищённых эндпоинтах (requireAuth),
+// поэтому обращения к API из приложения должны идти через apiFetch.
+export function apiFetch(url, options = {}) {
+    const token = localStorage.getItem('pulse_auth_token')
+    const headers = { ...(options.headers || {}) }
+    if (token) headers['Authorization'] = `Bearer ${token}`
+    return fetch(url, { ...options, headers })
+}
+
 // Save server URL to both localStorage and Tauri Store (if available)
 export async function setServerUrl(url) {
     const clean = url.replace(/\/$/, '')
