@@ -26,8 +26,8 @@
             v-for="emp in filteredEmployees"
             :key="emp.id"
             class="tm-item"
-            :class="{ active: callState !== 'idle' && callee?.id === emp.id }"
-            @click="initiateCall(emp)"
+            :class="{ active: isInCall(emp.id) }"
+            @click="employeeClick(emp)"
           >
             <div class="tm-avatar" :style="{ background: avatarColor(emp.id) }">
               {{ initials(emp.full_name) }}
@@ -38,13 +38,20 @@
             </div>
             <button
               class="tm-call-icon"
-              :title="t('telemost.callTooltip', { name: emp.full_name })"
-              @click.stop="initiateCall(emp)"
+              :title="callState === 'idle'
+                ? t('telemost.callTooltip', { name: emp.full_name })
+                : t('telemost.inviteTooltip', { name: emp.full_name })"
+              @click.stop="employeeClick(emp)"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+              <svg v-if="callState === 'idle'" width="14" height="14" viewBox="0 0 24 24" fill="none"
                    stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M23 7l-7 5 7 5V7z"/>
                 <rect x="1" y="5" width="15" height="14" rx="2"/>
+              </svg>
+              <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
             </button>
           </div>
@@ -88,9 +95,7 @@
               <polyline points="15 18 9 12 15 6"/>
             </svg>
           </button>
-          <span class="tm-main-title">
-            {{ callState === 'idle' ? t('telemost.connectionMonitor') : (callee?.full_name || t('telemost.defaultCallTitle')) }}
-          </span>
+          <span class="tm-main-title">{{ callTitle }}</span>
           <div class="tm-conn-badge" :class="callState">
             <span class="tm-conn-dot"></span>
             {{ connLabel }}
@@ -127,43 +132,63 @@
 
         <!-- Вызов / звонок -->
         <div v-else class="tm-call-view">
-          <!-- Видеосетка -->
+          <!-- Видеосетка участников -->
           <div class="tm-video-grid">
-            <!-- Удалённое видео -->
-            <video
-              ref="remoteVideoEl"
-              class="tm-video-remote"
-              autoplay
-              playsinline
-              :class="{ 'has-stream': hasRemoteStream }"
-            ></video>
-            <div v-if="!hasRemoteStream" class="tm-video-placeholder-overlay">
-              <div class="tm-avatar-big" :style="{ background: avatarColor(callee?.id) }">
-                {{ initials(callee?.full_name) }}
+            <!-- Плитки удалённых участников -->
+            <div
+              v-for="peer in remotePeers"
+              :key="peer.id"
+              class="tm-tile"
+            >
+              <video
+                :ref="setRemoteVideoRef(peer.id)"
+                class="tm-tile-video"
+                :class="{ 'has-stream': peer.hasStream }"
+                autoplay
+                playsinline
+              ></video>
+              <div v-if="!peer.hasStream" class="tm-tile-placeholder">
+                <div class="tm-avatar-big" :style="{ background: avatarColor(peer.id) }">
+                  {{ initials(peer.name) }}
+                </div>
+                <span>{{ t('telemost.connectingPeer') }}</span>
               </div>
-              <span>{{ callState === 'calling' ? t('telemost.calling') : callee?.full_name }}</span>
+              <div class="tm-video-label">{{ peer.name }}</div>
             </div>
 
-            <!-- Локальное видео (pip) -->
-            <video
-              ref="localVideoEl"
-              class="tm-video-local"
-              autoplay
-              playsinline
-              muted
-            ></video>
-            <div v-if="camOff" class="tm-local-cam-off">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <line x1="1" y1="1" x2="23" y2="23"/>
-                <path d="M21 21H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3m3-3h6l2 3h4a2 2 0 0 1 2 2v9.34"/>
-                <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88"/>
-              </svg>
+            <!-- Плитка ожидания (никто ещё не подключился) -->
+            <div v-if="remotePeers.length === 0" class="tm-tile">
+              <div class="tm-tile-placeholder">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span>{{ callState === 'calling' ? t('telemost.calling') : t('telemost.waitingOthers') }}</span>
+              </div>
             </div>
 
-            <!-- Label удалённого -->
-            <div class="tm-video-label remote-label">{{ callee?.full_name || t('telemost.peer') }}</div>
-            <div class="tm-video-label local-label">{{ t('telemost.you') }}</div>
+            <!-- Плитка локального видео -->
+            <div class="tm-tile tm-tile-local">
+              <video
+                ref="localVideoEl"
+                class="tm-tile-video has-stream"
+                autoplay
+                playsinline
+                muted
+              ></video>
+              <div v-if="camOff" class="tm-tile-placeholder">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="1" y1="1" x2="23" y2="23"/>
+                  <path d="M21 21H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3m3-3h6l2 3h4a2 2 0 0 1 2 2v9.34"/>
+                  <path d="M14.12 14.12A3 3 0 1 1 9.88 9.88"/>
+                </svg>
+              </div>
+              <div class="tm-video-label">{{ t('telemost.you') }}</div>
+            </div>
           </div>
 
           <!-- Статистика WebRTC -->
@@ -179,6 +204,10 @@
             <div class="tm-stat">
               <div class="tm-stat-label">{{ t('telemost.resolution') }}</div>
               <div class="tm-stat-value">{{ stats.resolution || '—' }}</div>
+            </div>
+            <div class="tm-stat">
+              <div class="tm-stat-label">{{ t('telemost.participants') }}</div>
+              <div class="tm-stat-value">{{ participantsCount }} / {{ MAX_PARTICIPANTS }}</div>
             </div>
             <div class="tm-stat">
               <div class="tm-stat-label">{{ t('telemost.room') }}</div>
@@ -261,8 +290,9 @@
             </button>
           </div>
 
-          <!-- Уведомление о копировании -->
+          <!-- Уведомление о копировании / приглашении -->
           <div v-if="copied" class="tm-copied-toast">{{ t('telemost.roomIdCopied') }}</div>
+          <div v-if="inviteToast" class="tm-copied-toast">{{ inviteToast }}</div>
         </div>
       </div>
     </div>
@@ -316,12 +346,16 @@ async function loadEmployees() {
 }
 
 // ── Call state ────────────────────────────────────────────────────────────────
-const callState      = ref('idle')   // 'idle' | 'calling' | 'connected'
-const callee         = ref(null)
-const roomId         = ref('')
-const micMuted       = ref(false)
-const camOff         = ref(false)
-const hasRemoteStream = ref(false)
+const MAX_PARTICIPANTS = 8           // соответствует roomPolicy::MaxParticipants на сервере
+
+const callState   = ref('idle')      // 'idle' | 'calling' | 'connected'
+const roomId      = ref('')
+const micMuted    = ref(false)
+const camOff      = ref(false)
+const inviteToast = ref('')
+
+// Ростер удалённых участников — реактивный, рисует видеосетку
+const remotePeers = ref([])          // [{ id, name, hasStream }]
 
 const connLabel = computed(() => ({
   idle:      t('telemost.stateIdle'),
@@ -329,16 +363,66 @@ const connLabel = computed(() => ({
   connected: t('telemost.stateConnected'),
 }[callState.value]))
 
-// ── WebRTC refs ───────────────────────────────────────────────────────────────
-const localVideoEl  = ref(null)
-const remoteVideoEl = ref(null)
-let pc                  = null
-let localStream         = null
-let audioCtx            = null   // Web Audio API контекст для фильтрации
-let muteGainNode        = null   // GainNode для управления микрофоном
-let pollTimer           = null
-let iceCandidateBuffer  = []
-const peerId            = ref(0)
+const participantsCount = computed(() => remotePeers.value.length + 1)
+
+const callTitle = computed(() => {
+  if (callState.value === 'idle') return t('telemost.connectionMonitor')
+  if (remotePeers.value.length === 0) return t('telemost.defaultCallTitle')
+  if (remotePeers.value.length === 1) return remotePeers.value[0].name
+  return t('telemost.groupCallTitle', { count: participantsCount.value })
+})
+
+function isInCall(employeeId) {
+  return callState.value !== 'idle' &&
+         remotePeers.value.some(p => p.id === employeeId)
+}
+
+// ── WebRTC plumbing (нереактивное состояние, по одному соединению на пира) ───
+const localVideoEl = ref(null)
+const peerConnections = new Map()    // peerId -> RTCPeerConnection
+const iceBuffers      = new Map()    // peerId -> [RTCIceCandidateInit] до setRemoteDescription
+const remoteStreams   = new Map()    // peerId -> MediaStream
+const videoEls        = new Map()    // peerId -> <video>
+
+let localStream  = null
+let filteredAudioTrack = null
+let audioCtx     = null   // Web Audio API контекст для фильтрации
+let muteGainNode = null   // GainNode для управления микрофоном
+let pollTimer    = null
+
+// Динамические ref'ы видеоэлементов: поток мог прийти раньше, чем плитка
+function setRemoteVideoRef(peerId) {
+  return (el) => {
+    if (el) {
+      videoEls.set(peerId, el)
+      const stream = remoteStreams.get(peerId)
+      if (stream && el.srcObject !== stream) el.srcObject = stream
+    } else {
+      videoEls.delete(peerId)
+    }
+  }
+}
+
+function peerName(peerId) {
+  const emp = employees.value.find(e => e.id === peerId)
+  return emp?.full_name || t('telemost.peer')
+}
+
+function addRosterEntry(peerId) {
+  if (!remotePeers.value.some(p => p.id === peerId)) {
+    remotePeers.value.push({ id: peerId, name: peerName(peerId), hasStream: false })
+  }
+}
+
+function removePeer(peerId) {
+  const pc = peerConnections.get(peerId)
+  if (pc) pc.close()
+  peerConnections.delete(peerId)
+  iceBuffers.delete(peerId)
+  remoteStreams.delete(peerId)
+  videoEls.delete(peerId)
+  remotePeers.value = remotePeers.value.filter(p => p.id !== peerId)
+}
 
 function buildIceConfig() {
   const host = window.location.hostname
@@ -366,58 +450,107 @@ const stats      = ref({ rtt: null, videoCodec: null, resolution: null })
 let statsTimer   = null
 
 async function updateStats() {
-  if (!pc) return
-  try {
-    const reports = await pc.getStats()
-    reports.forEach(report => {
-      if (report.type === 'candidate-pair' && report.state === 'succeeded') {
-        stats.value.rtt = report.currentRoundTripTime != null
-          ? Math.round(report.currentRoundTripTime * 1000)
-          : null
-      }
-      if (report.type === 'inbound-rtp' && report.kind === 'video') {
-        if (report.frameWidth && report.frameHeight) {
-          stats.value.resolution = `${report.frameWidth}×${report.frameHeight}`
+  if (peerConnections.size === 0) return
+  // Агрегируем по всем соединениям: худший RTT, кодек/разрешение первого видеопотока
+  let worstRtt = null
+  let codec = null
+  let resolution = null
+
+  for (const pc of peerConnections.values()) {
+    try {
+      const reports = await pc.getStats()
+      reports.forEach(report => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded' &&
+            report.currentRoundTripTime != null) {
+          const rtt = Math.round(report.currentRoundTripTime * 1000)
+          if (worstRtt === null || rtt > worstRtt) worstRtt = rtt
         }
-        if (report.codecId) {
-          const codec = reports.get(report.codecId)
-          if (codec) stats.value.videoCodec = codec.mimeType?.replace('video/', '') || null
+        if (report.type === 'inbound-rtp' && report.kind === 'video') {
+          if (!resolution && report.frameWidth && report.frameHeight) {
+            resolution = `${report.frameWidth}×${report.frameHeight}`
+          }
+          if (!codec && report.codecId) {
+            const c = reports.get(report.codecId)
+            if (c) codec = c.mimeType?.replace('video/', '') || null
+          }
         }
-      }
-    })
-  } catch (_) {}
+      })
+    } catch (_) {}
+  }
+
+  stats.value = { rtt: worstRtt, videoCodec: codec, resolution }
 }
 
-// ── WebRTC core ───────────────────────────────────────────────────────────────
+// ── WebRTC core (mesh: отдельное соединение с каждым участником) ─────────────
 
-function createPeerConnection() {
-  iceCandidateBuffer = []
-  pc = new RTCPeerConnection(ICE_CONFIG)
+function createPeerConnection(peerId) {
+  const pc = new RTCPeerConnection(ICE_CONFIG)
+  peerConnections.set(peerId, pc)
+  iceBuffers.set(peerId, [])
 
   pc.onicecandidate = ({ candidate }) => {
     if (!candidate || !roomId.value) return
     sendSignal({
       room_id:      roomId.value,
       from_user_id: myUserId.value,
-      to_user_id:   peerId.value,
+      to_user_id:   peerId,
       type:         'ice-candidate',
       payload:      JSON.stringify(candidate),
     })
   }
 
   pc.ontrack = ({ streams }) => {
-    if (streams && streams[0] && remoteVideoEl.value) {
-      remoteVideoEl.value.srcObject = streams[0]
-      hasRemoteStream.value = true
-      callState.value = 'connected'
-    }
+    if (!streams || !streams[0]) return
+    remoteStreams.set(peerId, streams[0])
+    const el = videoEls.get(peerId)
+    if (el && el.srcObject !== streams[0]) el.srcObject = streams[0]
+    const peer = remotePeers.value.find(p => p.id === peerId)
+    if (peer) peer.hasStream = true
+    callState.value = 'connected'
   }
 
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-      hangUp()
+    // В группе отвал одного пира не завершает звонок — убираем только его плитку
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      removePeer(peerId)
     }
   }
+
+  addLocalTracksTo(pc)
+  return pc
+}
+
+function addLocalTracksTo(pc) {
+  if (!localStream) return
+  localStream.getVideoTracks().forEach(t => pc.addTrack(t, localStream))
+  if (filteredAudioTrack) {
+    pc.addTrack(filteredAudioTrack, localStream)
+  }
+}
+
+// Новичок инициирует соединение с каждым из уже подключившихся участников
+async function offerToPeer(peerId) {
+  addRosterEntry(peerId)
+  const pc = peerConnections.get(peerId) || createPeerConnection(peerId)
+
+  const offer = await pc.createOffer()
+  await pc.setLocalDescription(offer)
+
+  await sendSignal({
+    room_id:      roomId.value,
+    from_user_id: myUserId.value,
+    to_user_id:   peerId,
+    type:         'offer',
+    payload:      JSON.stringify(pc.localDescription),
+  })
+}
+
+async function flushIceBuffer(peerId, pc) {
+  const buffered = iceBuffers.get(peerId) || []
+  for (const c of buffered) {
+    try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch (_) {}
+  }
+  iceBuffers.set(peerId, [])
 }
 
 // Полосный фильтр 800–8000 Гц + динамический компрессор.
@@ -483,22 +616,24 @@ async function getLocalMedia() {
   // Локальный видеоэлемент — исходный поток (без обработки, без эха)
   if (localVideoEl.value) localVideoEl.value.srcObject = localStream
 
-  // В PC добавляем видео как есть, аудио — через фильтр
-  const filteredAudio = buildAudioFilterTrack(localStream)
-  localStream.getVideoTracks().forEach(t => pc.addTrack(t, localStream))
-  if (filteredAudio) {
-    pc.addTrack(filteredAudio, localStream)
-  }
+  // Отфильтрованный аудиотрек один на всех: добавляется в каждое соединение
+  filteredAudioTrack = buildAudioFilterTrack(localStream)
 }
 
 // ── Caller flow ───────────────────────────────────────────────────────────────
+
+function employeeClick(employee) {
+  if (callState.value === 'idle') {
+    initiateCall(employee)
+  } else {
+    inviteToCall(employee)
+  }
+}
 
 async function initiateCall(employee) {
   if (callState.value !== 'idle') return
   if (isMobile.value) showPanel.value = false
 
-  callee.value    = employee
-  peerId.value    = employee.id
   callState.value = 'calling'
 
   try {
@@ -517,26 +652,13 @@ async function initiateCall(employee) {
     }
     roomId.value = room.room_id
 
-    // 2. Setup local media + peer connection
-    createPeerConnection()
+    // 2. Setup local media; соединение создастся при offer от подключившегося
     await getLocalMedia()
 
-    // 3. Create and send offer
-    const offer = await pc.createOffer()
-    await pc.setLocalDescription(offer)
-
-    await sendSignal({
-      room_id:      roomId.value,
-      from_user_id: myUserId.value,
-      to_user_id:   employee.id,
-      type:         'offer',
-      payload:      JSON.stringify(pc.localDescription),
-    })
-
-    // 4. Notify callee via bell notification
+    // 3. Notify callee via bell notification
     sendCallNotification(employee, roomId.value)
 
-    // 5. Start polling for answer + ICE
+    // 4. Start polling for offers + ICE
     startPolling()
     statsTimer = setInterval(updateStats, 2000)
 
@@ -544,6 +666,26 @@ async function initiateCall(employee) {
     alert('Ошибка при вызове: ' + e.message)
     await hangUp()
   }
+}
+
+// Приглашение нового участника в уже идущий звонок
+function inviteToCall(employee) {
+  if (!roomId.value) return
+  if (isInCall(employee.id)) return
+  if (participantsCount.value >= MAX_PARTICIPANTS) {
+    showInviteToast(t('telemost.roomFull', { max: MAX_PARTICIPANTS }))
+    return
+  }
+
+  sendCallNotification(employee, roomId.value)
+  showInviteToast(t('telemost.inviteSent', { name: employee.full_name }))
+}
+
+let inviteToastTimer = null
+function showInviteToast(text) {
+  inviteToast.value = text
+  if (inviteToastTimer) clearTimeout(inviteToastTimer)
+  inviteToastTimer = setTimeout(() => { inviteToast.value = '' }, 2500)
 }
 
 // ── Callee flow ───────────────────────────────────────────────────────────────
@@ -564,6 +706,7 @@ async function joinByRoomIdFromPanel() {
 }
 
 async function joinRoom(id) {
+  if (callState.value !== 'idle') return
   callState.value = 'calling'
   roomId.value    = id
 
@@ -577,17 +720,16 @@ async function joinRoom(id) {
     const room = await r.json()
     if (room.error) throw new Error(room.error)
 
-    // Find callee from participant list (the other user)
-    const otherId = (room.participant_ids || []).find(pid => pid !== myUserId.value)
-    if (otherId) {
-      callee.value = employees.value.find(e => e.id === otherId) || { id: otherId, full_name: 'Собеседник' }
-    }
-
-    // 2. Setup peer connection + media
-    createPeerConnection()
+    // 2. Setup local media
     await getLocalMedia()
 
-    // 3. Start polling — will handle incoming offer
+    // 3. Mesh: новичок шлёт offer каждому уже подключившемуся участнику
+    const others = (room.participant_ids || []).filter(pid => pid !== myUserId.value)
+    for (const pid of others) {
+      await offerToPeer(pid)
+    }
+
+    // 4. Start polling — answers, ICE и offers новых участников
     startPolling()
     statsTimer = setInterval(updateStats, 2000)
 
@@ -616,20 +758,20 @@ async function pollSignals() {
 }
 
 async function handleSignal(sig) {
-  if (!pc) return
+  if (callState.value === 'idle') return
+  if (sig.room_id && roomId.value && sig.room_id !== roomId.value) return
+
+  const fromId = sig.from_user_id
 
   if (sig.type === 'offer') {
-    // We are callee: received offer
+    // Подключился новый участник — он инициирует соединение с нами
     if (!roomId.value) roomId.value = sig.room_id
-    peerId.value = sig.from_user_id
+    addRosterEntry(fromId)
+    const pc = peerConnections.get(fromId) || createPeerConnection(fromId)
+
     const offer = JSON.parse(sig.payload)
     await pc.setRemoteDescription(new RTCSessionDescription(offer))
-
-    // Сбрасываем ICE-кандидаты, накопленные до получения offer
-    for (const c of iceCandidateBuffer) {
-      try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch (_) {}
-    }
-    iceCandidateBuffer = []
+    await flushIceBuffer(fromId, pc)
 
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
@@ -637,38 +779,42 @@ async function handleSignal(sig) {
     await sendSignal({
       room_id:      sig.room_id,
       from_user_id: myUserId.value,
-      to_user_id:   sig.from_user_id,
+      to_user_id:   fromId,
       type:         'answer',
       payload:      JSON.stringify(pc.localDescription),
     })
 
   } else if (sig.type === 'answer') {
-    // We are caller: received answer
-    if (pc.signalingState !== 'stable') {
+    // Ответ участника на наш offer
+    const pc = peerConnections.get(fromId)
+    if (pc && pc.signalingState !== 'stable') {
       const answer = JSON.parse(sig.payload)
       await pc.setRemoteDescription(new RTCSessionDescription(answer))
-
-      // Сбрасываем ICE-кандидаты, накопленные до получения answer
-      for (const c of iceCandidateBuffer) {
-        try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch (_) {}
-      }
-      iceCandidateBuffer = []
+      await flushIceBuffer(fromId, pc)
     }
 
   } else if (sig.type === 'ice-candidate') {
     try {
       const candidate = JSON.parse(sig.payload)
       if (candidate && candidate.candidate) {
-        if (pc.remoteDescription) {
+        const pc = peerConnections.get(fromId)
+        if (pc && pc.remoteDescription) {
           await pc.addIceCandidate(new RTCIceCandidate(candidate))
         } else {
-          iceCandidateBuffer.push(candidate)
+          const buffer = iceBuffers.get(fromId) || []
+          buffer.push(candidate)
+          iceBuffers.set(fromId, buffer)
         }
       }
     } catch (_) {}
 
+  } else if (sig.type === 'join') {
+    // Участник вошёл в комнату: показываем плитку, offer придёт от него
+    addRosterEntry(fromId)
+
   } else if (sig.type === 'leave') {
-    await hangUp()
+    // В группе выход одного участника не завершает звонок
+    removePeer(fromId)
   }
 }
 
@@ -721,7 +867,6 @@ function toggleCam() {
 async function hangUp() {
   if (pollTimer)  { clearInterval(pollTimer);  pollTimer  = null }
   if (statsTimer) { clearInterval(statsTimer); statsTimer = null }
-  iceCandidateBuffer = []
 
   if (roomId.value && myUserId.value) {
     try {
@@ -731,27 +876,33 @@ async function hangUp() {
     } catch (_) {}
   }
 
-  if (pc) { pc.close(); pc = null }
+  // Закрываем все соединения mesh-а
+  for (const pc of peerConnections.values()) {
+    pc.close()
+  }
+  peerConnections.clear()
+  iceBuffers.clear()
+  remoteStreams.clear()
+  videoEls.clear()
+  remotePeers.value = []
 
   if (audioCtx) { audioCtx.close(); audioCtx = null }
   muteGainNode = null
+  filteredAudioTrack = null
 
   if (localStream) {
     localStream.getTracks().forEach(t => t.stop())
     localStream = null
   }
 
-  if (localVideoEl.value)  localVideoEl.value.srcObject  = null
-  if (remoteVideoEl.value) remoteVideoEl.value.srcObject = null
+  if (localVideoEl.value) localVideoEl.value.srcObject = null
 
-  callState.value      = 'idle'
-  hasRemoteStream.value = false
-  callee.value         = null
-  peerId.value         = 0
-  roomId.value         = ''
-  micMuted.value       = false
-  camOff.value         = false
-  stats.value          = { rtt: null, videoCodec: null, resolution: null }
+  callState.value   = 'idle'
+  roomId.value      = ''
+  micMuted.value    = false
+  camOff.value      = false
+  inviteToast.value = ''
+  stats.value       = { rtt: null, videoCodec: null, resolution: null }
 }
 
 function copyRoomId() {
@@ -1108,18 +1259,30 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-/* Видеосетка */
+/* Видеосетка: адаптивные плитки участников */
 .tm-video-grid {
   flex: 1;
-  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
   background: #060d1a;
   border-radius: var(--radius);
   overflow: hidden;
   min-height: 0;
+  padding: 10px;
 }
 
-/* Удалённое видео */
-.tm-video-remote {
+/* Плитка участника */
+.tm-tile {
+  position: relative;
+  background: #0f1928;
+  border-radius: 8px;
+  overflow: hidden;
+  min-height: 140px;
+}
+
+.tm-tile-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1127,65 +1290,41 @@ onUnmounted(() => {
   opacity: 0;
   transition: opacity 0.3s;
 }
-.tm-video-remote.has-stream { opacity: 1; }
+.tm-tile-video.has-stream { opacity: 1; }
 
-/* Плейсхолдер удалённого (нет видеопотока) */
-.tm-video-placeholder-overlay {
+/* Плейсхолдер плитки (нет видеопотока) */
+.tm-tile-placeholder {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 12px;
   color: #64748b;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
 }
 .tm-avatar-big {
-  width: 80px; height: 80px;
+  width: 64px; height: 64px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.6rem;
+  font-size: 1.3rem;
   font-weight: 700;
   color: white;
 }
 
-/* Локальное видео (pip) */
-.tm-video-local {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  width: 140px;
-  height: 90px;
-  object-fit: cover;
-  border-radius: 8px;
+/* Локальная плитка визуально отделена рамкой */
+.tm-tile-local {
   border: 1.5px solid rgba(255,255,255,0.12);
-  background: #0f1928;
-  display: block;
-}
-
-/* Заглушка при выключенной камере */
-.tm-local-cam-off {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  width: 140px;
-  height: 90px;
-  border-radius: 8px;
-  background: #0f1928;
-  border: 1.5px solid rgba(255,255,255,0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #4a5568;
-  pointer-events: none;
 }
 
 /* Лейблы */
 .tm-video-label {
   position: absolute;
+  bottom: 8px;
+  left: 10px;
   font-size: 0.72rem;
   color: rgba(255,255,255,0.6);
   background: rgba(0,0,0,0.35);
@@ -1193,8 +1332,6 @@ onUnmounted(() => {
   border-radius: 4px;
   pointer-events: none;
 }
-.remote-label { bottom: 10px; left: 12px; }
-.local-label  { bottom: 14px; right: 16px; }
 
 /* ── Статистика ── */
 .tm-stats {

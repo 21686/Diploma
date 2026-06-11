@@ -353,5 +353,12 @@ export default {
         stateIdle: 'Not connected',
         stateCalling: 'Connecting...',
         stateConnected: 'Connected',
+        participants: 'Participants',
+        groupCallTitle: 'Group call ({count})',
+        waitingOthers: 'Waiting for participants...',
+        connectingPeer: 'Connecting...',
+        inviteTooltip: 'Invite {name} to the call',
+        inviteSent: 'Invitation sent: {name}',
+        roomFull: 'Room is full (max {max})',
     },
 }

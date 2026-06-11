@@ -4,6 +4,12 @@
 
 namespace teleMostSvc {
 
+/// @brief Room policy constants for group calls (mesh topology)
+namespace roomPolicy {
+inline constexpr auto MaxParticipants = 8;
+inline constexpr auto RoomIdLength = 12;
+}  // namespace roomPolicy
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TeleMostService (gRPC client)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -166,8 +172,8 @@ std::string TeleMostServiceImpl::generateRoomId() {
   static thread_local std::mt19937 rng(std::random_device{}());
   std::uniform_int_distribution<> dist(0, sizeof(chars) - 2);
   std::string id;
-  id.reserve(12);
-  for (int i = 0; i < 12; ++i) {
+  id.reserve(roomPolicy::RoomIdLength);
+  for (int i = 0; i < roomPolicy::RoomIdLength; ++i) {
     id += chars[dist(rng)];
   }
   return id;
@@ -213,11 +219,31 @@ grpc::Status TeleMostServiceImpl::JoinRoom(grpc::ServerContext* /*ctx*/,
   }
 
   Room& room = it->second;
+
   // Add user if not already a participant
   const bool already =
       std::any_of(room.participant_ids.begin(), room.participant_ids.end(),
                   [&](int32_t id) { return id == req->user_id(); });
   if (!already) {
+    // Reject join when the room is full (mesh topology limit)
+    if (room.participant_ids.size() >=
+        static_cast<std::size_t>(roomPolicy::MaxParticipants)) {
+      res->set_error("Room is full");
+      return grpc::Status::OK;
+    }
+
+    // Broadcast "join" signal so existing peers learn about the newcomer
+    PendingSignal joinSig;
+    joinSig.room_id = req->room_id();
+    joinSig.from_user_id = req->user_id();
+    joinSig.type = "join";
+    joinSig.payload = "{}";
+    joinSig.sent_at = nowUnix();
+
+    for (const auto id : room.participant_ids) {
+      this->signalQueues_[id].push_back(joinSig);
+    }
+
     room.participant_ids.push_back(req->user_id());
   }
 

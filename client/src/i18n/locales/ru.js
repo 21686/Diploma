@@ -353,5 +353,12 @@ export default {
         stateIdle: 'Не подключено',
         stateCalling: 'Соединение...',
         stateConnected: 'Подключено',
+        participants: 'Участники',
+        groupCallTitle: 'Групповой звонок ({count})',
+        waitingOthers: 'Ожидание участников...',
+        connectingPeer: 'Подключение...',
+        inviteTooltip: 'Пригласить {name} в звонок',
+        inviteSent: 'Приглашение отправлено: {name}',
+        roomFull: 'Комната заполнена (макс. {max})',
     },
 }
