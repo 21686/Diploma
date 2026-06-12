@@ -49,3 +49,5 @@ installer/server
 installer/server.exe
 dist/
 /dist
+# Site mail form credentials
+site/mail_config.json
