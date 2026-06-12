@@ -1,0 +1,7 @@
+{
+    "smtp_host": "smtp.yandex.ru",
+    "smtp_port": 465,
+    "smtp_user": "your-login@yandex.ru",
+    "smtp_password": "app-password-from-yandex-id",
+    "to_email": "kirill21686@gmail.com"
+}

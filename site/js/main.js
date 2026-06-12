@@ -64,9 +64,48 @@ track.addEventListener('touchend', (event) => {
 
 restartAutoplay()
 
+// ── Форма обратной связи ──────────────────────────────────────────────────
+const contactForm = document.getElementById('contactForm')
+const formStatus = document.getElementById('formStatus')
+const submitButton = document.getElementById('contactSubmit')
+
+contactForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+
+  const payload = {
+    name: contactForm.name.value.trim(),
+    contact: contactForm.contact.value.trim(),
+    message: contactForm.message.value.trim(),
+  }
+  if (!payload.name || !payload.contact) return
+
+  submitButton.disabled = true
+  formStatus.className = 'form-status'
+  formStatus.textContent = 'Отправляем...'
+
+  try {
+    const response = await fetch('/api/send-mail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+
+    formStatus.className = 'form-status ok'
+    formStatus.textContent = 'Заявка отправлена! Свяжемся с вами в ближайшее время.'
+    contactForm.reset()
+  } catch (_) {
+    formStatus.className = 'form-status error'
+    formStatus.textContent =
+      'Не получилось отправить. Напишите нам напрямую: kirill21686@gmail.com'
+  } finally {
+    submitButton.disabled = false
+  }
+})
+
 // ── Анимация появления секций при прокрутке ───────────────────────────────
 const revealTargets = document.querySelectorAll(
-  '.card, .benefit, .stat, .pain, .slider, .demo-card'
+  '.card, .benefit, .stat, .pain, .slider, .demo-card, .price-card, .contact-form'
 )
 
 revealTargets.forEach((el) => el.classList.add('reveal'))
