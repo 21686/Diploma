@@ -106,18 +106,55 @@ h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); margin-bottom: 12px; }
   letter-spacing: -0.02em;
 }
 
+/* Анимированный логотип — как на главном экране приложения:
+   фиолетовый скруглённый квадрат с «рисующейся» линией пульса */
 .logo-mark {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: 0 0 14px rgba(167, 139, 250, 0.7);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex-shrink: 0;
   animation: pulse-glow 2.4s ease-in-out infinite;
 }
 
+.logo-mark svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.pulse-line {
+  stroke-dasharray: 37;
+  stroke-dashoffset: 37;
+  animation: pulse-draw 2.4s linear infinite;
+}
+
+@keyframes pulse-draw {
+  0%   { stroke-dashoffset: 37; }
+  55%  { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -37; }
+}
+
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 8px rgba(167, 139, 250, 0.5); }
-  50%      { box-shadow: 0 0 20px rgba(167, 139, 250, 0.95); }
+  0%, 100% { box-shadow: 0 0 10px rgba(139, 92, 246, 0.45); }
+  50%      { box-shadow: 0 0 22px rgba(139, 92, 246, 0.85); }
+}
+
+/* Крупный логотип в hero */
+.logo-hero {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  margin: 0 auto 24px;
+}
+
+.logo-hero svg {
+  width: 38px;
+  height: 38px;
 }
 
 .nav-links {
@@ -197,7 +234,42 @@ h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); margin-bottom: 12px; }
   gap: 14px;
   justify-content: center;
   flex-wrap: wrap;
-  margin-bottom: 70px;
+  margin-bottom: 56px;
+}
+
+/* Скриншот продукта в hero — «окно браузера» */
+.hero-shot {
+  max-width: 920px;
+  margin: 0 auto 56px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 60px rgba(124, 58, 237, 0.12);
+}
+
+.hero-shot-bar {
+  display: flex;
+  gap: 7px;
+  padding: 11px 14px;
+  background: var(--surface-alt, var(--surface));
+  border-bottom: 1px solid var(--border);
+}
+
+.hero-shot-bar span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.hero-shot-bar span:first-child { background: #f87171; }
+.hero-shot-bar span:nth-child(2) { background: #fbbf24; }
+.hero-shot-bar span:nth-child(3) { background: #4ade80; }
+
+.hero-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .hero-stats {
@@ -588,6 +660,48 @@ h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); margin-bottom: 12px; }
 .form-status.ok    { color: #4ade80; }
 .form-status.error { color: #f87171; }
 
+/* ── Ранний доступ ───────────────────────────────────────────────────────── */
+.early-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.early-card {
+  padding: 28px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  position: relative;
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.early-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+.early-num {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  background: linear-gradient(90deg, var(--accent), #c4b5fd);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin-bottom: 12px;
+}
+
+.early-card h3 { font-size: 1.05rem; margin-bottom: 8px; }
+.early-card p { font-size: 0.9rem; color: var(--text-muted); }
+
+.early-proof {
+  margin-top: 36px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 1rem;
+}
+
 /* ── Демо ────────────────────────────────────────────────────────────────── */
 .demo {
   background:
@@ -655,6 +769,13 @@ a.demo-value:hover { text-decoration: underline; }
   text-decoration: none;
 }
 .footer-link:hover { color: var(--accent); }
+
+.footer-disclaimer {
+  width: 100%;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  opacity: 0.75;
+}
 
 /* ── Анимация появления ──────────────────────────────────────────────────── */
 .reveal {

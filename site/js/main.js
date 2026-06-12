@@ -97,7 +97,7 @@ contactForm.addEventListener('submit', async (event) => {
   } catch (_) {
     formStatus.className = 'form-status error'
     formStatus.textContent =
-      'Не получилось отправить. Напишите нам напрямую: kirill21686@gmail.com'
+      'Не получилось отправить. Напишите нам напрямую: pulseapp@mail.ru'
   } finally {
     submitButton.disabled = false
   }
@@ -105,7 +105,7 @@ contactForm.addEventListener('submit', async (event) => {
 
 // ── Анимация появления секций при прокрутке ───────────────────────────────
 const revealTargets = document.querySelectorAll(
-  '.card, .benefit, .stat, .pain, .slider, .demo-card, .price-card, .contact-form'
+  '.card, .benefit, .stat, .pain, .slider, .demo-card, .price-card, .contact-form, .early-card, .hero-shot'
 )
 
 revealTargets.forEach((el) => el.classList.add('reveal'))
