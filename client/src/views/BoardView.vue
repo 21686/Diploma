@@ -41,12 +41,76 @@
                     </button>
                     <h2 class="kanban-title">{{ activeBoard.name }}</h2>
                     <div class="kanban-header-actions">
+                        <!-- Фильтр по людям -->
+                        <div class="filter-wrap">
+                            <button class="btn-outline" :class="{ 'btn-active': filterActive }" @click="showFilter = !showFilter">
+                                {{ t('boards.filterByPeople') }}
+                                <span v-if="filterActive" class="filter-count">{{ selectedAssignees.length }}</span>
+                            </button>
+                            <template v-if="showFilter">
+                                <div class="filter-backdrop" @click="showFilter = false"></div>
+                                <div class="filter-pop">
+                                    <label v-for="m in boardMembers" :key="m.employee_id" class="filter-opt">
+                                        <input type="checkbox" :value="m.employee_id" v-model="selectedAssignees" />
+                                        {{ m.full_name }}
+                                    </label>
+                                    <label v-if="hasUnassigned" class="filter-opt">
+                                        <input type="checkbox" :value="UNASSIGNED" v-model="selectedAssignees" />
+                                        {{ t('boards.unassigned') }}
+                                    </label>
+                                    <button v-if="filterActive" class="filter-reset" @click="selectedAssignees = []">
+                                        {{ t('boards.resetFilter') }}
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                        <!-- Диаграмма Ганта (скрывается по желанию) -->
+                        <button class="btn-outline" :class="{ 'btn-active': showGantt }" @click="toggleGantt">
+                            {{ showGantt ? t('boards.ganttHide') : t('boards.ganttShow') }}
+                        </button>
                         <button v-if="isCurrentUserAdmin" class="btn-outline" @click="openMembersModal">
                             {{ t('boards.members') }}
                         </button>
                         <button v-if="isCurrentUserAdmin" class="btn-outline" @click="showAddColumn = true">
                             {{ t('boards.addColumn') }}
                         </button>
+                    </div>
+                </div>
+
+                <!-- ── Диаграмма Ганта по сотрудникам ── -->
+                <div v-if="showGantt" class="gantt">
+                    <div class="gantt-head">
+                        <h3 class="gantt-title">{{ t('boards.ganttTitle') }}</h3>
+                        <span class="gantt-hint">{{ t('boards.ganttHint') }}</span>
+                    </div>
+                    <div v-if="!ganttData.hasData" class="gantt-empty">{{ t('boards.ganttEmpty') }}</div>
+                    <div v-else class="gantt-inner">
+                        <div class="gantt-axis">
+                            <div class="gantt-axis-spacer"></div>
+                            <div class="gantt-axis-track">
+                                <span v-for="(tk, i) in ganttData.ticks" :key="i"
+                                      class="gantt-axis-label" :style="{ left: tk.left + '%' }">{{ tk.label }}</span>
+                            </div>
+                        </div>
+                        <div class="gantt-row" v-for="row in ganttData.rows" :key="row.key">
+                            <div class="gantt-rowhead">
+                                <span class="gantt-name" :title="row.name">{{ row.name }}</span>
+                                <span class="gantt-load" :class="'load-' + loadLevel(row.load)"
+                                      :title="t('boards.workloadHint')">{{ row.load }}</span>
+                            </div>
+                            <div class="gantt-track">
+                                <div v-for="(tk, i) in ganttData.ticks" :key="'g' + i"
+                                     class="gantt-grid" :style="{ left: tk.left + '%' }"></div>
+                                <div v-for="(bar, bi) in row.bars" :key="bi"
+                                     class="gantt-bar"
+                                     :class="['gp-' + bar.priority, { 'gantt-bar-nodeadline': bar.noDeadline, 'gantt-bar-overdue': bar.overdue }]"
+                                     :style="{ left: bar.left + '%', width: bar.width + '%' }"
+                                     :title="bar.tooltip"
+                                     @click="openCardEdit(bar.card)">
+                                    <span class="gantt-bar-label">{{ bar.title }}</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -369,6 +433,13 @@ const cardModal = ref({
 
 const draggedCard = ref(null)
 
+// ── Фильтр по людям и диаграмма Ганта ──
+const UNASSIGNED = -1                 // ключ группы «Не назначено»
+const showFilter = ref(false)
+const selectedAssignees = ref([])     // employee_id[]; пусто = показать всех
+const GANTT_KEY = 'pulse_board_gantt_visible'
+const showGantt = ref(false)
+
 const toast = ref({ show: false, message: '', type: 'success' })
 
 // ── Computed ──────────────────────────────────────────────────────────────────
@@ -385,8 +456,111 @@ const doneItemsCount = computed(() =>
     cardModal.value.checklistItems.filter(item => item.is_done).length
 )
 
+// ── Фильтр по людям ──
+const filterActive = computed(() => selectedAssignees.value.length > 0)
+
+const hasUnassigned = computed(() => cards.value.some(c => !c.assignee_id))
+
+function cardMatchesFilter(c) {
+    if (!selectedAssignees.value.length) return true
+    const a = c.assignee_id || 0
+    if (a === 0) return selectedAssignees.value.includes(UNASSIGNED)
+    return selectedAssignees.value.includes(a)
+}
+
+// ── Определение «завершённых» колонок (для метрики нагрузки) ──
+const DONE_WORDS = ['выполнено', 'готово', 'завершено', 'закрыто', 'done', 'completed', 'complete', 'closed']
+function isDoneColumn(col) {
+    const n = (col?.name || '').trim().toLowerCase()
+    return DONE_WORDS.some(w => n === w || n.includes(w))
+}
+const doneColumnIds = computed(() =>
+    new Set(columns.value.filter(isDoneColumn).map(c => c.column_id))
+)
+function isCardActive(c) {
+    return !doneColumnIds.value.has(c.column_id)
+}
+
+// ── Диаграмма Ганта: created_at → deadline, нагрузка = активные задачи ──
+function loadLevel(n) {
+    return n >= 5 ? 'high' : n >= 3 ? 'mid' : 'low'
+}
+
+function toggleGantt() {
+    showGantt.value = !showGantt.value
+    try { localStorage.setItem(GANTT_KEY, showGantt.value ? '1' : '0') } catch {}
+}
+
+const ganttData = computed(() => {
+    const now = Math.floor(Date.now() / 1000)
+    const visible = cards.value.filter(cardMatchesFilter)
+
+    // Временной диапазон по всем видимым задачам
+    let min = Infinity, max = -Infinity
+    for (const c of visible) {
+        const s = c.created_at || now
+        const e = c.deadline ? c.deadline : Math.max(now, s)
+        if (s < min) min = s
+        if (e > max) max = e
+    }
+    if (!isFinite(min)) { min = now - 86400; max = now + 86400 }
+    if (max <= min) max = min + 86400
+    const pad = (max - min) * 0.03
+    const dStart = min - pad
+    const dEnd = max + pad
+    const dSpan = dEnd - dStart || 1
+
+    // Группировка по исполнителю
+    const groups = new Map()
+    for (const c of visible) {
+        const key = c.assignee_id || UNASSIGNED
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push(c)
+    }
+    const order = boardMembers.value.map(m => m.employee_id)
+    const keys = [...groups.keys()].sort((a, b) => {
+        if (a === UNASSIGNED) return 1
+        if (b === UNASSIGNED) return -1
+        return order.indexOf(a) - order.indexOf(b)
+    })
+
+    const rows = keys.map(key => {
+        const list = groups.get(key)
+        const bars = list.map(c => {
+            const s = c.created_at || now
+            const e = c.deadline ? c.deadline : Math.max(now, s)
+            const overdue = !!c.deadline && c.deadline < now && isCardActive(c)
+            return {
+                card: c,
+                title: c.title,
+                priority: c.priority,
+                noDeadline: !c.deadline,
+                overdue,
+                left: ((s - dStart) / dSpan) * 100,
+                width: Math.max(((e - s) / dSpan) * 100, 1.5),
+                tooltip: c.title + (c.deadline
+                    ? ' · ' + formatDate(c.created_at) + ' → ' + formatDate(c.deadline)
+                    : ' · ' + t('boards.noDeadline')),
+            }
+        }).sort((a, b) => a.left - b.left)
+        return {
+            key,
+            name: key === UNASSIGNED ? t('boards.unassigned') : (memberName(key) || ('#' + key)),
+            bars,
+            load: list.filter(isCardActive).length,
+        }
+    })
+
+    const ticks = []
+    for (let i = 0; i <= 4; i++) {
+        ticks.push({ left: (i / 4) * 100, label: formatDate(dStart + dSpan * (i / 4)) })
+    }
+    return { rows, ticks, hasData: visible.length > 0 }
+})
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 onMounted(async () => {
+    try { showGantt.value = localStorage.getItem(GANTT_KEY) === '1' } catch {}
     await loadBoards()
     await loadAllEmployees()
 })
@@ -421,6 +595,8 @@ async function openBoard(board) {
         columns.value = data.columns || []
         cards.value = data.cards || []
         boardMembers.value = data.members || []
+        selectedAssignees.value = []
+        showFilter.value = false
     } catch {
         showToast(t('boards.loadError'), 'error')
     }
@@ -882,7 +1058,7 @@ async function onDropCard(event, targetColumnId) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function cardsForColumn(columnId) {
     return cards.value
-        .filter(c => c.column_id === columnId)
+        .filter(c => c.column_id === columnId && cardMatchesFilter(c))
         .sort((a, b) => a.position - b.position)
 }
 
@@ -1023,6 +1199,241 @@ function showToast(message, type = 'success') {
 .kanban-header-actions {
     display: flex;
     gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.btn-outline.btn-active {
+    border-color: var(--accent, #7c3aed);
+    color: var(--accent, #7c3aed);
+}
+
+/* ── Фильтр по людям ── */
+.filter-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.filter-count {
+    display: inline-block;
+    min-width: 18px;
+    text-align: center;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--accent, #7c3aed);
+    color: #fff;
+    font-size: 0.72rem;
+    line-height: 18px;
+}
+
+.filter-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+}
+
+.filter-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 50;
+    min-width: 220px;
+    max-height: 320px;
+    overflow-y: auto;
+    background: var(--surface, #1e1f33);
+    border: 1px solid var(--border, #2a2a3d);
+    border-radius: 10px;
+    padding: 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.filter-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.filter-opt:hover {
+    background: rgba(124, 58, 237, 0.1);
+}
+
+.filter-opt input {
+    accent-color: var(--accent, #7c3aed);
+}
+
+.filter-reset {
+    width: 100%;
+    margin-top: 6px;
+    padding: 7px;
+    border: none;
+    border-top: 1px solid var(--border, #2a2a3d);
+    background: transparent;
+    color: var(--accent, #7c3aed);
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+/* ── Диаграмма Ганта ── */
+.gantt {
+    flex-shrink: 0;
+    margin: 0 24px 4px;
+    padding: 14px 16px 18px;
+    background: var(--surface, #1e1f33);
+    border: 1px solid var(--border, #2a2a3d);
+    border-radius: 12px;
+    max-height: 42vh;
+    overflow-y: auto;
+}
+
+.gantt-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.gantt-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0;
+}
+
+.gantt-hint {
+    font-size: 0.75rem;
+    color: var(--text-muted, #888);
+}
+
+.gantt-empty {
+    padding: 18px;
+    text-align: center;
+    color: var(--text-muted, #888);
+    font-size: 0.85rem;
+}
+
+.gantt-axis,
+.gantt-row {
+    display: flex;
+    align-items: stretch;
+}
+
+.gantt-axis {
+    margin-bottom: 6px;
+}
+
+.gantt-axis-spacer {
+    width: 160px;
+    flex-shrink: 0;
+}
+
+.gantt-axis-track {
+    position: relative;
+    flex: 1;
+    height: 16px;
+}
+
+.gantt-axis-label {
+    position: absolute;
+    transform: translateX(-50%);
+    font-size: 0.7rem;
+    color: var(--text-muted, #888);
+    white-space: nowrap;
+}
+
+.gantt-axis-label:first-child { transform: translateX(0); }
+.gantt-axis-label:last-child { transform: translateX(-100%); }
+
+.gantt-row {
+    align-items: center;
+    padding: 4px 0;
+}
+
+.gantt-rowhead {
+    width: 160px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 10px;
+}
+
+.gantt-name {
+    font-size: 0.82rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gantt-load {
+    flex-shrink: 0;
+    min-width: 22px;
+    text-align: center;
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.gantt-load.load-low { background: rgba(34, 197, 94, 0.18); color: #22c55e; }
+.gantt-load.load-mid { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+.gantt-load.load-high { background: rgba(239, 68, 68, 0.18); color: #ef4444; }
+
+.gantt-track {
+    position: relative;
+    flex: 1;
+    height: 26px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.gantt-grid {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.gantt-bar {
+    position: absolute;
+    top: 4px;
+    height: 18px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    cursor: pointer;
+    overflow: hidden;
+    box-sizing: border-box;
+    transition: filter 0.12s;
+}
+
+.gantt-bar:hover { filter: brightness(1.15); }
+
+.gantt-bar-label {
+    font-size: 0.7rem;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gantt-bar.gp-high { background: #ef4444; }
+.gantt-bar.gp-medium { background: #f59e0b; }
+.gantt-bar.gp-low { background: #22c55e; }
+
+.gantt-bar.gantt-bar-nodeadline {
+    background: repeating-linear-gradient(45deg, #4b5563, #4b5563 6px, #5b6573 6px, #5b6573 12px);
+}
+
+.gantt-bar.gantt-bar-overdue {
+    outline: 2px solid #ef4444;
+    outline-offset: -2px;
 }
 
 .kanban-board {

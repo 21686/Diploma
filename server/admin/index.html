@@ -732,6 +732,13 @@
           </svg>
           Резервные копии
         </div>
+        <div class="user-nav-item" id="nav-updates" onclick="switchView('updates')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+            <path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+          </svg>
+          Обновления
+        </div>
         <div class="user-nav-item" id="nav-sessions" onclick="switchView('sessions')" style="cursor:pointer">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -1140,6 +1147,45 @@
           <div id="backup-list-body">
             <div class="backup-empty">Загрузка...</div>
           </div>
+        </div>
+
+      </div>
+
+      <!-- Updates panel -->
+      <div class="backup-panel" id="updates-panel">
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <div>
+            <h2 style="font-size:1.1rem;margin-bottom:4px">Обновления системы</h2>
+            <p style="color:var(--text-muted);font-size:.85rem">Обновление сервера и интерфейса без потери данных. База данных сохраняется.</p>
+          </div>
+          <button class="btn btn-outline" onclick="loadUpdateStatus()" style="padding:4px 12px;font-size:.8rem">Обновить</button>
+        </div>
+
+        <!-- Current version -->
+        <div class="backup-form-card">
+          <h3>Текущая версия</h3>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span id="upd-current-version" style="font-family:monospace;font-size:1.05rem;font-weight:600">…</span>
+          </div>
+        </div>
+
+        <!-- Available packages -->
+        <div class="backup-form-card">
+          <h3>Доступные пакеты обновления</h3>
+          <p style="color:var(--text-muted);font-size:.8rem;margin-bottom:8px">
+            Загрузите пакет <code>pulse-update-*.tar.gz</code> в <code>/opt/pulse/updates/</code>
+            (через <code>scp</code>) и нажмите «Применить».
+          </p>
+          <div id="upd-list-body">
+            <div class="backup-empty">Загрузка...</div>
+          </div>
+        </div>
+
+        <!-- Progress log -->
+        <div class="backup-list-card" id="upd-log-card" style="display:none">
+          <div class="log-header"><span>Ход обновления</span></div>
+          <pre id="upd-log" style="margin:0;padding:12px;font-family:monospace;font-size:.78rem;white-space:pre-wrap;max-height:320px;overflow-y:auto"></pre>
         </div>
 
       </div>
@@ -1720,6 +1766,7 @@ function switchView(view) {
   const logsPanel     = document.getElementById('logs-panel');
   const settingsPanel = document.getElementById('settings-panel');
   const backupPanel     = document.getElementById('backup-panel');
+  const updatesPanel    = document.getElementById('updates-panel');
   const sessionsPanel   = document.getElementById('sessions-panel');
   const employeesPanel   = document.getElementById('employees-panel');
   const departmentsPanel = document.getElementById('departments-panel');
@@ -1730,6 +1777,7 @@ function switchView(view) {
   const navLogs          = document.getElementById('nav-logs');
   const navSettings      = document.getElementById('nav-settings');
   const navBackup        = document.getElementById('nav-backup');
+  const navUpdates       = document.getElementById('nav-updates');
   const navSessions      = document.getElementById('nav-sessions');
   const navEmployees     = document.getElementById('nav-employees');
   const navDepartments   = document.getElementById('nav-departments');
@@ -1742,6 +1790,7 @@ function switchView(view) {
   logsPanel.classList.remove('active');
   settingsPanel.classList.remove('active');
   backupPanel.classList.remove('active');
+  updatesPanel.classList.remove('active');
   sessionsPanel.classList.remove('active');
   employeesPanel.classList.remove('active');
   departmentsPanel.classList.remove('active');
@@ -1751,6 +1800,7 @@ function switchView(view) {
   navLogs.classList.remove('nav-active');
   navSettings.classList.remove('nav-active');
   navBackup.classList.remove('nav-active');
+  navUpdates.classList.remove('nav-active');
   navSessions.classList.remove('nav-active');
   navEmployees.classList.remove('nav-active');
   navDepartments.classList.remove('nav-active');
@@ -1779,6 +1829,10 @@ function switchView(view) {
     navBackup.classList.add('nav-active');
     loadBackupConfig();
     loadBackupList();
+  } else if (view === 'updates') {
+    updatesPanel.classList.add('active');
+    navUpdates.classList.add('nav-active');
+    loadUpdateStatus();
   } else if (view === 'sessions') {
     sessionsPanel.classList.add('active');
     navSessions.classList.add('nav-active');
@@ -2446,12 +2500,13 @@ function downloadEnvLocal() {
 }
 
 // ── Backup management ─────────────────────────────────────────────────────────
-// Backup API runs on setup.py (port 50500) — same host, different port
-const SETUP_API = `${window.location.protocol}//${window.location.hostname}:50500`;
+// Управляющий сервис (setup.py) проксируется nginx по тому же домену под /manage,
+// поэтому работает по HTTPS без mixed-content. Все вызовы защищены админ-токеном.
+const SETUP_API = `${window.location.origin}/manage`;
 
 async function loadBackupConfig() {
   try {
-    const r = await fetch(`${SETUP_API}/api/backup/config`);
+    const r = await fetch(`${SETUP_API}/api/backup/config`, { headers: authHeaders() });
     if (!r.ok) return;
     const cfg = await r.json();
     document.getElementById('bk-enabled').checked        = !!cfg.enabled;
@@ -2479,7 +2534,7 @@ async function saveBackupConfig() {
   try {
     const r = await fetch(`${SETUP_API}/api/backup/config`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(cfg),
     });
     const d = await r.json();
@@ -2494,7 +2549,7 @@ async function runBackupNow() {
   btn.disabled = true;
   btn.textContent = 'Создаём копию...';
   try {
-    const r = await fetch(`${SETUP_API}/api/backup/run`, { method: 'POST' });
+    const r = await fetch(`${SETUP_API}/api/backup/run`, { method: 'POST', headers: authHeaders() });
     const d = await r.json();
     showToast(d.ok ? 'Резервная копия запущена' : ('Ошибка: ' + d.error), d.ok ? 'ok' : 'error');
     if (d.ok) setTimeout(loadBackupList, 3000);
@@ -2509,7 +2564,7 @@ async function runBackupNow() {
 async function loadBackupList() {
   const body = document.getElementById('backup-list-body');
   try {
-    const r = await fetch(`${SETUP_API}/api/backup/list`);
+    const r = await fetch(`${SETUP_API}/api/backup/list`, { headers: authHeaders() });
     if (!r.ok) { body.innerHTML = '<div class="backup-empty">Ошибка загрузки списка</div>'; return; }
     const d = await r.json();
     const list = d.backups || [];
@@ -2537,6 +2592,82 @@ function onBkFreqChange() {
   const freq = document.getElementById('bk-frequency').value;
   document.getElementById('bk-dow-field').style.display   = freq === 'weekly' ? '' : 'none';
   document.getElementById('bk-time-field').style.display  = freq === 'hourly' ? 'none' : '';
+}
+
+// ── Update management ───────────────────────────────────────────────────────────
+let updEventSource = null;
+
+async function loadUpdateStatus() {
+  const verEl = document.getElementById('upd-current-version');
+  const body  = document.getElementById('upd-list-body');
+  try {
+    const r = await fetch(`${SETUP_API}/api/update/status`, { headers: authHeaders() });
+    if (!r.ok) {
+      verEl.textContent = '—';
+      body.innerHTML = '<div class="backup-empty">Управляющий сервис недоступен</div>';
+      return;
+    }
+    const d = await r.json();
+    verEl.textContent = d.version || 'unknown';
+    const list = d.packages || [];
+    if (!list.length) {
+      body.innerHTML = '<div class="backup-empty">Пакеты обновления не найдены. Загрузите pulse-update-*.tar.gz в /opt/pulse/updates/</div>';
+      return;
+    }
+    body.innerHTML = list.map(p => `
+      <div class="backup-row" style="grid-template-columns:1fr auto auto auto">
+        <div class="backup-name">${esc(p.name)}</div>
+        <div class="backup-size">${formatSize(p.size)}</div>
+        <div class="backup-date">${new Date(p.mtime * 1000).toLocaleString('ru-RU')}</div>
+        <button class="btn btn-accent" style="padding:4px 12px;font-size:.75rem"
+                onclick="applyUpdate('${esc(p.name)}')" ${d.running ? 'disabled' : ''}>Применить</button>
+      </div>`).join('');
+  } catch {
+    verEl.textContent = '—';
+    body.innerHTML = '<div class="backup-empty">Управляющий сервис недоступен</div>';
+  }
+}
+
+async function applyUpdate(pkg) {
+  if (!confirm(`Применить обновление «${pkg}»?\n\nБудет создан страховочный бэкап БД, пересобран контейнер сервера и применены миграции. Данные базы сохраняются.`)) return;
+  const logCard = document.getElementById('upd-log-card');
+  const logEl   = document.getElementById('upd-log');
+  logCard.style.display = '';
+  logEl.textContent = '';
+  startUpdateLog();
+  try {
+    const r = await fetch(`${SETUP_API}/api/update/apply`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ package: pkg }),
+    });
+    const d = await r.json();
+    showToast(d.ok ? 'Обновление запущено' : ('Ошибка: ' + (d.error || 'не удалось запустить')), d.ok ? 'ok' : 'error');
+  } catch {
+    showToast('Управляющий сервис недоступен', 'error');
+  }
+}
+
+function startUpdateLog() {
+  stopUpdateLog();
+  const logEl = document.getElementById('upd-log');
+  // EventSource не умеет слать заголовки — токен передаём в query.
+  updEventSource = new EventSource(`${SETUP_API}/api/events?token=${encodeURIComponent(adminToken)}`);
+  updEventSource.onmessage = (e) => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    if (!msg.message) return;
+    logEl.textContent += msg.message + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+    if (/завершено успешно|завершилось с ошибкой|Обновление завершено/i.test(msg.message)) {
+      setTimeout(loadUpdateStatus, 1500);
+      stopUpdateLog();
+    }
+  };
+  updEventSource.onerror = () => { /* поток закроется по завершении — это нормально */ };
+}
+
+function stopUpdateLog() {
+  if (updEventSource) { updEventSource.close(); updEventSource = null; }
 }
 
 // ── Client app navigation ──────────────────────────────────────────────────────

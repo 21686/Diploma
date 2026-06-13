@@ -253,6 +253,16 @@ export default {
         membersTitle: 'Участники доски',
         boardSettings: 'Настройки доски',
         boardDeleteConfirm: 'Удалить доску? Это действие нельзя отменить.',
+        filterByPeople: 'Фильтр по людям',
+        unassigned: 'Не назначено',
+        resetFilter: 'Сбросить фильтр',
+        ganttShow: 'Диаграмма Ганта',
+        ganttHide: 'Скрыть диаграмму',
+        ganttTitle: 'Загрузка сотрудников',
+        ganttHint: 'Полоса: создание → срок · цвет — приоритет · штриховка — без срока',
+        ganttEmpty: 'Нет задач для отображения',
+        noDeadline: 'Без срока',
+        workloadHint: 'Активных задач (не в колонке «Выполнено»)',
     },
 
     calendar: {

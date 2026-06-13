@@ -39,6 +39,9 @@ BACKUP_DEFAULT_DIR   = INSTALL_DIR / "backups"
 NGINX_CONTAINER      = "pulse_nginx"
 NGINX_CONFIG_FILE    = INSTALL_DIR / "nginx_config.json"
 CERTS_DIR            = INSTALL_DIR / "certs"
+VERSION_FILE         = INSTALL_DIR / "VERSION"
+UPDATES_DIR          = INSTALL_DIR / "updates"
+UPDATE_SCRIPT        = INSTALL_DIR / "update.sh"
 
 # Real (non-root) user who launched the installer — used for desktop shortcuts
 _sudo_user = os.environ.get("SUDO_USER", "")
@@ -54,6 +57,8 @@ _sse_queues_lock = threading.Lock()
 # Values: "" | "docker_done" | "docker_error" | "db_done" | "db_error"
 _install_phase: dict = {"v": ""}
 _last_backup_at: float = 0.0
+# Guards against launching two updates at once; "v" is True while update.sh runs.
+_update_in_progress: dict = {"v": False}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -219,6 +224,45 @@ def _list_backups(folder: str) -> list[dict]:
         ]
     except Exception:
         return []
+
+
+def _run_update(package: str | None = None) -> None:
+    """Запускает update.sh и транслирует его вывод в SSE-поток (_log).
+
+    Обновляются бинарник сервера, фронтенд, админка и применяются идемпотентные
+    миграции БД. Контейнер postgres и том pgdata не пересоздаются.
+    """
+    if _update_in_progress["v"]:
+        _log("Обновление уже выполняется.", "warning")
+        return
+    if not UPDATE_SCRIPT.exists():
+        _log(f"update.sh не найден: {UPDATE_SCRIPT}", "error")
+        return
+
+    _update_in_progress["v"] = True
+    _log("Запуск обновления…", "info")
+    try:
+        cmd = ["bash", str(UPDATE_SCRIPT)]
+        if package:
+            cmd.append(str(UPDATES_DIR / package) if not os.path.isabs(package) else package)
+        proc = subprocess.Popen(
+            cmd, cwd=str(INSTALL_DIR),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, bufsize=1,
+        )
+        for line in iter(proc.stdout.readline, ""):
+            line = line.rstrip()
+            if line:
+                _log(line, "info")
+        proc.wait()
+        if proc.returncode == 0:
+            _log(f"✓ Обновление завершено. Текущая версия: {_current_version()}", "success")
+        else:
+            _log(f"✗ Обновление завершилось с ошибкой (код {proc.returncode}).", "error")
+    except Exception as e:
+        _log(f"Ошибка обновления: {e}", "error")
+    finally:
+        _update_in_progress["v"] = False
 
 
 def _read_nginx_config() -> dict:
@@ -1138,6 +1182,90 @@ def _read_body(handler) -> dict:
     return json.loads(raw)
 
 
+# ── Version / update helpers ───────────────────────────────────────────────────
+
+def _current_version() -> str:
+    try:
+        if VERSION_FILE.exists():
+            return VERSION_FILE.read_text(encoding="utf-8").strip() or "unknown"
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _list_update_packages() -> list[dict]:
+    """Список загруженных пакетов обновления в /opt/pulse/updates."""
+    try:
+        if not UPDATES_DIR.exists():
+            return []
+        pkgs = sorted(UPDATES_DIR.glob("pulse-update-*.tar.gz"),
+                      key=lambda f: f.stat().st_mtime, reverse=True)
+        return [{"name": p.name, "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)}
+                for p in pkgs]
+    except Exception:
+        return []
+
+
+# ── Admin-token authentication ─────────────────────────────────────────────────
+# Эндпоинты бэкапа и обновления проксируются наружу через nginx (/manage/),
+# поэтому защищаем их тем же админ-токеном, что и панель администратора.
+# Токен — опаковая строка из таблицы AdminSessions; валидируем его через psql
+# внутри контейнера postgres (отдельного подключения у setup.py нет).
+
+def _extract_token(handler) -> str:
+    auth = handler.headers.get("Authorization", "") or ""
+    if auth.startswith("Bearer "):
+        return auth[7:].strip()
+    hdr = (handler.headers.get("X-Admin-Token", "") or "").strip()
+    if hdr:
+        return hdr
+    # EventSource (SSE) не умеет слать заголовки — допускаем токен в query (?token=).
+    try:
+        from urllib.parse import urlparse, parse_qs
+        q = parse_qs(urlparse(handler.path).query)
+        return (q.get("token", [""])[0] or "").strip()
+    except Exception:
+        return ""
+
+
+_TOKEN_CHARS = set(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+
+
+def _validate_admin_token(handler) -> bool:
+    token = _extract_token(handler)
+    # Токены — случайные строки из [A-Za-z0-9_-] (uuid-like, ~64 символа).
+    # Ограничение набора символов делает безопасной прямую подстановку в SQL:
+    # ни кавычек, ни обратного слэша, ни ';' в токене быть не может.
+    if not token or len(token) > 128 or any(c not in _TOKEN_CHARS for c in token):
+        return False
+    try:
+        db_cfg = json.loads((INSTALL_DIR / "db_config.json").read_text())
+    except Exception:
+        return False
+    db_user = db_cfg.get("user", "pulse")
+    db_name = db_cfg.get("dbname", "corporate_system")
+    query = ("SELECT 1 FROM adminsessions "
+             f"WHERE token = '{token}' AND expires_at > extract(epoch from now())")
+    try:
+        r = subprocess.run(
+            ["docker", "exec", POSTGRES_CONTAINER,
+             "psql", "-U", db_user, "-d", db_name, "-tAX", "-c", query],
+            capture_output=True, timeout=10,
+        )
+        return r.returncode == 0 and r.stdout.decode("utf-8", "replace").strip() == "1"
+    except Exception:
+        return False
+
+
+def _require_admin(handler) -> bool:
+    """Возвращает True если запрос авторизован; иначе сам отвечает 401."""
+    if _validate_admin_token(handler):
+        return True
+    _send_json(handler, {"ok": False, "error": "unauthorized"}, status=401)
+    return False
+
+
 class SetupHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # suppress default access log
@@ -1224,17 +1352,41 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             _send_json(self, {"lines": lines})
             return
 
+        if path == "/api/version":
+            _send_json(self, {"version": _current_version()})
+            return
+
+        if path == "/api/update/status":
+            if not _require_admin(self):
+                return
+            _send_json(self, {
+                "version":  _current_version(),
+                "packages": _list_update_packages(),
+                "running":  _update_in_progress["v"],
+            })
+            return
+
         if path == "/api/backup/config":
+            if not _require_admin(self):
+                return
             _send_json(self, _load_backup_config())
             return
 
         if path == "/api/backup/list":
+            if not _require_admin(self):
+                return
             cfg = _load_backup_config()
             folder = _resolve_backup_folder(cfg)
             _send_json(self, {"folder": folder, "backups": _list_backups(folder)})
             return
 
         if path == "/api/events":
+            # При доступе снаружи (через nginx /manage/, помечено X-Pulse-Proxied)
+            # требуем админ-токен. Мастер установки на localhost ходит напрямую
+            # без этого заголовка и токена ещё не имеет — там поток открыт.
+            if self.headers.get("X-Pulse-Proxied") and not _validate_admin_token(self):
+                _send_json(self, {"ok": False, "error": "unauthorized"}, status=401)
+                return
             q: queue.Queue = queue.Queue(maxsize=200)
             with _sse_queues_lock:
                 _sse_queues.append(q)
@@ -1617,7 +1769,21 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             threading.Thread(target=_do_restart, daemon=True).start()
             return
 
+        if path == "/api/update/apply":
+            if not _require_admin(self):
+                return
+            if _update_in_progress["v"]:
+                _send_json(self, {"ok": False, "error": "Обновление уже выполняется"})
+                return
+            body = _read_body(self)
+            package = (body.get("package") or "").strip() or None
+            threading.Thread(target=_run_update, args=(package,), daemon=True).start()
+            _send_json(self, {"ok": True})
+            return
+
         if path == "/api/backup/config":
+            if not _require_admin(self):
+                return
             body = _read_body(self)
             cfg  = _load_backup_config()
             cfg.update({k: body[k] for k in body if k in
@@ -1632,6 +1798,8 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/backup/run":
+            if not _require_admin(self):
+                return
             def _do_bk():
                 global _last_backup_at
                 _last_backup_at = time.time()
@@ -1891,7 +2059,12 @@ def _terminal_setup():
 def _browser_mode():
     threading.Thread(target=_backup_scheduler, daemon=True).start()
 
-    server = ThreadingHTTPServer(("0.0.0.0", SETUP_PORT), SetupHandler)
+    # Адрес привязки. По умолчанию 0.0.0.0 — мастер установки должен быть
+    # доступен удалённо. Постоянный сервис управления (pulse-manage.service)
+    # выставляет PULSE_MANAGE_BIND=127.0.0.1: наружу его проксирует nginx
+    # (location /manage/), а сам порт 50500 закрыт.
+    bind_host = os.environ.get("PULSE_MANAGE_BIND", "0.0.0.0")
+    server = ThreadingHTTPServer((bind_host, SETUP_PORT), SetupHandler)
 
     cert_file = CERTS_DIR / "server.crt"
     key_file  = CERTS_DIR / "server.key"
@@ -1913,7 +2086,9 @@ def _browser_mode():
         time.sleep(0.8)
         webbrowser.open(url)
 
-    threading.Thread(target=_open_browser, daemon=True).start()
+    # Не открываем браузер, если запущены как постоянный сервис (headless).
+    if "PULSE_MANAGE_BIND" not in os.environ:
+        threading.Thread(target=_open_browser, daemon=True).start()
 
     try:
         server.serve_forever()

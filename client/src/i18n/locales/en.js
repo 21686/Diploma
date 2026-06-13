@@ -253,6 +253,16 @@ export default {
         membersTitle: 'Board members',
         boardSettings: 'Board settings',
         boardDeleteConfirm: 'Delete this board? This action cannot be undone.',
+        filterByPeople: 'Filter by people',
+        unassigned: 'Unassigned',
+        resetFilter: 'Reset filter',
+        ganttShow: 'Gantt chart',
+        ganttHide: 'Hide chart',
+        ganttTitle: 'Team workload',
+        ganttHint: 'Bar: created → deadline · colour = priority · hatched = no deadline',
+        ganttEmpty: 'No tasks to display',
+        noDeadline: 'No deadline',
+        workloadHint: 'Active tasks (not in "Done" column)',
     },
 
     calendar: {
