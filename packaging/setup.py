@@ -42,6 +42,7 @@ CERTS_DIR            = INSTALL_DIR / "certs"
 VERSION_FILE         = INSTALL_DIR / "VERSION"
 UPDATES_DIR          = INSTALL_DIR / "updates"
 UPDATE_SCRIPT        = INSTALL_DIR / "update.sh"
+CRM_CONFIG_FILE      = INSTALL_DIR / "crm_config.json"
 
 # Real (non-root) user who launched the installer — used for desktop shortcuts
 _sudo_user = os.environ.get("SUDO_USER", "")
@@ -1206,6 +1207,69 @@ def _list_update_packages() -> list[dict]:
         return []
 
 
+# ── CRM connector config ────────────────────────────────────────────────────────
+# Управление конфигом read-only CRM-коннектора (crm_config.json). Сам коннектор
+# (crm_connector.py, отдельный сервис) читает файл при каждом запросе, поэтому
+# изменения применяются без перезапуска.
+
+def _load_crm_config() -> dict:
+    try:
+        if CRM_CONFIG_FILE.exists():
+            cfg = json.loads(CRM_CONFIG_FILE.read_text(encoding="utf-8"))
+            cfg.pop("_help", None)
+            return cfg
+    except Exception:
+        pass
+    return {"provider": "demo", "cache_ttl": 30, "bitrix24": {"webhook_url": ""}}
+
+
+def _save_crm_config(body: dict) -> dict:
+    cfg = _load_crm_config()
+    provider = body.get("provider", cfg.get("provider", "demo"))
+    if provider not in ("demo", "bitrix24"):
+        provider = "demo"
+    cfg["provider"] = provider
+    if "cache_ttl" in body:
+        try:
+            cfg["cache_ttl"] = max(1, int(body["cache_ttl"]))
+        except Exception:
+            pass
+    webhook = (body.get("webhook_url") or "").strip()
+    cfg.setdefault("bitrix24", {})
+    cfg["bitrix24"]["webhook_url"] = webhook
+    CRM_CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2),
+                               encoding="utf-8")
+    try:
+        CRM_CONFIG_FILE.chmod(0o664)
+    except Exception:
+        pass
+    return cfg
+
+
+def _test_crm_config() -> dict:
+    """Быстрая проверка доступности CRM по текущему конфигу."""
+    cfg = _load_crm_config()
+    provider = cfg.get("provider", "demo")
+    if provider == "demo":
+        return {"ok": True, "provider": "demo", "message": "Демо-режим: данные доступны."}
+    if provider == "bitrix24":
+        url = (cfg.get("bitrix24", {}).get("webhook_url") or "").strip()
+        if not url:
+            return {"ok": False, "error": "Не задан webhook_url Bitrix24."}
+        try:
+            import urllib.request as _u
+            endpoint = url.rstrip("/") + "/crm.deal.list.json?start=0"
+            with _u.urlopen(endpoint, timeout=12) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            if "error" in data:
+                return {"ok": False, "error": f"Bitrix24: {data.get('error_description', data['error'])}"}
+            total = data.get("total", len(data.get("result", [])))
+            return {"ok": True, "provider": "bitrix24", "message": f"Подключение успешно. Сделок: {total}."}
+        except Exception as e:
+            return {"ok": False, "error": f"Не удалось обратиться к Bitrix24: {e}"}
+    return {"ok": False, "error": f"Неизвестный провайдер: {provider}"}
+
+
 # ── Admin-token authentication ─────────────────────────────────────────────────
 # Эндпоинты бэкапа и обновления проксируются наружу через nginx (/manage/),
 # поэтому защищаем их тем же админ-токеном, что и панель администратора.
@@ -1363,6 +1427,17 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
                 "version":  _current_version(),
                 "packages": _list_update_packages(),
                 "running":  _update_in_progress["v"],
+            })
+            return
+
+        if path == "/api/crm/config":
+            if not _require_admin(self):
+                return
+            cfg = _load_crm_config()
+            _send_json(self, {
+                "provider":    cfg.get("provider", "demo"),
+                "webhook_url": cfg.get("bitrix24", {}).get("webhook_url", ""),
+                "cache_ttl":   cfg.get("cache_ttl", 30),
             })
             return
 
@@ -1779,6 +1854,19 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             package = (body.get("package") or "").strip() or None
             threading.Thread(target=_run_update, args=(package,), daemon=True).start()
             _send_json(self, {"ok": True})
+            return
+
+        if path == "/api/crm/config":
+            if not _require_admin(self):
+                return
+            cfg = _save_crm_config(_read_body(self))
+            _send_json(self, {"ok": True, "provider": cfg.get("provider")})
+            return
+
+        if path == "/api/crm/test":
+            if not _require_admin(self):
+                return
+            _send_json(self, _test_crm_config())
             return
 
         if path == "/api/backup/config":

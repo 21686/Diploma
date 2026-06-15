@@ -739,6 +739,15 @@
           </svg>
           Обновления
         </div>
+        <div class="user-nav-item" id="nav-crm" onclick="switchView('crm')" style="cursor:pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          CRM
+        </div>
         <div class="user-nav-item" id="nav-sessions" onclick="switchView('sessions')" style="cursor:pointer">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -1186,6 +1195,49 @@
         <div class="backup-list-card" id="upd-log-card" style="display:none">
           <div class="log-header"><span>Ход обновления</span></div>
           <pre id="upd-log" style="margin:0;padding:12px;font-family:monospace;font-size:.78rem;white-space:pre-wrap;max-height:320px;overflow-y:auto"></pre>
+        </div>
+
+      </div>
+
+      <!-- CRM panel -->
+      <div class="backup-panel" id="crm-panel">
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+          <div>
+            <h2 style="font-size:1.1rem;margin-bottom:4px">Интеграция с CRM</h2>
+            <p style="color:var(--text-muted);font-size:.85rem">Просмотр сделок и контактов из внешней CRM (только чтение). Секреты хранятся на сервере.</p>
+          </div>
+        </div>
+
+        <div class="backup-form-card">
+          <h3>Источник данных</h3>
+          <div class="form-row">
+            <div class="form-field">
+              <label>Провайдер</label>
+              <select id="crm-provider" onchange="onCrmProviderChange()">
+                <option value="demo">Демо-данные</option>
+                <option value="bitrix24">Bitrix24</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Кэш ответов, сек.</label>
+              <input type="number" id="crm-ttl" min="1" max="3600" value="30" />
+            </div>
+          </div>
+          <div class="form-row" id="crm-webhook-field" style="display:none">
+            <div class="form-field form-field-full">
+              <label>URL входящего вебхука Bitrix24</label>
+              <input type="text" id="crm-webhook" placeholder="https://ваш-портал.bitrix24.ru/rest/1/xxxxxxxx/" />
+              <p style="color:var(--text-muted);font-size:.75rem;margin-top:4px">
+                Битрикс24 → Разработчикам → Другое → Входящий вебхук. Права: CRM (чтение). OAuth не нужен.
+              </p>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
+            <button class="btn btn-outline" onclick="testCrm()" id="btn-crm-test">Проверить соединение</button>
+            <button class="btn btn-success" onclick="saveCrmConfig()">Сохранить</button>
+          </div>
+          <div id="crm-test-result" style="margin-top:10px;font-size:.83rem"></div>
         </div>
 
       </div>
@@ -1767,6 +1819,7 @@ function switchView(view) {
   const settingsPanel = document.getElementById('settings-panel');
   const backupPanel     = document.getElementById('backup-panel');
   const updatesPanel    = document.getElementById('updates-panel');
+  const crmPanel        = document.getElementById('crm-panel');
   const sessionsPanel   = document.getElementById('sessions-panel');
   const employeesPanel   = document.getElementById('employees-panel');
   const departmentsPanel = document.getElementById('departments-panel');
@@ -1778,6 +1831,7 @@ function switchView(view) {
   const navSettings      = document.getElementById('nav-settings');
   const navBackup        = document.getElementById('nav-backup');
   const navUpdates       = document.getElementById('nav-updates');
+  const navCrm           = document.getElementById('nav-crm');
   const navSessions      = document.getElementById('nav-sessions');
   const navEmployees     = document.getElementById('nav-employees');
   const navDepartments   = document.getElementById('nav-departments');
@@ -1791,6 +1845,7 @@ function switchView(view) {
   settingsPanel.classList.remove('active');
   backupPanel.classList.remove('active');
   updatesPanel.classList.remove('active');
+  crmPanel.classList.remove('active');
   sessionsPanel.classList.remove('active');
   employeesPanel.classList.remove('active');
   departmentsPanel.classList.remove('active');
@@ -1801,6 +1856,7 @@ function switchView(view) {
   navSettings.classList.remove('nav-active');
   navBackup.classList.remove('nav-active');
   navUpdates.classList.remove('nav-active');
+  navCrm.classList.remove('nav-active');
   navSessions.classList.remove('nav-active');
   navEmployees.classList.remove('nav-active');
   navDepartments.classList.remove('nav-active');
@@ -1833,6 +1889,10 @@ function switchView(view) {
     updatesPanel.classList.add('active');
     navUpdates.classList.add('nav-active');
     loadUpdateStatus();
+  } else if (view === 'crm') {
+    crmPanel.classList.add('active');
+    navCrm.classList.add('nav-active');
+    loadCrmConfig();
   } else if (view === 'sessions') {
     sessionsPanel.classList.add('active');
     navSessions.classList.add('nav-active');
@@ -2668,6 +2728,63 @@ function startUpdateLog() {
 
 function stopUpdateLog() {
   if (updEventSource) { updEventSource.close(); updEventSource = null; }
+}
+
+// ── CRM integration config ──────────────────────────────────────────────────────
+function onCrmProviderChange() {
+  const prov = document.getElementById('crm-provider').value;
+  document.getElementById('crm-webhook-field').style.display = prov === 'bitrix24' ? '' : 'none';
+}
+
+async function loadCrmConfig() {
+  document.getElementById('crm-test-result').innerHTML = '';
+  try {
+    const r = await fetch(`${SETUP_API}/api/crm/config`, { headers: authHeaders() });
+    if (!r.ok) { showToast('Управляющий сервис недоступен', 'error'); return; }
+    const c = await r.json();
+    document.getElementById('crm-provider').value = c.provider || 'demo';
+    document.getElementById('crm-webhook').value  = c.webhook_url || '';
+    document.getElementById('crm-ttl').value      = c.cache_ttl ?? 30;
+    onCrmProviderChange();
+  } catch {
+    showToast('Управляющий сервис недоступен', 'error');
+  }
+}
+
+async function saveCrmConfig() {
+  const body = {
+    provider:    document.getElementById('crm-provider').value,
+    webhook_url: document.getElementById('crm-webhook').value.trim(),
+    cache_ttl:   parseInt(document.getElementById('crm-ttl').value) || 30,
+  };
+  try {
+    const r = await fetch(`${SETUP_API}/api/crm/config`, {
+      method: 'POST', headers: authHeaders(), body: JSON.stringify(body),
+    });
+    const d = await r.json();
+    showToast(d.ok ? 'Настройки CRM сохранены' : ('Ошибка: ' + (d.error || '')), d.ok ? 'ok' : 'error');
+  } catch {
+    showToast('Управляющий сервис недоступен', 'error');
+  }
+}
+
+async function testCrm() {
+  const btn = document.getElementById('btn-crm-test');
+  const out = document.getElementById('crm-test-result');
+  btn.disabled = true; out.innerHTML = 'Проверка…'; out.style.color = 'var(--text-muted)';
+  // Сохраняем перед проверкой, чтобы тест шёл по актуальным настройкам
+  await saveCrmConfig();
+  try {
+    const r = await fetch(`${SETUP_API}/api/crm/test`, { method: 'POST', headers: authHeaders() });
+    const d = await r.json();
+    out.style.color = d.ok ? '#22c55e' : '#ef4444';
+    out.textContent = d.ok ? ('✓ ' + (d.message || 'Успешно')) : ('✗ ' + (d.error || 'Ошибка'));
+  } catch {
+    out.style.color = '#ef4444';
+    out.textContent = '✗ Управляющий сервис недоступен';
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ── Client app navigation ──────────────────────────────────────────────────────
