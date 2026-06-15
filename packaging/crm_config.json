@@ -1,0 +1,12 @@
+{
+  "provider": "demo",
+  "cache_ttl": 30,
+  "bitrix24": {
+    "webhook_url": ""
+  },
+  "_help": {
+    "provider": "demo | bitrix24",
+    "bitrix24.webhook_url": "URL входящего вебхука Bitrix24, например https://your-portal.bitrix24.ru/rest/1/xxxxxxxx/ — права crm (чтение). OAuth не требуется.",
+    "cache_ttl": "Время кэширования ответов CRM, секунд (защита от rate limit)."
+  }
+}

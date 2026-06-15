@@ -98,6 +98,11 @@ if [ -d "$SRC/sql" ]; then
     mkdir -p "$INSTALL_DIR/sql"
     cp -r "$SRC/sql/." "$INSTALL_DIR/sql/"
 fi
+# CRM-коннектор: обновляем код, но НЕ трогаем crm_config.json (там провайдер/секреты)
+if [ -f "$SRC/crm_connector.py" ]; then
+    cp "$SRC/crm_connector.py" "$INSTALL_DIR/crm_connector.py"
+    [ -f "$INSTALL_DIR/crm_config.json" ] || { [ -f "$SRC/crm_config.json" ] && cp "$SRC/crm_config.json" "$INSTALL_DIR/crm_config.json"; }
+fi
 
 # ── 6. Применение идемпотентных миграций ─────────────────────────────────────────
 MIGR_DIR="$SRC/sql/migrations"
@@ -130,6 +135,16 @@ else
     docker stop "$SERVER_CONTAINER" 2>/dev/null || true
     docker rm "$SERVER_CONTAINER" 2>/dev/null || true
     die "docker-compose.yml не найден — образ пересобран, перезапустите сервер вручную."
+fi
+
+# ── 7b. Перезапуск хостовых сервисов (если установлены через systemd) ────────────
+if command -v systemctl >/dev/null 2>&1; then
+    for svc in pulse-crm pulse-manage; do
+        if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}.service"; then
+            log "Перезапуск ${svc}..."
+            systemctl restart "$svc" 2>/dev/null || true
+        fi
+    done
 fi
 
 # ── 8. Деплой фронтенда в host-nginx (если используется) ─────────────────────────

@@ -49,6 +49,11 @@ const routes = [
         component: () => import('../views/BoardView.vue'),
     },
     {
+        path: '/crm',
+        name: 'crm',
+        component: () => import('../views/CrmView.vue'),
+    },
+    {
         path: '/calendar',
         name: 'calendar',
         component: () => import('../views/CalendarView.vue'),

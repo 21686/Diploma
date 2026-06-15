@@ -62,6 +62,9 @@ if [ -d "$ROOT/sql/migrations" ]; then
     shopt -u nullglob
 fi
 
+# ── CRM-коннектор (read-only) ───────────────────────────────────────────────────
+cp "$ROOT/packaging/crm_connector.py" "$PKG/crm_connector.py"
+
 # ── update.sh (для самообновления применятеля) ──────────────────────────────────
 cp "$ROOT/packaging/update.sh" "$PKG/update.sh"
 chmod 755 "$PKG/update.sh"
