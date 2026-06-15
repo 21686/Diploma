@@ -50,7 +50,9 @@ def _load_config() -> dict:
             return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     except Exception:
         pass
-    return {"provider": "demo", "cache_ttl": 30, "bitrix24": {"webhook_url": ""}}
+    return {"provider": "demo", "cache_ttl": 30,
+            "bitrix24": {"webhook_url": ""},
+            "amocrm": {"subdomain": "", "access_token": "", "currency": "RUB"}}
 
 
 # ── Аутентификация (пользовательская сессия Pulse) ──────────────────────────────
@@ -216,12 +218,90 @@ def _b24_contacts(webhook_url: str) -> list:
     return out
 
 
+# ── Провайдер: amoCRM (долгоживущий токен приватной интеграции, API v4) ──────────
+
+def _amo_get(subdomain: str, token: str, path: str, params: dict | None = None) -> dict:
+    base = f"https://{subdomain}.amocrm.ru"
+    qs = ("?" + urllib.parse.urlencode(params)) if params else ""
+    req = urllib.request.Request(base + path + qs, method="GET")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=15) as r:
+        raw = r.read().decode("utf-8")
+    if not raw.strip():           # amoCRM отдаёт 204 без тела, если сущностей нет
+        return {}
+    return json.loads(raw)
+
+
+def _amo_status_names(subdomain: str, token: str) -> dict:
+    try:
+        data = _amo_get(subdomain, token, "/api/v4/leads/pipelines")
+        names = {}
+        for p in data.get("_embedded", {}).get("pipelines", []):
+            for s in p.get("_embedded", {}).get("statuses", []):
+                names[s.get("id")] = s.get("name")
+        return names
+    except Exception:
+        return {}
+
+
+def _amo_deals(cfg: dict) -> list:
+    a = cfg.get("amocrm", {})
+    sub = (a.get("subdomain") or "").strip()
+    tok = (a.get("access_token") or "").strip()
+    names = _amo_status_names(sub, tok)
+    data = _amo_get(sub, tok, "/api/v4/leads", {"limit": 50})
+    out = []
+    for l in data.get("_embedded", {}).get("leads", []):
+        sid = l.get("status_id")
+        out.append({
+            "id": l.get("id"),
+            "title": l.get("name") or f"#{l.get('id')}",
+            "amount": float(l.get("price") or 0),
+            "currency": a.get("currency", "RUB"),
+            "stage": str(sid),
+            "stage_name": names.get(sid, str(sid)),
+            "contact_name": "",
+            "responsible": str(l.get("responsible_user_id", "")),
+            "created_at": int(l.get("created_at") or 0),
+        })
+    return out
+
+
+def _amo_contacts(cfg: dict) -> list:
+    a = cfg.get("amocrm", {})
+    sub = (a.get("subdomain") or "").strip()
+    tok = (a.get("access_token") or "").strip()
+    data = _amo_get(sub, tok, "/api/v4/contacts", {"limit": 50})
+    out = []
+    for c in data.get("_embedded", {}).get("contacts", []):
+        email, phone = "", ""
+        for f in (c.get("custom_fields_values") or []):
+            code = f.get("field_code")
+            vals = f.get("values") or []
+            if code == "EMAIL" and vals:
+                email = vals[0].get("value", "")
+            elif code == "PHONE" and vals:
+                phone = vals[0].get("value", "")
+        out.append({
+            "id": c.get("id"),
+            "name": c.get("name") or f"#{c.get('id')}",
+            "company": "",
+            "email": email,
+            "phone": phone,
+            "created_at": int(c.get("created_at") or 0),
+        })
+    return out
+
+
 # ── Унифицированная выдача провайдера ───────────────────────────────────────────
 
 def _provider_deals(cfg: dict) -> list:
     prov = cfg.get("provider", "demo")
     if prov == "bitrix24":
         return _b24_deals(cfg.get("bitrix24", {}).get("webhook_url", ""))
+    if prov == "amocrm":
+        return _amo_deals(cfg)
     return _demo_deals()
 
 
@@ -229,6 +309,8 @@ def _provider_contacts(cfg: dict) -> list:
     prov = cfg.get("provider", "demo")
     if prov == "bitrix24":
         return _b24_contacts(cfg.get("bitrix24", {}).get("webhook_url", ""))
+    if prov == "amocrm":
+        return _amo_contacts(cfg)
     return _demo_contacts()
 
 
@@ -280,7 +362,13 @@ class CrmHandler(http.server.BaseHTTPRequestHandler):
             if not _valid_session(self):
                 _send_json(self, {"ok": False, "error": "unauthorized"}, 401)
                 return
-            configured = provider != "bitrix24" or bool(cfg.get("bitrix24", {}).get("webhook_url"))
+            if provider == "bitrix24":
+                configured = bool(cfg.get("bitrix24", {}).get("webhook_url"))
+            elif provider == "amocrm":
+                amo = cfg.get("amocrm", {})
+                configured = bool(amo.get("subdomain") and amo.get("access_token"))
+            else:
+                configured = True
             _send_json(self, {"ok": True, "provider": provider, "configured": configured})
             return
 

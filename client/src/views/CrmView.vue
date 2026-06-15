@@ -102,6 +102,7 @@ const summary  = ref({ total_deals: 0, total_amount: 0, by_stage: [] })
 
 const providerLabel = computed(() => {
     if (provider.value === 'bitrix24') return 'Bitrix24'
+    if (provider.value === 'amocrm') return 'amoCRM'
     if (provider.value === 'demo') return 'Demo'
     return provider.value
 })

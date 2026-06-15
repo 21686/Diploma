@@ -1217,6 +1217,7 @@
               <select id="crm-provider" onchange="onCrmProviderChange()">
                 <option value="demo">Демо-данные</option>
                 <option value="bitrix24">Bitrix24</option>
+                <option value="amocrm">amoCRM</option>
               </select>
             </div>
             <div class="form-field">
@@ -1231,6 +1232,23 @@
               <p style="color:var(--text-muted);font-size:.75rem;margin-top:4px">
                 Битрикс24 → Разработчикам → Другое → Входящий вебхук. Права: CRM (чтение). OAuth не нужен.
               </p>
+            </div>
+          </div>
+          <div id="crm-amo-field" style="display:none">
+            <div class="form-row">
+              <div class="form-field">
+                <label>Поддомен amoCRM</label>
+                <input type="text" id="crm-amo-subdomain" placeholder="mycompany" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field form-field-full">
+                <label>Долгосрочный токен интеграции</label>
+                <input type="text" id="crm-amo-token" placeholder="eyJ0eXAiOiJKV1Qi..." />
+                <p style="color:var(--text-muted);font-size:.75rem;margin-top:4px">
+                  amoCRM → Настройки → Интеграции → создать интеграцию → выдать долгосрочный токен. Права: чтение сделок и контактов.
+                </p>
+              </div>
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
@@ -2734,6 +2752,7 @@ function stopUpdateLog() {
 function onCrmProviderChange() {
   const prov = document.getElementById('crm-provider').value;
   document.getElementById('crm-webhook-field').style.display = prov === 'bitrix24' ? '' : 'none';
+  document.getElementById('crm-amo-field').style.display     = prov === 'amocrm'   ? '' : 'none';
 }
 
 async function loadCrmConfig() {
@@ -2742,9 +2761,11 @@ async function loadCrmConfig() {
     const r = await fetch(`${SETUP_API}/api/crm/config`, { headers: authHeaders() });
     if (!r.ok) { showToast('Управляющий сервис недоступен', 'error'); return; }
     const c = await r.json();
-    document.getElementById('crm-provider').value = c.provider || 'demo';
-    document.getElementById('crm-webhook').value  = c.webhook_url || '';
-    document.getElementById('crm-ttl').value      = c.cache_ttl ?? 30;
+    document.getElementById('crm-provider').value      = c.provider || 'demo';
+    document.getElementById('crm-webhook').value       = c.webhook_url || '';
+    document.getElementById('crm-amo-subdomain').value = c.amo_subdomain || '';
+    document.getElementById('crm-amo-token').value     = c.amo_token || '';
+    document.getElementById('crm-ttl').value           = c.cache_ttl ?? 30;
     onCrmProviderChange();
   } catch {
     showToast('Управляющий сервис недоступен', 'error');
@@ -2753,9 +2774,11 @@ async function loadCrmConfig() {
 
 async function saveCrmConfig() {
   const body = {
-    provider:    document.getElementById('crm-provider').value,
-    webhook_url: document.getElementById('crm-webhook').value.trim(),
-    cache_ttl:   parseInt(document.getElementById('crm-ttl').value) || 30,
+    provider:      document.getElementById('crm-provider').value,
+    webhook_url:   document.getElementById('crm-webhook').value.trim(),
+    amo_subdomain: document.getElementById('crm-amo-subdomain').value.trim(),
+    amo_token:     document.getElementById('crm-amo-token').value.trim(),
+    cache_ttl:     parseInt(document.getElementById('crm-ttl').value) || 30,
   };
   try {
     const r = await fetch(`${SETUP_API}/api/crm/config`, {

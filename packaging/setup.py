@@ -1226,7 +1226,7 @@ def _load_crm_config() -> dict:
 def _save_crm_config(body: dict) -> dict:
     cfg = _load_crm_config()
     provider = body.get("provider", cfg.get("provider", "demo"))
-    if provider not in ("demo", "bitrix24"):
+    if provider not in ("demo", "bitrix24", "amocrm"):
         provider = "demo"
     cfg["provider"] = provider
     if "cache_ttl" in body:
@@ -1234,9 +1234,12 @@ def _save_crm_config(body: dict) -> dict:
             cfg["cache_ttl"] = max(1, int(body["cache_ttl"]))
         except Exception:
             pass
-    webhook = (body.get("webhook_url") or "").strip()
     cfg.setdefault("bitrix24", {})
-    cfg["bitrix24"]["webhook_url"] = webhook
+    cfg["bitrix24"]["webhook_url"] = (body.get("webhook_url") or "").strip()
+    cfg.setdefault("amocrm", {})
+    cfg["amocrm"]["subdomain"] = (body.get("amo_subdomain") or "").strip()
+    cfg["amocrm"]["access_token"] = (body.get("amo_token") or "").strip()
+    cfg["amocrm"].setdefault("currency", "RUB")
     CRM_CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2),
                                encoding="utf-8")
     try:
@@ -1267,6 +1270,22 @@ def _test_crm_config() -> dict:
             return {"ok": True, "provider": "bitrix24", "message": f"Подключение успешно. Сделок: {total}."}
         except Exception as e:
             return {"ok": False, "error": f"Не удалось обратиться к Bitrix24: {e}"}
+    if provider == "amocrm":
+        amo = cfg.get("amocrm", {})
+        sub = (amo.get("subdomain") or "").strip()
+        tok = (amo.get("access_token") or "").strip()
+        if not sub or not tok:
+            return {"ok": False, "error": "Укажите поддомен и токен amoCRM."}
+        try:
+            import urllib.request as _u
+            req = _u.Request(f"https://{sub}.amocrm.ru/api/v4/account", method="GET")
+            req.add_header("Authorization", f"Bearer {tok}")
+            with _u.urlopen(req, timeout=12) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            name = data.get("name", sub)
+            return {"ok": True, "provider": "amocrm", "message": f"Подключено к аккаунту «{name}»."}
+        except Exception as e:
+            return {"ok": False, "error": f"Не удалось обратиться к amoCRM: {e}"}
     return {"ok": False, "error": f"Неизвестный провайдер: {provider}"}
 
 
@@ -1434,10 +1453,13 @@ class SetupHandler(http.server.BaseHTTPRequestHandler):
             if not _require_admin(self):
                 return
             cfg = _load_crm_config()
+            amo = cfg.get("amocrm", {})
             _send_json(self, {
-                "provider":    cfg.get("provider", "demo"),
-                "webhook_url": cfg.get("bitrix24", {}).get("webhook_url", ""),
-                "cache_ttl":   cfg.get("cache_ttl", 30),
+                "provider":      cfg.get("provider", "demo"),
+                "webhook_url":   cfg.get("bitrix24", {}).get("webhook_url", ""),
+                "amo_subdomain": amo.get("subdomain", ""),
+                "amo_token":     amo.get("access_token", ""),
+                "cache_ttl":     cfg.get("cache_ttl", 30),
             })
             return
 
